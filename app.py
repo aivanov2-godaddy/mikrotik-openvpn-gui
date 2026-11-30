@@ -5040,7 +5040,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         user_id: str | None = None
         username = ""
         profile: ProvisionedProfile | None = None
-        user_creation_confirmed = False
         rate_profile_recovery = "not_applicable"
         mutation_attempted = False
         coordination_lost = False
@@ -5081,22 +5080,35 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             self.server.review_receipts.assert_lock_owned(review_lock)
             mutation_attempted = True
+            expected_comment = comment or f"Managed by VPN Dashboard · {device_name}"
             created = self.server.context.router.create_user(
                 credentials,
                 username=username,
                 password=password,
-                comment=comment or f"Managed by VPN Dashboard · {device_name}",
+                comment=expected_comment,
                 profile=router_profile,
             )
-            user_creation_confirmed = True
-            user_id = created.get(".id") or created.get("id")
-            if not user_id:
-                user_id = next((
-                    str(item["id"]) for item in self.server.context.router.list_ovpn_users(credentials)
-                    if str(item.get("name", "")) == username and item.get("id")
-                ), None)
-            if not user_id:
-                raise RouterOSError("RouterOS did not confirm the created VPN user")
+            reported_user_id = str(created.get(".id") or created.get("id") or "")
+            same_name_users = [
+                item for item in self.server.context.router.list_ovpn_users(credentials)
+                if str(item.get("name", "")).casefold() == username.casefold()
+            ]
+            verified_users = [
+                item for item in same_name_users
+                if (not reported_user_id or str(item.get("id", "")) == reported_user_id)
+                and str(item.get("profile", "")) == router_profile
+                and str(item.get("comment", "")) == expected_comment
+                and not item.get("disabled", False)
+            ]
+            if len(same_name_users) != 1 or len(verified_users) != 1 or not verified_users[0].get("id"):
+                raise RouterOSError(
+                    "RouterOS did not verify the new VPN user",
+                    failure_kind="provision_verification",
+                )
+            # Only a RouterOS read-back that matches the exact reviewed user
+            # proves ownership well enough to compensate by ID if later setup
+            # fails. A create response alone is not sufficient evidence.
+            user_id = str(verified_users[0]["id"])
             self.server.review_receipts.assert_lock_owned(review_lock)
             self.server.context.store.set_user_email(username, email)
             self.server.review_receipts.assert_lock_owned(review_lock)
@@ -5185,38 +5197,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     account_absent = None
             try:
                 remaining_users = self.server.context.router.list_ovpn_users(credentials)
-                remaining = [
-                    item for item in remaining_users
-                    if str(item.get("name", "")) == username
-                    and (user_id is None or str(item.get("id", "")) == user_id)
-                ]
-                if user_id:
-                    account_absent = not remaining
-                elif not user_creation_confirmed:
-                    # Creation may have committed despite a lost PUT response. Do not delete
-                    # an account whose ownership cannot be proven by a returned RouterOS id.
-                    account_absent = not any(
-                        str(item.get("name", "")) == username for item in remaining_users
-                    )
-                else:
-                    account_absent = not remaining
-                    if remaining and remaining[0].get("id"):
-                        user_id = str(remaining[0]["id"])
-                        if cleanup_lock_owned():
-                            try:
-                                self.server.context.router.delete_user(credentials, user_id=user_id)
-                            except RouterOSError:
-                                pass
-                            cleanup_lock_owned()
-                            if not coordination_lost:
-                                remaining_users = self.server.context.router.list_ovpn_users(credentials)
-                                account_absent = not any(
-                                    str(item.get("id", "")) == user_id
-                                    or str(item.get("name", "")) == username
-                                    for item in remaining_users
-                                )
-                        else:
-                            account_absent = None
+                # Any same-name account prevents a verified-absent result.
+                # If we did not verify its RouterOS ID after creation, leave it
+                # untouched and require an operator to inspect it before retry.
+                account_absent = not any(
+                    str(item.get("name", "")).casefold() == username.casefold()
+                    for item in remaining_users
+                )
             except RouterOSError:
                 account_absent = None
 
@@ -5285,7 +5272,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "rate_profile_recovery": rate_profile_recovery,
                 }, status=HTTPStatus.BAD_GATEWAY)
                 return
-            if isinstance(error, RouterOSError):
+            if isinstance(error, RouterOSError) and error.failure_kind == "provision_verification":
+                self._json({
+                    "code": "routeros.provision_verification_failed",
+                    "error": "RouterOS did not confirm the requested VPN account. No profile was issued. Check VPN Users and Change History before retrying.",
+                }, status=HTTPStatus.BAD_GATEWAY)
+            elif isinstance(error, RouterOSError):
                 self._json(routeros_error_payload(error), status=HTTPStatus.BAD_GATEWAY)
             else:
                 self._json({"error": str(error)}, status=HTTPStatus.BAD_REQUEST)

@@ -7001,6 +7001,81 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertEqual(set(self.mock.state.certificates), before_certificates)
         self.assertEqual(self.mock.state.profiles["*P9"]["rate-limit"], "512k/512k")
 
+    def test_user_creation_requires_exact_routeros_readback_before_success(self) -> None:
+        self.login()
+        intent = {
+            "username": "readback-missing", "email": "readback@example.test",
+            "device_name": "Test phone", "delivery": "zip", "policy": "full-tunnel",
+            "reason": "Approved VPN access read-back check",
+        }
+        review = self.preview_user_provision(intent)
+        before_certificates = set(self.mock.state.certificates)
+        router = self.server.context.router
+
+        with mock.patch.object(router, "create_user", return_value={"id": "*UNVERIFIED"}):
+            status, _, payload = self.json_request("POST", "/api/users", {
+                **intent,
+                "password": "readback-test-password",
+                "key_passphrase": "readback-test-key-passphrase",
+                "review_token": review["review_token"],
+            })
+
+        response = json.loads(payload)
+        self.assertEqual(status, 502)
+        self.assertEqual(response["code"], "routeros.provision_verification_failed")
+        self.assertIn("No profile was issued", response["error"])
+        self.assertNotIn("readback-test-password", payload.decode())
+        self.assertNotIn("readback-test-key-passphrase", payload.decode())
+        self.assertNotIn("readback-missing", [item["name"] for item in router.list_ovpn_users(
+            RouterOSCredentials("admin", "routerpass")
+        )])
+        self.assertEqual(set(self.mock.state.certificates), before_certificates)
+        self.assertNotIn("readback-missing", self.server.context.store.user_emails())
+        audit = self.server.context.store.recent_audit(1)[0]
+        self.assertEqual(audit["action"], "user.create")
+        self.assertEqual(audit["status"], "failed")
+        self.assertNotIn("readback-test-password", audit["details"])
+        self.assertNotIn("readback-test-key-passphrase", audit["details"])
+
+    def test_user_creation_does_not_delete_unverified_same_name_account(self) -> None:
+        self.login()
+        intent = {
+            "username": "readback-ambiguous", "email": "ambiguous@example.test",
+            "device_name": "Test phone", "delivery": "zip", "policy": "full-tunnel",
+            "reason": "Approved VPN access ambiguity check",
+        }
+        review = self.preview_user_provision(intent)
+        router = self.server.context.router
+
+        def create_unverified_user(*_args: Any, **_kwargs: Any) -> dict[str, str]:
+            self.mock.state.users["*FOREIGN"] = {
+                ".id": "*FOREIGN", "name": "readback-ambiguous", "service": "ovpn",
+                "profile": "operator-managed-profile", "comment": "Created outside this request",
+                "disabled": "no",
+            }
+            return {"id": "*CREATED"}
+
+        with mock.patch.object(router, "create_user", side_effect=create_unverified_user):
+            status, _, payload = self.json_request("POST", "/api/users", {
+                **intent,
+                "password": "ambiguous-test-password",
+                "key_passphrase": "ambiguous-test-key-passphrase",
+                "review_token": review["review_token"],
+            })
+
+        response = json.loads(payload)
+        self.assertEqual(status, 502)
+        self.assertEqual(response["code"], "routeros.provision_recovery_incomplete")
+        self.assertEqual(response["recovery"], "partial")
+        self.assertEqual(self.mock.state.users["*FOREIGN"]["profile"], "operator-managed-profile")
+        self.assertFalse(any(
+            request.startswith("DELETE /ppp/secret/")
+            for request in self.mock.state.mutation_requests
+        ))
+        self.assertNotIn("readback-ambiguous", self.server.context.store.user_emails())
+        self.assertNotIn("ambiguous-test-password", payload.decode())
+        self.assertNotIn("ambiguous-test-key-passphrase", payload.decode())
+
     def test_user_edit_relative_expiry_review_survives_second_boundary(self) -> None:
         self.login()
         user = next(
