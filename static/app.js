@@ -2679,11 +2679,20 @@ $('#add-form')?.addEventListener('submit', async (event) => {
     setStatus(form, 'Creating RouterOS access and issuing the reviewed profile…');
     const response = await resultOrError(await api('/api/users', { method: 'POST', body: values }));
     if (delivery === 'qr') {
+      const contentType = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+      if (contentType !== 'application/json') {
+        throw new Error('RouterOS may already contain the account, but the reviewed QR response was invalid. Check VPN Users and Change History before retrying.');
+      }
       const payload = await response.json();
       form.closest('dialog')?.close();
       toast(`User ${data.get('username')} created. QR code ready.`);
       showQrDialog(payload, data.get('username'));
       return;
+    }
+    const expectedContentType = delivery === 'zip' ? 'application/zip' : 'application/x-openvpn-profile';
+    const contentType = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== expectedContentType) {
+      throw new Error('RouterOS may already contain the account, but the reviewed profile response was invalid. Check VPN Users and Change History before retrying.');
     }
     await downloadResponse(response, `${data.get('username')}.zip`);
     setStatus(form, 'Profile ZIP downloaded successfully.');
