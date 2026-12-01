@@ -452,13 +452,15 @@ class MetadataStore:
             sizes["volume_free_bytes"] = -1
         return sizes
 
-    def backup_database(self, destination: str) -> dict[str, Any]:
+    def backup_database(self, destination: str, *, no_overwrite: bool = False) -> dict[str, Any]:
         """Create an atomic, consistent SQLite backup using the Backup API.
 
         This is distinct from the portable metadata export: it preserves the
         SQLite schema and WAL-consistent state for local recovery.  The target
         is written beside the requested path and atomically replaced only after
-        integrity verification succeeds.
+        integrity verification succeeds. With no_overwrite, publish via an
+        exclusive hard link instead: an existing destination is never replaced.
+        The destination filesystem must support hard links.
         """
 
         target = Path(destination)
@@ -495,8 +497,14 @@ class MetadataStore:
                     os.chmod(temporary_path, 0o600)
                 except OSError:
                     pass
-                os.replace(temporary_path, target)
-                temporary_path = None
+                if no_overwrite:
+                    # Source and target are in the same directory. Unlike a
+                    # check followed by replace, link fails if another writer
+                    # creates the destination in the meantime.
+                    os.link(temporary_path, target)
+                else:
+                    os.replace(temporary_path, target)
+                    temporary_path = None
             finally:
                 if temporary_path is not None:
                     try:
