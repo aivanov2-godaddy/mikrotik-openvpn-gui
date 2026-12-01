@@ -377,6 +377,25 @@ class RouterOSBinaryConnection:
             "/container/mounts/print": frozenset({".id", "list", "src", "dst", "mode", "disabled"}),
             "/interface/veth/print": frozenset({".id", "name", "disabled"}),
             "/interface/bridge/port/print": frozenset({".id", "interface", "bridge", "disabled"}),
+            "/ip/firewall/filter/print": frozenset(
+                {
+                    ".id",
+                    "chain",
+                    "action",
+                    "disabled",
+                    "src-address",
+                    "dst-address",
+                    "src-address-list",
+                    "dst-address-list",
+                    "in-interface",
+                    "out-interface",
+                    "in-interface-list",
+                    "out-interface-list",
+                    "connection-state",
+                    "connection-nat-state",
+                    "jump-target",
+                }
+            ),
             "/interface/print": frozenset(
                 {".id", "name", "rx-byte", "tx-byte", "rx-packet", "tx-packet"}
             ),
@@ -395,7 +414,7 @@ class RouterOSBinaryConnection:
         {
             "/system/resource/print", "/container/print", "/container/layers/print",
             "/container/mounts/print", "/interface/veth/print",
-            "/interface/bridge/port/print",
+            "/interface/bridge/port/print", "/ip/firewall/filter/print",
         }
     )
     READ_ONLY_LISTEN_PATHS = frozenset(READ_ONLY_LISTEN_QUERY_FIELDS)

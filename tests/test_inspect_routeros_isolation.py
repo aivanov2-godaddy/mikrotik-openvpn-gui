@@ -34,6 +34,12 @@ def fixture() -> dict[str, list[dict[str, str]]]:
         "bridge_ports": [{".id": "*D", "interface": "veth-c", "bridge": "bridge-c", "disabled": "false"},
                          {".id": "*E", "interface": "veth-p", "bridge": "bridge-p", "disabled": "false"},
                          {".id": "*F", "interface": "veth-o", "bridge": "bridge-o", "disabled": "false"}],
+        "filter_rules": [
+            {".id": "*10", "chain": "forward", "action": "accept", "disabled": "false",
+             "connection-state": "established,related", "src-address": "198.51.100.10/32"},
+            {".id": "*11", "chain": "forward", "action": "accept", "disabled": "false",
+             "in-interface-list": "LAN", "out-interface-list": "WAN", "dst-address": "203.0.113.10/32"},
+        ],
     }
 
 
@@ -71,6 +77,8 @@ class IsolationObservationTests(unittest.TestCase):
                       "environment_values_unobserved", "environment_groups_unobserved", "network_policy_unobserved", "concurrent_changes_unexcluded",
                       "target_readiness_unverified", "duplicate_reply_fields_unverified"):
             self.assertTrue(result[field], field)
+        self.assertTrue(result["forward_policy_projection_observed"])
+        self.assertFalse(result["forward_policy_projection_drift"])
         self.assertLessEqual(len(json.dumps(result, separators=(",", ":")).encode()), 1024)
         expected = [("/system/resource/print", (".proplist=version",))]
         expected += [(path, (".proplist=" + ",".join(fields),)) for path, fields in diagnostic.MENUS.values()] * 2
@@ -102,6 +110,25 @@ class IsolationObservationTests(unittest.TestCase):
         result = diagnostic.collect(FakeConnection(before, after))
         self.assertEqual(result["observed_drift"], ["mounts"])
         self.assertTrue(result["isolation_unverified"])
+
+    def test_filter_rule_changes_and_reordering_are_detected_without_reporting_rules(self):
+        for mutation in ("action", "order"):
+            with self.subTest(mutation=mutation):
+                before, after = fixture(), fixture()
+                if mutation == "action":
+                    after["filter_rules"][1]["action"] = "drop"
+                else:
+                    after["filter_rules"].reverse()
+                result = diagnostic.collect(FakeConnection(before, after))
+                self.assertEqual(result["observed_drift"], ["filter_rules"])
+                self.assertTrue(result["forward_policy_projection_observed"])
+                self.assertTrue(result["forward_policy_projection_drift"])
+                self.assertTrue(result["network_policy_unobserved"])
+                self.assertTrue(result["isolation_unverified"])
+                self.assertNotIn("LAN", json.dumps(result))
+                self.assertNotIn("veth-c", json.dumps(result))
+                self.assertNotIn("198.51.100.10", json.dumps(result))
+                self.assertNotIn("203.0.113.10", json.dumps(result))
 
     def test_all_drift_categories_fit_the_fixed_output_bound(self):
         before, after = fixture(), fixture()
@@ -336,6 +363,7 @@ class IsolationObservationTests(unittest.TestCase):
         for path, query in (("/container/envs/print", ()),
                             ("/container/envs/print", (".proplist=.id,list,disabled",)),
                             ("/container/print", (".proplist=.id,envlists",)),
+                            ("/ip/firewall/filter/print", (".proplist=.id,password",)),
                             ("/container/mounts/set", (".proplist=.id",))):
             with self.subTest(path=path, query=query):
                 connection = RouterOSBinaryConnection("synthetic")
