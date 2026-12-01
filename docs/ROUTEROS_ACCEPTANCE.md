@@ -23,7 +23,7 @@ Publisher run #46538486102 passed. That registry evidence does not prove
 RouterOS acceptance or that the candidate is running on RouterOS. See
 [`RELEASES.md`](RELEASES.md) for immutable tags and digests.
 
-## Latest check-only recovery preflight — 2026-12-01 01:36–01:38 UTC
+## Latest check-only recovery preflight — 2026-12-01 01:38–02:00 UTC
 
 A TLS-verified read-only snapshot reported the canary's normalized healthy
 value as false, but its healthcheck category was unavailable. Production was
@@ -32,12 +32,12 @@ verified. Production remains configured by a revision tag without a digest.
 The configured production revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`
 resolves in GHCR to
 `sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`,
-which is not running-digest evidence. The check-only recovery controller
-stopped at `baseline / canary_not_explicitly_unhealthy`; it confirmed that no
-RouterOS write could have started. Direct private `/healthz` and `/readyz`
-probes from the collector host returned `URLError`. A bounded container-log
-query matched zero records and did not retain raw lines. No image was staged,
-and production was not changed. The PR #1003 image remains unverified on
+which is not running-digest evidence. The check-only recovery controller at
+02:00 UTC stopped at `baseline / canary_not_explicitly_unhealthy`; it confirmed
+that no RouterOS write could have started. Fresh direct private `/healthz` and
+`/readyz` probes from the collector host again returned `URLError`. A bounded
+container-log query matched zero records and did not retain raw lines. No image
+was staged, and production was not changed. The PR #1003 image remains unverified on
 RouterOS. Keep deployment gates closed until the existing acceptance criteria
 pass; these point reads do not identify the healthcheck fault or establish
 canary acceptance.

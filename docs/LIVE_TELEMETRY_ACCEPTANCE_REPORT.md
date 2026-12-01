@@ -1,6 +1,6 @@
 # Live telemetry acceptance status
 
-## Current candidate and check-only recovery preflight — 2026-12-01 00:39–01:38 UTC
+## Current candidate and check-only recovery preflight — 2026-12-01 00:39–02:00 UTC
 
 PR #1005 merged documentation-only at main commit
 `11f32c522d5f49f886c97e2ec83f29c70fb24f60`; post-merge CI #46553301628 and
@@ -26,12 +26,12 @@ verified and production remains configured by a revision tag without a digest.
 The configured production revision
 `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` resolves in GHCR to
 `sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`;
-this does not verify its running digest. At 01:36 UTC, the read-only recovery
-preflight stopped at `baseline / canary_not_explicitly_unhealthy`. Direct
-private `/healthz` and `/readyz` probes returned `URLError` from the collector
-host. A bounded RouterOS container-log query matched zero records and saved
-no raw lines. No RouterOS write was attempted, no image was staged, and
-production was not changed. The PR #1003 image is not verified as running on
+this does not verify its running digest. At 02:00 UTC, the read-only recovery
+preflight again stopped at `baseline / canary_not_explicitly_unhealthy`. Fresh
+direct private `/healthz` and `/readyz` probes again returned `URLError` from
+the collector host. A bounded RouterOS container-log query matched zero records
+and saved no raw lines. The check-only run confirmed no RouterOS write could
+have started; no image was staged and production was not changed. The PR #1003 image is not verified as running on
 RouterOS; #200, #927, and #205 remain open. These point reads neither identify
 the healthcheck fault nor satisfy candidate acceptance.
 

@@ -6,7 +6,7 @@ a security certification, penetration test, or a claim that every OWASP ASVS
 requirement is met. The mapping below uses OWASP ASVS 5.0.0 requirement IDs;
 only the named implementation paths and tests are in scope.
 
-## Latest published candidate and RouterOS preflight — 2026-12-01 01:36–01:38 UTC
+## Latest published candidate and RouterOS preflight — 2026-12-01 01:38–02:00 UTC
 
 PR #1005 is current `main` at `11f32c522d5f49f886c97e2ec83f29c70fb24f60`;
 its post-merge CI #46553301628 and CodeQL #46553300909 passed. It changed
@@ -21,7 +21,7 @@ A read-only RouterOS snapshot at 01:38 UTC reported the old canary's normalized
 healthy value false, but its healthcheck category was unavailable. Production
 was healthy with a `good` healthcheck; neither running OCI digest was verified,
 and its configured reference remains a revision tag without a digest. The
-01:36 check-only recovery preflight stopped at
+02:00 check-only recovery preflight stopped at
 `baseline / canary_not_explicitly_unhealthy`. Direct private health/readiness
 probes returned `URLError` from the collector host. No router write or image
 staging occurred. The #1003 image is not verified as running on RouterOS. The

@@ -38,10 +38,10 @@ docs-only merge, so PR #1003 remains the latest published runtime source.
 A read-only RouterOS snapshot at 01:38 UTC reported the canary unhealthy with
 its healthcheck category unavailable; production was healthy with a good
 healthcheck. Neither running OCI digest was verified, and production remains
-configured by a revision tag without a digest. The 01:36 UTC check-only
-recovery preflight stopped at `canary_not_explicitly_unhealthy`. Direct private
-health/readiness probes from the collector host returned no HTTP status. No
-image was staged and no RouterOS write or production deployment is claimed. See
+configured by a revision tag without a digest. The 02:00 UTC check-only
+recovery preflight stopped at `canary_not_explicitly_unhealthy`; fresh direct
+private health/readiness probes still returned `URLError`. No image was staged
+and no RouterOS write or production deployment is claimed. See
 [`LIVE_TELEMETRY_ACCEPTANCE_REPORT.md`](LIVE_TELEMETRY_ACCEPTANCE_REPORT.md)
 for the redacted point-read details.
 
