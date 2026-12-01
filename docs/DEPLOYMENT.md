@@ -117,7 +117,7 @@ tracks the missing isolation evidence. Readiness is tracked separately in
 as a successful preflight.
 
 When a reviewed isolation proof is implemented, staging must also require
-healthy, ready baselines, an exact pinned rollback image, a valid backup receipt,
+healthy, ready baselines, an exact pinned rollback image, trusted backup evidence,
 and candidate readiness. An unchanged container ID, image, and health signal
 alone do not prove isolation or exclude configuration races.
 
@@ -140,23 +140,35 @@ The guard added to the repository example does not alter or disable any copy
 already installed on RouterOS; inspect existing copies separately and do not
 execute them based on the repository guard.
 
-Keep canary recovery and staging blocked until a reviewed safe backup procedure
-produces the required fresh, exact-baseline encrypted backup receipt and the
-other documented identity, readiness, and drift gates pass. Separately preserve
+The legacy v1 receipt verifier is retained only for read-only inspection and
+cannot authorize staging or recovery. Even if the separate isolation gate is
+resolved, once earlier baseline checks pass, both controllers currently fail
+closed with `backup_verification_unavailable` in check-only and apply modes.
+A trusted backup producer and verifier, artifact verification, recoverable key
+custody and restore proof remain to be designed and reviewed under #1016; no
+replacement receipt format or backup authorization is implemented here. These
+are local controller safeguards, not an authorization boundary against Python
+callers that replace functions or directly invoke RouterOS APIs.
+
+Keep canary recovery and staging blocked until a reviewed trusted verifier and
+safe backup procedure are implemented, the fresh exact-baseline backup evidence
+is established, and the other documented identity, readiness, and drift gates
+pass. A receipt alone cannot remove the backup verification hard gate. Separately preserve
 and verify the application data backup and recovery evidence. Do not waive the
 backup or rollback requirements because the example is withheld.
 
 Configure local secret-manager values for `ROUTEROS_REST_URL`,
 `ROUTEROS_DEPLOY_USERNAME`, `ROUTEROS_DEPLOY_PASSWORD`,
 `ROUTEROS_CANARY_READY_URL`, and `ROUTEROS_PRODUCTION_READY_URL`. The REST
-identity used for staging must be authorized for container lifecycle updates
-and local receipt reads. Supply `ROUTEROS_REST_CA_PEM` and
+identity used for staging must be authorized for container lifecycle updates;
+the future trusted verifier's access requirements remain to be established. Supply `ROUTEROS_REST_CA_PEM` and
 `ROUTEROS_READY_CA_PEM` as PEM text when the local trust store does not already
 trust the relevant certificates. Readiness probes do not use proxy settings
 from the environment or host OS; their specified endpoints must be directly
 reachable from the controller. This does not establish which container answered.
 Readiness URLs must end in `/readyz`; plain
-HTTP is allowed only for RFC1918 IPv4 on port 8080. Once the isolation gate is resolved and the controller updated, check the gates
+HTTP is allowed only for RFC1918 IPv4 on port 8080. Once both isolation and
+trusted-backup gates are resolved by reviewed implementations, check the gates
 without changing RouterOS first:
 
 ```powershell
@@ -170,18 +182,21 @@ healthy rollback baseline first.
 
 ### Recovering an unhealthy or stopped canary baseline
 
-The isolation gate above currently blocks both recovery modes.
+The isolation gate currently blocks both recovery modes. If that gate is
+resolved, the independent trusted-backup hard gate also blocks them until a
+reviewed verifier is implemented.
 
 `scripts.recover_routeros_canary_baseline` is a separate, fixed-target recovery
 controller for an unhealthy or stopped canary. It never invokes the general deployer's
 automatic rollback, because that rollback could restore the known-unhealthy
 canary image. Its required mode is either `--check-only` or `--apply`; there is
-no implicit write mode. Check-only verifies that the healthy production
-container and its readiness endpoint match the immutable ARM64 candidate,
-compares the RouterOS runtime config and ordered layer identities with GHCR,
-validates a current encrypted backup receipt for the existing canary, and
-repeats the critical reads immediately before a possible write. It does not
-change RouterOS.
+no implicit write mode. After the current hard gates are resolved, check-only
+must verify that the healthy production container and its readiness endpoint
+match the immutable ARM64 candidate, compare RouterOS runtime config and
+ordered layer identities with GHCR, verify trusted backup evidence for the
+existing canary, and repeat critical reads immediately before a possible
+write. Current check-only cannot complete those gates and does not change
+RouterOS.
 
 The check-only mode uses the existing read-only inventory identity for both
 its REST reads and Binary API reads. Set `ROUTEROS_INVENTORY_USERNAME` and
@@ -191,17 +206,18 @@ read or prompt for `ROUTEROS_DEPLOY_USERNAME` or
 `ROUTEROS_DEPLOY_PASSWORD`. The inventory identity must have read-only
 RouterOS access to the required container, file, and clock views.
 
-The apply mode repeats those preconditions and targets only the fixed canary
-container. If the canary is already stopped, it leaves it stopped until the
+Once the hard gates are resolved by reviewed implementations, apply must repeat
+those preconditions and target only the fixed canary container. If the canary is already stopped, it leaves it stopped until the
 candidate is set; otherwise, it stops the canary first. It then sets the image
 to the exact production candidate digest, updates it, and starts it. It requires
 RouterOS to report an explicitly good healthcheck from both REST and the Binary API, verifies the
 canary `/readyz` revision, and confirms production stayed unchanged. Production
 is never a write target. A post-write failure returns
 `result=recovery_unverified`; it does not roll back to the unhealthy image.
-Stop and investigate before retrying. After a successful recovery, create and
-verify a fresh encrypted backup receipt for the now-healthy canary before
-running the normal stage controller.
+Stop and investigate before retrying. After a future successful recovery, a
+reviewed producer and trusted verifier must establish fresh backup evidence for
+the now-healthy canary before running the normal stage controller. A legacy
+receipt alone is insufficient.
 
 Recovery is refused unless REST and Binary API agree before the first write on
 one of two baselines: both classify the canary as unhealthy and both report a
@@ -239,7 +255,7 @@ production-verification state.
 Failures exit with code 2 and write one allowlisted JSON diagnostic to stderr
 using schema `mikrotik-canary-stage-diagnostic-v1`. Its `phase` and `code`
 identify safe failure categories such as `canary_unhealthy`,
-`canary_readiness_failed`, `backup_receipt_invalid`, `prewrite_state_drift`,
+`canary_readiness_failed`, `backup_verification_unavailable`, `prewrite_state_drift`,
 `candidate_readiness_failed`, and `rollback_unverified`. The payload also
 reports whether RouterOS writes may have started, whether rollback was
 attempted, whether the exact prior canary state and unchanged production were

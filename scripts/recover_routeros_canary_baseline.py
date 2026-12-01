@@ -44,7 +44,7 @@ if __package__ in {None, ""}:
         healthcheck_status_categories,
         normalize_container_status,
     )
-    from scripts.stage_routeros_canary import _verify_backup_receipt
+    from scripts.stage_routeros_canary import _assert_trusted_backup_verified
 else:
     from routeros_binary import RouterOSBinaryConnection, RouterOSReply
     from .collect_routeros_acceptance import _runtime_layer_names, _single_record
@@ -67,7 +67,7 @@ else:
         healthcheck_status_categories,
         normalize_container_status,
     )
-    from .stage_routeros_canary import _verify_backup_receipt
+    from .stage_routeros_canary import _assert_trusted_backup_verified
 
 
 CANARY_CONTAINER = "vpn-dashboard-canary"
@@ -91,6 +91,7 @@ _FAILURE_CODES = frozenset(
         "candidate_identity_unverified",
         "production_readiness_failed",
         "backup_receipt_invalid",
+        "backup_verification_unavailable",
         "prewrite_state_drift",
         "isolation_unverified",
         "canary_stop_failed",
@@ -469,7 +470,6 @@ def recover_canary_baseline(
     code = "configuration_invalid"
     production_unchanged_verified: bool | None = None
     try:
-        backup_verifier = backup_verifier or _verify_backup_receipt
         settings.validate(check_only=check_only)
         phase = "prewrite"
         code = "isolation_unverified"
@@ -549,8 +549,10 @@ def recover_canary_baseline(
         production_unchanged_verified = True
 
         phase = "backup"
-        code = "backup_receipt_invalid"
-        backup_verifier(client, prior_canary_image=canary_image)
+        code = "backup_verification_unavailable"
+        _assert_trusted_backup_verified(client, prior_canary_image=canary_image)
+        if backup_verifier is not None:
+            backup_verifier(client, prior_canary_image=canary_image)
 
         phase = "prewrite"
         code = "prewrite_state_drift"
@@ -585,7 +587,11 @@ def recover_canary_baseline(
             )
         ):
             raise DeploymentError("fresh production read-back no longer matches the recovery candidate")
-        backup_verifier(client, prior_canary_image=canary_image)
+        phase = "backup"
+        code = "backup_verification_unavailable"
+        _assert_trusted_backup_verified(client, prior_canary_image=canary_image)
+        if backup_verifier is not None:
+            backup_verifier(client, prior_canary_image=canary_image)
         if check_only:
             return {
                 "preflight_passed": True,

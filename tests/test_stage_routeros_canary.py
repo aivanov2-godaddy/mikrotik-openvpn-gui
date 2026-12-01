@@ -98,12 +98,28 @@ class IsolationGateTests(unittest.TestCase):
                 self.assertNotIn("production-interface", str(caught.exception))
 
 
+class TrustedBackupGateTests(unittest.TestCase):
+    def test_legacy_receipt_cannot_authorize_stage_or_check_only(self) -> None:
+        for check_only in (False, True):
+            with self.subTest(check_only=check_only):
+                router = FakeRouterOS()
+                with patch("scripts.stage_routeros_canary._assert_isolation_verified"), \
+                     patch("scripts.stage_routeros_canary._verify_backup_receipt", return_value=None) as legacy:
+                    with self.assertRaises(CanaryStageFailure) as caught:
+                        stage_canary(settings(), client=router, ready_probe=lambda *_: True,
+                                     check_only=check_only)
+                self.assertEqual(caught.exception.diagnostic.code, "backup_verification_unavailable")
+                self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
+                self.assertEqual(router.calls, [])
+                legacy.assert_not_called()
+
+
 class CanaryStageTests(unittest.TestCase):
     def setUp(self) -> None:
         isolation = patch("scripts.stage_routeros_canary._assert_isolation_verified")
         isolation.start()
         self.addCleanup(isolation.stop)
-        self.receipt = patch("scripts.stage_routeros_canary._verify_backup_receipt")
+        self.receipt = patch("scripts.stage_routeros_canary._assert_trusted_backup_verified")
         self.receipt_mock = self.receipt.start()
         self.addCleanup(self.receipt.stop)
 
@@ -155,7 +171,7 @@ class CanaryStageTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.diagnostic.result, "preflight_blocked")
         self.assertEqual(caught.exception.diagnostic.phase, "backup")
-        self.assertEqual(caught.exception.diagnostic.code, "backup_receipt_invalid")
+        self.assertEqual(caught.exception.diagnostic.code, "backup_verification_unavailable")
         self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
         self.assertEqual(router.calls, [])
 

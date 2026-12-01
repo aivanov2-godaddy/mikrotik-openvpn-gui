@@ -63,6 +63,7 @@ _DIAGNOSTIC_CODES = frozenset(
         "canary_readiness_failed",
         "production_readiness_failed",
         "backup_receipt_invalid",
+        "backup_verification_unavailable",
         "prewrite_recheck_failed",
         "prewrite_state_drift",
         "isolation_unverified",
@@ -331,6 +332,7 @@ def _verify_backup_receipt(
     *,
     prior_canary_image: str,
 ) -> None:
+    """Inspect legacy metadata only; this does not authorize staging or recovery."""
     receipt = _parse_key_values(_read_file_text(client, BACKUP_RECEIPT))
     backup_name = receipt["backup-file"]
     try:
@@ -367,6 +369,12 @@ def _verify_backup_receipt(
     age = (router_now - backup_at).total_seconds()
     if age < -BACKUP_FUTURE_TOLERANCE_SECONDS or age > BACKUP_MAX_AGE_SECONDS:
         raise DeploymentError("encrypted canary backup receipt is stale")
+
+
+def _assert_trusted_backup_verified(client: RouterOSRest, *, prior_canary_image: str) -> None:
+    """Fail closed until independently trusted backup verification is implemented."""
+    del client, prior_canary_image
+    raise DeploymentError("trusted backup verification is unavailable")
 
 
 def _assert_ready(
@@ -548,13 +556,13 @@ def stage_canary(
             "preflight_blocked", "baseline", "baseline_readback_failed", writes_may_have_started=False
         ) from error
     try:
-        _verify_backup_receipt(
+        _assert_trusted_backup_verified(
             client,
             prior_canary_image=prior_canary_image,
         )
     except Exception as error:
         raise _stage_failure(
-            "preflight_blocked", "backup", "backup_receipt_invalid", writes_may_have_started=False
+            "preflight_blocked", "backup", "backup_verification_unavailable", writes_may_have_started=False
         ) from error
     # Repeat the live image/readiness check immediately before the first write.
     try:

@@ -208,12 +208,31 @@ class RecoveryIsolationGateTests(unittest.TestCase):
                 self.assertNotIn("production-interface", str(caught.exception))
 
 
+class RecoveryTrustedBackupGateTests(unittest.TestCase):
+    def test_legacy_receipt_cannot_authorize_recovery_or_check_only(self) -> None:
+        for check_only in (False, True):
+            with self.subTest(check_only=check_only):
+                router = FakeRouterOS()
+                with patch("scripts.recover_routeros_canary_baseline._assert_isolation_verified"), \
+                     patch("scripts.stage_routeros_canary._verify_backup_receipt", return_value=None) as legacy:
+                    with self.assertRaises(CanaryRecoveryFailure) as caught:
+                        recover_canary_baseline(
+                            settings(), client=router, runtime_reader=fake_runtime_reader(router),
+                            identity_resolver=fake_resolver, ready_probe=lambda *_: True,
+                            backup_verifier=legacy, check_only=check_only,
+                        )
+                self.assertEqual(caught.exception.diagnostic.code, "backup_verification_unavailable")
+                self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
+                self.assertEqual(router.calls, [])
+                legacy.assert_not_called()
+
+
 class CanaryRecoveryTests(unittest.TestCase):
     def setUp(self) -> None:
         isolation = patch("scripts.recover_routeros_canary_baseline._assert_isolation_verified")
         isolation.start()
         self.addCleanup(isolation.stop)
-        self.backup = patch("scripts.recover_routeros_canary_baseline._verify_backup_receipt")
+        self.backup = patch("scripts.recover_routeros_canary_baseline._assert_trusted_backup_verified")
         self.backup_mock = self.backup.start()
         self.addCleanup(self.backup.stop)
 
@@ -234,6 +253,18 @@ class CanaryRecoveryTests(unittest.TestCase):
             ready_probe=readiness or (lambda *_: True),
             check_only=check_only,
         )
+
+    def test_second_backup_verification_failure_is_reported_without_writes(self) -> None:
+        router = FakeRouterOS()
+        self.backup_mock.side_effect = [None, DeploymentError("private backup sentinel")]
+        with self.assertRaises(CanaryRecoveryFailure) as caught:
+            self.run_recovery(router)
+        self.assertEqual(caught.exception.diagnostic.phase, "backup")
+        self.assertEqual(caught.exception.diagnostic.code, "backup_verification_unavailable")
+        self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
+        self.assertTrue(caught.exception.diagnostic.production_unchanged_verified)
+        self.assertNotIn("private backup sentinel", str(caught.exception))
+        self.assertEqual(router.calls, [])
 
     def test_check_only_validates_current_baselines_and_backup_without_writes(self) -> None:
         router = FakeRouterOS()
@@ -490,7 +521,7 @@ class CanaryRecoveryTests(unittest.TestCase):
             self.run_recovery(router)
 
         self.assertEqual(caught.exception.diagnostic.phase, "backup")
-        self.assertEqual(caught.exception.diagnostic.code, "backup_receipt_invalid")
+        self.assertEqual(caught.exception.diagnostic.code, "backup_verification_unavailable")
         self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
         self.assertEqual(router.calls, [])
 
