@@ -682,7 +682,7 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             assurance,
         )
         self.assertIn(
-            "PR #1012 is current `main` at `b36fe7e927def18b40cfaded7da5558fd5c835f9`",
+            "This checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`",
             assurance,
         )
         self.assertIn("Neither running OCI digest was verified", assurance)

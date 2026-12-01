@@ -8,7 +8,7 @@ only the named implementation paths and tests are in scope.
 
 ## Latest published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC
 
-PR #1012 is current `main` at `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge CI #46582342622 and CodeQL #46582341880 passed. It changed documentation only and did not publish an application image. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) remains the latest published application image source, with ARM64 digest `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`. Publication and source-level security evidence do not establish device deployment or candidate acceptance.
+This checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge CI #46582342622 and CodeQL #46582341880 passed. It changed documentation only and did not publish an application image. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) remains the latest published application image source, with ARM64 digest `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`. Publication and source-level security evidence do not establish device deployment or candidate acceptance.
 
 A TLS-verified read-only RouterOS Binary API snapshot at 05:35:29 UTC reported production running with a good RouterOS healthcheck on the older PR #1000 revision `8c2c1060fdbb537ae9365283066dec517f50dfa2`, configured by a tag without a digest pin. The canary was stopped on the older PR #894 pinned digest `sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581` with healthcheck unavailable. The count-only active-session result was zero. Neither running OCI digest was verified, and PR #1003 is not configured on either container.
 
