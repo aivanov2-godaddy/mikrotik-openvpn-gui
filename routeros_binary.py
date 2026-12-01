@@ -368,13 +368,10 @@ class RouterOSBinaryConnection:
                     "layer-dir",
                     "mountlists",
                     "mount",
-                    "envlists",
                 }
             ),
             "/container/layers/print": frozenset({"name", "type", "containers"}),
             "/container/mounts/print": frozenset({".id", "list", "src", "dst", "mode", "disabled"}),
-            # Environment keys and values are intentionally not readable here.
-            "/container/envs/print": frozenset({".id", "list", "disabled"}),
             "/interface/veth/print": frozenset({".id", "name", "disabled"}),
             "/interface/bridge/port/print": frozenset({".id", "interface", "bridge", "disabled"}),
             "/interface/print": frozenset(
@@ -394,7 +391,7 @@ class RouterOSBinaryConnection:
     READ_ONLY_PRINT_REQUIRED_PROPLIST_PATHS = frozenset(
         {
             "/system/resource/print", "/container/print", "/container/layers/print",
-            "/container/mounts/print", "/container/envs/print", "/interface/veth/print",
+            "/container/mounts/print", "/interface/veth/print",
             "/interface/bridge/port/print",
         }
     )

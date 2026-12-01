@@ -1,6 +1,6 @@
 """Report bounded, read-only RouterOS isolation observations, never release approval.
 
-This diagnostic requests no environment keys or values. Paths, identifiers,
+This diagnostic does not query environment lists, keys or values. Paths, identifiers,
 credentials and raw RouterOS records stay in memory and are not reported.
 Two equal observations do not prove inventory visibility, path independence,
 concurrent-writer exclusion, application isolation or target-bound readiness.
@@ -28,16 +28,15 @@ MAX_REPORT_BYTES = 1024
 ID = re.compile(r"^\*[0-9A-Fa-f]{1,32}$")
 VERSION = frozenset({"7.25.2", "7.25.2 (stable)"})
 MENUS = {
-    "container": ("/container/print", (".id", "name", "interface", "root-dir", "layer-dir", "mountlists", "mount", "envlists")),
+    "container": ("/container/print", (".id", "name", "interface", "root-dir", "layer-dir", "mountlists", "mount")),
     "mounts": ("/container/mounts/print", (".id", "list", "src", "dst", "mode", "disabled")),
-    "envs": ("/container/envs/print", (".id", "list", "disabled")),
     "veth": ("/interface/veth/print", (".id", "name", "disabled")),
     "bridge_ports": ("/interface/bridge/port/print", (".id", "interface", "bridge", "disabled")),
 }
 TARGETS = ("vpn-dashboard-canary", "vpn-dashboard-production")
 READ_STAGES = (
-    "initial_version", "first_container", "first_mounts", "first_envs", "first_veth", "first_bridge_ports",
-    "second_container", "second_mounts", "second_envs", "second_veth", "second_bridge_ports", "final_version",
+    "initial_version", "first_container", "first_mounts", "first_veth", "first_bridge_ports",
+    "second_container", "second_mounts", "second_veth", "second_bridge_ports", "final_version",
 )
 RESOURCE_FAILURES = frozenset({
     "request_failed", "reply_shape", "missing_requested_field", "unexpected_field", "invalid_field_type",
@@ -59,6 +58,7 @@ def _report() -> dict[str, Any]:
         "visibility_unverified": True,
         "physical_path_identity_unverified": True,
         "environment_values_unobserved": True,
+        "environment_groups_unobserved": True,
         "network_policy_unobserved": True,
         "duplicate_reply_fields_unverified": True,
         "concurrent_changes_unexcluded": True,
@@ -175,9 +175,9 @@ def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dic
             raise ValueError("version changed")
         stage = "analysis"
         result["observed_drift"] = [name for name in MENUS if before[name] != after[name]]
-        result["unknown_fields"] = any(
-            set(row) != set(MENUS[name][1]) for name, records in after.items() for row in records
-        )
+        # Environment groups are not queried, so the overall observation
+        # always has unknown fields even when all requested fields are present.
+        result["unknown_fields"] = True
         result["direct_mounts_unassessed"] = False
         containers = after["container"]
         selected = []
@@ -227,11 +227,6 @@ def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dic
                 result["direct_mounts_unassessed"] = True
             elif direct:
                 result["direct_mounts_unassessed"] = True
-                result["unknown_fields"] = True
-            env_groups = _members(container.get("envlists"))
-            if env_groups is None:
-                result["unknown_fields"] = True
-            elif not env_groups.issubset({row.get("list") for row in after["envs"] if _enabled(row.get("disabled")) is True}):
                 result["unknown_fields"] = True
             interface = container.get("interface")
             bridges[identifier] = None

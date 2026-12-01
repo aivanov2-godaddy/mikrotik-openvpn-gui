@@ -17,20 +17,17 @@ def fixture() -> dict[str, list[dict[str, str]]]:
     return {
         "container": [
             {".id": "*1", "name": "vpn-dashboard-canary", "interface": "veth-c", "root-dir": "disk/c/root",
-             "layer-dir": "disk/c/layers", "mountlists": "c", "mount": "", "envlists": "ce"},
+             "layer-dir": "disk/c/layers", "mountlists": "c", "mount": ""},
             {".id": "*2", "name": "vpn-dashboard-production", "interface": "veth-p", "root-dir": "disk/p/root",
-             "layer-dir": "disk/p/layers", "mountlists": "p", "mount": "", "envlists": "pe"},
+             "layer-dir": "disk/p/layers", "mountlists": "p", "mount": ""},
             {".id": "*3", "name": "other", "interface": "veth-o", "root-dir": "disk/o/root",
-             "layer-dir": "disk/o/layers", "mountlists": "o", "mount": "", "envlists": "oe"},
+             "layer-dir": "disk/o/layers", "mountlists": "o", "mount": ""},
         ],
         "mounts": [
             {".id": "*4", "list": "c", "src": "disk/c/data", "dst": "/data", "mode": "rw", "disabled": "false"},
             {".id": "*5", "list": "p", "src": "disk/p/data", "dst": "/data", "mode": "rw", "disabled": "false"},
             {".id": "*6", "list": "o", "src": "disk/o/data", "dst": "/data", "mode": "ro", "disabled": "false"},
         ],
-        "envs": [{".id": "*7", "list": "ce", "disabled": "false"},
-                 {".id": "*8", "list": "pe", "disabled": "false"},
-                 {".id": "*9", "list": "oe", "disabled": "false"}],
         "veth": [{".id": "*A", "name": "veth-c", "disabled": "false"},
                  {".id": "*B", "name": "veth-p", "disabled": "false"},
                  {".id": "*C", "name": "veth-o", "disabled": "false"}],
@@ -64,14 +61,14 @@ class IsolationObservationTests(unittest.TestCase):
         connection = FakeConnection()
         result = diagnostic.collect(connection)
         self.assertTrue(result["collected"])
-        self.assertFalse(result["unknown_fields"])
+        self.assertTrue(result["unknown_fields"])
         self.assertEqual(result["observed_drift"], [])
         for field in ("potential_lexical_overlap", "potential_other_container_overlap", "potential_shared_layer",
                       "potential_other_container_layer", "potential_shared_interface", "potential_other_container_interface",
                       "potential_shared_bridge", "potential_other_container_bridge"):
             self.assertFalse(result[field], field)
         for field in ("isolation_unverified", "visibility_unverified", "physical_path_identity_unverified",
-                      "environment_values_unobserved", "network_policy_unobserved", "concurrent_changes_unexcluded",
+                      "environment_values_unobserved", "environment_groups_unobserved", "network_policy_unobserved", "concurrent_changes_unexcluded",
                       "target_readiness_unverified", "duplicate_reply_fields_unverified"):
             self.assertTrue(result[field], field)
         self.assertLessEqual(len(json.dumps(result, separators=(",", ":")).encode()), 1024)
@@ -80,8 +77,8 @@ class IsolationObservationTests(unittest.TestCase):
         expected += [("/system/resource/print", (".proplist=version",))]
         self.assertEqual(connection.calls, expected)
         self.assertTrue(all(path.endswith("/print") for path, _ in connection.calls))
-        env_queries = [query for path, query in connection.calls if path == "/container/envs/print"]
-        self.assertEqual(env_queries, [(".proplist=.id,list,disabled",)] * 2)
+        self.assertTrue(all(path != "/container/envs/print" for path, _ in connection.calls))
+        self.assertTrue(all("envlists" not in query[0] for _, query in connection.calls))
 
     def test_visible_production_and_other_overlaps_are_flagged(self):
         data = fixture()
@@ -117,14 +114,13 @@ class IsolationObservationTests(unittest.TestCase):
         self.assertLessEqual(len(encoded), diagnostic.MAX_REPORT_BYTES)
 
     def test_missing_direct_or_ambiguous_values_remain_unknown(self):
-        for change in ("missing", "direct", "traversal", "disabled", "env"):
+        for change in ("missing", "direct", "traversal", "disabled"):
             with self.subTest(change=change):
                 data = fixture()
                 if change == "missing": data["container"][0].pop("mount")
                 elif change == "direct": data["container"][0]["mount"] = "unparsed-direct-mount"
                 elif change == "traversal": data["mounts"][0]["src"] = "disk/c/../private"
                 elif change == "disabled": data["mounts"][0]["disabled"] = "unknown"
-                else: data["container"][0]["envlists"] = "not-visible"
                 result = diagnostic.collect(FakeConnection(data))
                 self.assertTrue(result["collected"])
                 self.assertTrue(result["unknown_fields"])
@@ -138,7 +134,7 @@ class IsolationObservationTests(unittest.TestCase):
                 data = fixture()
                 if change == "duplicate": data["mounts"].append(deepcopy(data["mounts"][0]))
                 elif change == "missing_id": data["mounts"][0].pop(".id")
-                elif change == "unexpected": data["envs"][0]["value"] = "PRIVATE_SECRET_SENTINEL"
+                elif change == "unexpected": data["mounts"][0]["value"] = "PRIVATE_SECRET_SENTINEL"
                 elif change == "invalid_text": data["mounts"][0]["src"] = "bad\ufffdPRIVATE_SECRET_SENTINEL"
                 else: data["mounts"] = [{**data["mounts"][0], ".id": f"*{index + 100:X}"} for index in range(1025)]
                 result = diagnostic.collect(FakeConnection(data))
@@ -320,16 +316,15 @@ class IsolationObservationTests(unittest.TestCase):
                 proplist = ".proplist=" + ",".join(fields)
                 connection.execute(path, query=(proplist,))
                 self.assertEqual(decode_words(fake.sent), [path.encode(), b"=" + proplist.encode(), b".tag=1"])
-                if path == "/container/envs/print":
-                    self.assertNotIn(b"value", fake.sent)
-                    self.assertNotIn(b"key", fake.sent)
+                self.assertNotIn(b"envlists", fake.sent)
 
     def test_binary_allowlist_requires_proplist_and_rejects_env_values_and_writes(self):
         class FakeSocket:
             def __init__(self): self.sent = b""
             def sendall(self, value): self.sent += value
         for path, query in (("/container/envs/print", ()),
-                            ("/container/envs/print", (".proplist=.id,list,value",)),
+                            ("/container/envs/print", (".proplist=.id,list,disabled",)),
+                            ("/container/print", (".proplist=.id,envlists",)),
                             ("/container/mounts/set", (".proplist=.id",))):
             with self.subTest(path=path, query=query):
                 connection = RouterOSBinaryConnection("synthetic")
