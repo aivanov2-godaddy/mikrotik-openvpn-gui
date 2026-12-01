@@ -41,7 +41,7 @@ READ_STAGES = (
 )
 RESOURCE_FAILURES = frozenset({
     "request_failed", "reply_shape", "missing_requested_field", "unexpected_field", "invalid_field_type",
-    "unsupported_version",
+    "unsupported_version", "extra_fields_observed", "projection_status_unverified",
 })
 
 
@@ -287,8 +287,17 @@ def collect(connection: RouterOSBinaryConnection) -> dict[str, Any]:
             if path == "/system/resource/print":
                 raise ResourceFailure("request_failed") from None
             raise
+        replies = list(replies)
+        # A missing/unknown signal is ambiguous. Check every record and
+        # terminal reply without accessing the stripped fields themselves.
+        signals = [getattr(reply, "extra_fields_observed", None) for reply in replies]
+        if any(signal is not False for signal in signals):
+            if path == "/system/resource/print":
+                reason = "extra_fields_observed" if any(signal is True for signal in signals) else "projection_status_unverified"
+                raise ResourceFailure(reason)
+            raise ValueError("unexpected response fields")
         if path == "/system/resource/print":
-            response = list(replies)
+            response = replies
             if len(response) != 2 or response[0].kind != "re" or response[0].dead or response[1].kind != "done":
                 raise ResourceFailure("reply_shape")
             values = {k: v for k, v in response[0].attributes.items() if k != ".tag"}

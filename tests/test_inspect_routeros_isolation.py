@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stdout
 from copy import deepcopy
+from types import SimpleNamespace
 import io
 import json
 import os
@@ -214,6 +215,64 @@ class IsolationObservationTests(unittest.TestCase):
                 self.assertNotIn("PRIVATE_", encoded)
                 self.assertLessEqual(len(encoded.encode()) + 1, diagnostic.MAX_REPORT_BYTES)
 
+    def test_stripped_or_unknown_extra_field_signal_fails_closed_for_all_replies(self):
+        for fail_index, expected in enumerate(diagnostic.READ_STAGES):
+            for terminal in (False, True):
+                for signal in (True, None, "false"):
+                    with self.subTest(stage=expected, terminal=terminal, signal=signal):
+                        connection = FakeConnection()
+                        original = connection.execute
+                        count = 0
+                        def execute(path, *, query):
+                            nonlocal count
+                            current, count = count, count + 1
+                            replies = original(path, query=query)
+                            if current == fail_index:
+                                index = -1 if terminal else 0
+                                old = replies[index]
+                                replies[index] = SimpleNamespace(kind=old.kind, attributes=old.attributes,
+                                                                 dead=old.dead, extra_fields_observed=signal)
+                            return replies
+                        connection.execute = execute
+                        result = diagnostic.collect(connection)
+                        self.assertFalse(result["collected"])
+                        self.assertEqual(result["failure_stage"], expected)
+                        self.assertIsNone(result["observed_drift"])
+                        self.assertTrue(result["isolation_unverified"])
+
+    def test_real_wire_strips_unsolicited_resource_field_and_fails_closed(self):
+        class FakeSocket:
+            def __init__(self):
+                self.sent = b""
+                self.response = (encode_sentence(["!re", ".tag=1", "=version=7.25.2",
+                                                  "=private=PRIVATE_SECRET_SENTINEL"])
+                                 + encode_sentence(["!done", ".tag=1"]))
+            def sendall(self, value): self.sent += value
+            def recv(self, size):
+                value, self.response = self.response[:size], self.response[size:]
+                return value
+            def close(self): pass
+        connection = RouterOSBinaryConnection("synthetic")
+        fake = FakeSocket()
+        connection._socket = fake
+        result = diagnostic.collect(connection)
+        self.assertFalse(result["collected"])
+        self.assertEqual(result["failure_stage"], "initial_version")
+        self.assertEqual(result["failure_reason"], "extra_fields_observed")
+        self.assertNotIn("PRIVATE_SECRET_SENTINEL", json.dumps(result))
+        self.assertEqual(decode_words(fake.sent), [b"/system/resource/print", b"=.proplist=version", b".tag=1"])
+
+    def test_missing_extra_field_signal_is_not_treated_as_clean(self):
+        connection = FakeConnection()
+        connection.execute = lambda *args, **kwargs: [
+            SimpleNamespace(kind="re", attributes={"version": "7.25.2"}, dead=False),
+            RouterOSReply("done", {}),
+        ]
+        result = diagnostic.collect(connection)
+        self.assertFalse(result["collected"])
+        self.assertEqual(result["failure_reason"], "projection_status_unverified")
+        self.assertTrue(result["visibility_unverified"])
+
     def test_version_change_during_observation_does_not_report_success(self):
         connection = FakeConnection()
         original = connection.execute
@@ -260,7 +319,7 @@ class IsolationObservationTests(unittest.TestCase):
                 connection._socket = fake
                 proplist = ".proplist=" + ",".join(fields)
                 connection.execute(path, query=(proplist,))
-                self.assertEqual(decode_words(fake.sent), [path.encode(), proplist.encode(), b".tag=1"])
+                self.assertEqual(decode_words(fake.sent), [path.encode(), b"=" + proplist.encode(), b".tag=1"])
                 if path == "/container/envs/print":
                     self.assertNotIn(b"value", fake.sent)
                     self.assertNotIn(b"key", fake.sent)
