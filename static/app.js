@@ -2791,6 +2791,14 @@ $('#add-form')?.addEventListener('input', (event) => {
   $('[data-delivery="zip"]', form).textContent = 'Review ZIP';
 });
 
+// Keep native dialog submission disabled until both the review/create and
+// review-invalidation handlers have been installed successfully.
+const initializedAddForm = $('#add-form');
+if (initializedAddForm) {
+  $$('button[type="submit"]', initializedAddForm).forEach((button) => { button.disabled = false; });
+  $('[data-add-init-status]', initializedAddForm).hidden = true;
+}
+
 $('#profile-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
