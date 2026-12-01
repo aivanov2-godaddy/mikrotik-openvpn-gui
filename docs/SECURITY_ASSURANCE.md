@@ -6,30 +6,16 @@ a security certification, penetration test, or a claim that every OWASP ASVS
 requirement is met. The mapping below uses OWASP ASVS 5.0.0 requirement IDs;
 only the named implementation paths and tests are in scope.
 
-## Latest published candidate and RouterOS preflight — 2026-12-01 01:38–02:08 UTC
+## Latest published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC
 
-PR #1005 is current `main` at `11f32c522d5f49f886c97e2ec83f29c70fb24f60`;
-its post-merge CI #46553301628 and CodeQL #46553300909 passed. It changed
-documentation only and did not publish a runtime image. PR #1003
-(`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published
-application image source, with ARM64 digest
-`sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
-Publication and source-level security evidence do not establish device
-deployment or candidate acceptance.
+This checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge CI #46582342622 and CodeQL #46582341880 passed. It changed documentation only and did not publish an application image. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) remains the latest published application image source, with ARM64 digest `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`. Publication and source-level security evidence do not establish device deployment or candidate acceptance.
 
-A read-only RouterOS snapshot at 01:38 UTC reported the old canary's normalized
-healthy value false, but its healthcheck category was unavailable. Production
-was healthy with a `good` healthcheck; neither running OCI digest was verified,
-and its configured reference remains a revision tag without a digest. The
-02:00 check-only recovery preflight stopped at
-`baseline / canary_not_explicitly_unhealthy`. Direct private health/readiness
-probes returned `URLError` from the collector host. No router write or image
-staging occurred. The #1003 image is not verified as running on RouterOS. The
-independent candidate-bound ASVS review, owner risk decision, live-session
-acceptance, and deployed recovery gates required by #200 remain incomplete;
-#200 stays open.
+A TLS-verified read-only RouterOS Binary API snapshot at 05:35:29 UTC reported production running with a good RouterOS healthcheck on the older PR #1000 revision `8c2c1060fdbb537ae9365283066dec517f50dfa2`, configured by a tag without a digest pin. The canary was stopped on the older PR #894 pinned digest `sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581` with healthcheck unavailable. The count-only active-session result was zero. Neither running OCI digest was verified, and PR #1003 is not configured on either container.
 
-A paired read-only RouterOS REST and Binary API classification at 02:08 UTC found the canary stopped and healthcheck status unavailable in both views; production was running with a good healthcheck in both. The canary stop cause remains unknown.
+A 05:44 UTC read-only runtime-to-GHCR reconciliation still did not verify production's running digest. The REST reader returned sanitized `URLError`, so REST/Binary API parity, encrypted-backup receipt validation, and a fresh recovery `--check-only` preflight remain incomplete. The last direct private production readiness probes, around 04:57 UTC, returned no HTTP status; application readiness remains unverified from this collector. PR #1007 makes a matching stopped/unavailable pair eligible for the guarded recovery path in code, but this is not evidence that a live recovery preflight passed or that the canary was recovered.
+
+No RouterOS write, image stage, restart, rollback, account change, password rotation, or production deployment occurred. Issue #200 remains open for the independent requirement-by-requirement scoped ASVS review, the owner's separate residual-risk decision, candidate-bound live-session and recovery evidence, and deployed Redis/SQLite checks. This document does not claim full ASVS conformance or deployed-device acceptance; #927, #1009, and epic #205 remain open.
+
 
 ## Previous candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC
 

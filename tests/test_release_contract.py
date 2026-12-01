@@ -356,6 +356,7 @@ class ReleaseContractTests(unittest.TestCase):
         security_assurance = (ROOT / "docs/SECURITY_ASSURANCE.md").read_text(encoding="utf-8")
 
         self.assertIn("## Latest published mainline image — PR #1003", release_record)
+        self.assertIn("At the time this checkpoint was prepared, PR #1012 was the latest merged documentation-only mainline commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`", release_compact)
         self.assertIn("## Previous published mainline image — PR #981", release_record)
         self.assertIn("## Previous published mainline image — PR #971", release_record)
         self.assertIn("sha256:89827c2b8a0c9177ca4588890376f136c5789cda787519a13e4a991fed510b6b", release_record)
@@ -442,6 +443,10 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn(
             "PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published",
             routeros_acceptance_compact,
+        )
+        self.assertIn(
+            "## Latest read-only runtime and acceptance checkpoint — 2026-12-01 05:35–05:47 UTC",
+            routeros_acceptance,
         )
         self.assertIn(
             "## Historical checkpoint — PR #979 and RouterOS reads 2026-11-14 00:28–00:31 UTC",

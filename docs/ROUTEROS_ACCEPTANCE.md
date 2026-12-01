@@ -23,7 +23,16 @@ Publisher run #46538486102 passed. That registry evidence does not prove
 RouterOS acceptance or that the candidate is running on RouterOS. See
 [`RELEASES.md`](RELEASES.md) for immutable tags and digests.
 
-## Latest check-only recovery preflight — 2026-12-01 01:38–02:08 UTC
+## Latest read-only runtime and acceptance checkpoint — 2026-12-01 05:35–05:47 UTC
+
+A TLS-verified read-only RouterOS Binary API snapshot at 05:35:29 UTC found production running with a good healthcheck on the older PR #1000 revision `8c2c1060fdbb537ae9365283066dec517f50dfa2`, configured by a tag without a digest pin. The canary was stopped on the older PR #894 pinned digest `sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581` with healthcheck unavailable. The count-only active VPN session read returned zero. Neither running OCI digest was verified; PR #1003 is not configured on either container.
+
+A separate 05:44 UTC read-only runtime-to-GHCR reconciliation still did not verify production's running digest. The TLS-verified REST reader returned sanitized `URLError`, so REST/Binary parity, encrypted-backup receipt validation, and a fresh recovery `--check-only` preflight were not completed. The last direct private production readiness probes from this collector, around 04:57 UTC, returned no HTTP status. Application readiness therefore remains unverified.
+
+PR #1007 supports only a paired stopped/unavailable or unhealthy/failed recovery baseline and repeats the check before any write. That code path is not a successful live preflight. Recovery still requires matching REST/Binary state, healthy production identity and readiness, an exact immutable candidate, and a current valid encrypted backup receipt. Normal staging requires a new backup after recovery. No RouterOS write, image stage, restart, rollback, account or password change, or production deployment occurred. Issue #927 remains open.
+
+
+## Previous check-only recovery preflight — 2026-12-01 01:38–02:08 UTC
 
 A TLS-verified read-only snapshot reported the canary's normalized healthy
 value as false, but its healthcheck category was unavailable. Production was
@@ -55,9 +64,7 @@ controller remains fixed to canary and retains its exact candidate digest,
 production health/readiness and identity, encrypted backup, drift, and
 post-write verification gates. No RouterOS change or image publication
 occurred in this merge. Post-merge CodeQL #46566482873 passed; main CI
-#46566483471 was still running when recorded. There was no live RouterOS
-read after 02:08 UTC, so the paired state above is historical and has not been
-reconfirmed. Issue #927 remains open; this code merge does not pass canary
+#46566483471 was still running when recorded. The paired state above was historical at this merge; a later 05:35 UTC read is recorded at the top of this document. It still does not establish a successful recovery preflight, staging, or deployment. Issue #927 remains open; this code merge does not pass canary
 acceptance or authorize production promotion by itself.
 
 ## REST response-shape note
