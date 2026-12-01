@@ -23,7 +23,7 @@ Publisher run #46538486102 passed. That registry evidence does not prove
 RouterOS acceptance or that the candidate is running on RouterOS. See
 [`RELEASES.md`](RELEASES.md) for immutable tags and digests.
 
-## Latest check-only recovery preflight — 2026-12-01 01:38–02:00 UTC
+## Latest check-only recovery preflight — 2026-12-01 01:38–02:08 UTC
 
 A TLS-verified read-only snapshot reported the canary's normalized healthy
 value as false, but its healthcheck category was unavailable. Production was
@@ -41,6 +41,8 @@ was staged, and production was not changed. The PR #1003 image remains unverifie
 RouterOS. Keep deployment gates closed until the existing acceptance criteria
 pass; these point reads do not identify the healthcheck fault or establish
 canary acceptance.
+
+A paired read-only REST and Binary API classification at 02:08 UTC found the canary stopped, with healthcheck status unavailable in both views. Production was running with a good healthcheck in both. The check-only recovery block therefore reflects a stopped canary, not an explicit unhealthy healthcheck signal. The cause of the stop remains unknown; no RouterOS settings were changed.
 
 ## REST response-shape note
 

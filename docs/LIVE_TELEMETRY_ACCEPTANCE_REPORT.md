@@ -1,6 +1,6 @@
 # Live telemetry acceptance status
 
-## Current candidate and check-only recovery preflight — 2026-12-01 00:39–02:00 UTC
+## Current candidate and check-only recovery preflight — 2026-12-01 00:39–02:08 UTC
 
 PR #1005 merged documentation-only at main commit
 `11f32c522d5f49f886c97e2ec83f29c70fb24f60`; post-merge CI #46553301628 and
@@ -34,6 +34,8 @@ and saved no raw lines. The check-only run confirmed no RouterOS write could
 have started; no image was staged and production was not changed. The PR #1003 image is not verified as running on
 RouterOS; #200, #927, and #205 remain open. These point reads neither identify
 the healthcheck fault nor satisfy candidate acceptance.
+
+A paired read-only RouterOS REST and Binary API classification at 02:08 UTC found the canary stopped with healthcheck status unavailable in both views; production was running with a good healthcheck in both. This explains why the check-only recovery gate refused the canary baseline. It does not identify why the canary stopped. No RouterOS settings were changed.
 
 ## Previous candidate and RouterOS point read-back — 2026-11-14 04:03–04:12 UTC
 

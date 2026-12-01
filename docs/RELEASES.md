@@ -45,6 +45,8 @@ and no RouterOS write or production deployment is claimed. See
 [`LIVE_TELEMETRY_ACCEPTANCE_REPORT.md`](LIVE_TELEMETRY_ACCEPTANCE_REPORT.md)
 for the redacted point-read details.
 
+At 02:08 UTC, a paired read-only REST and Binary API classification found the canary stopped and healthcheck status unavailable in both views; production was running with a good healthcheck in both. The stop cause is unknown.
+
 ## Previous published mainline image — PR #981 — 2026-11-14
 
 ### Latest RouterOS point-read — 2026-11-14 09:09–09:29 UTC

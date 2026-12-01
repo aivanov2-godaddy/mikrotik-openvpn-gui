@@ -6,7 +6,7 @@ a security certification, penetration test, or a claim that every OWASP ASVS
 requirement is met. The mapping below uses OWASP ASVS 5.0.0 requirement IDs;
 only the named implementation paths and tests are in scope.
 
-## Latest published candidate and RouterOS preflight — 2026-12-01 01:38–02:00 UTC
+## Latest published candidate and RouterOS preflight — 2026-12-01 01:38–02:08 UTC
 
 PR #1005 is current `main` at `11f32c522d5f49f886c97e2ec83f29c70fb24f60`;
 its post-merge CI #46553301628 and CodeQL #46553300909 passed. It changed
@@ -28,6 +28,8 @@ staging occurred. The #1003 image is not verified as running on RouterOS. The
 independent candidate-bound ASVS review, owner risk decision, live-session
 acceptance, and deployed recovery gates required by #200 remain incomplete;
 #200 stays open.
+
+A paired read-only RouterOS REST and Binary API classification at 02:08 UTC found the canary stopped and healthcheck status unavailable in both views; production was running with a good healthcheck in both. The canary stop cause remains unknown.
 
 ## Previous candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC
 
