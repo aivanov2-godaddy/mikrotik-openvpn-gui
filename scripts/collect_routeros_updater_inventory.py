@@ -117,7 +117,7 @@ def _resolve_scheduler_target(
         return "listed_script", target_names[0]
     if target.startswith("*"):
         if len(target_ids) == 1 and (
-            not target_names or target_names[0] == target_ids[0]
+            not target_names or (len(target_names) == 1 and target_names[0] == target_ids[0])
         ):
             return "script_id_candidate", target_ids[0]
         return None
