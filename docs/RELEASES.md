@@ -18,7 +18,7 @@ candidate-bound point samples and aggregate outcomes. Router identity, detailed
 RouterOS configuration, raw time-series telemetry, and session-level details
 remain in private operational records.
 
-The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published application image source; publication does not change the formal version. PR #1004 is documentation-only at current `main` commit `ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`. The PR #1003 publisher run and post-merge checks passed. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
+The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1005 is the current documentation-only mainline commit `11f32c522d5f49f886c97e2ec83f29c70fb24f60`; its post-merge CI and CodeQL checks passed, and it did not publish a new runtime image. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published application image source; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
 
 ## Latest published mainline image — PR #1003 — 2026-11-30
 
@@ -30,16 +30,22 @@ ARM64 runtime smoke test and stable-manifest publication. The ARM64 image is
 `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-1016d3e908d51068ff1feff42235b95e93b3ffaa-arm64`
 with digest
 `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
-PR #1004 later merged documentation-only at `ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`;
-main CI #46542526595 and CodeQL #46542525110 passed.
+PR #1004 and PR #1005 later merged documentation-only. PR #1005 is current
+`main` at `11f32c522d5f49f886c97e2ec83f29c70fb24f60`; post-merge main CI
+#46553301628 and CodeQL #46553300909 passed. No publisher run followed the
+docs-only merge, so PR #1003 remains the latest published runtime source.
 
-A 2026-12-01 check-only RouterOS recovery preflight did not establish the
-required explicit unhealthy canary baseline and returned
-`canary_not_explicitly_unhealthy`. Direct private health/readiness probes from
-the collector host returned no HTTP status. No image was staged and no
-RouterOS write or production deployment is claimed. See
+A read-only RouterOS snapshot at 01:38 UTC reported the canary unhealthy with
+its healthcheck category unavailable; production was healthy with a good
+healthcheck. Neither running OCI digest was verified, and production remains
+configured by a revision tag without a digest. The 02:00 UTC check-only
+recovery preflight stopped at `canary_not_explicitly_unhealthy`; fresh direct
+private health/readiness probes still returned `URLError`. No image was staged
+and no RouterOS write or production deployment is claimed. See
 [`LIVE_TELEMETRY_ACCEPTANCE_REPORT.md`](LIVE_TELEMETRY_ACCEPTANCE_REPORT.md)
 for the redacted point-read details.
+
+At 02:08 UTC, a paired read-only REST and Binary API classification found the canary stopped and healthcheck status unavailable in both views; production was running with a good healthcheck in both. The stop cause is unknown.
 
 ## Previous published mainline image — PR #981 — 2026-11-14
 

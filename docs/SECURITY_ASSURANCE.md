@@ -6,25 +6,30 @@ a security certification, penetration test, or a claim that every OWASP ASVS
 requirement is met. The mapping below uses OWASP ASVS 5.0.0 requirement IDs;
 only the named implementation paths and tests are in scope.
 
-## Latest published candidate and RouterOS preflight — 2026-12-01 00:44 UTC
+## Latest published candidate and RouterOS preflight — 2026-12-01 01:38–02:08 UTC
 
-PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest
-published application image source, with ARM64 digest
+PR #1005 is current `main` at `11f32c522d5f49f886c97e2ec83f29c70fb24f60`;
+its post-merge CI #46553301628 and CodeQL #46553300909 passed. It changed
+documentation only and did not publish a runtime image. PR #1003
+(`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published
+application image source, with ARM64 digest
 `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
-PR #1004 merged documentation-only at current `main` commit
-`ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`. Publication and source-level
-security evidence do not establish device deployment or candidate acceptance.
+Publication and source-level security evidence do not establish device
+deployment or candidate acceptance.
 
-A read-only RouterOS snapshot at 00:17 UTC found the old canary unhealthy and
-production healthy, but neither running image digest was verified. The 00:44
-check-only recovery preflight could not establish the matching explicit
-unhealthy canary state and stopped at
+A read-only RouterOS snapshot at 01:38 UTC reported the old canary's normalized
+healthy value false, but its healthcheck category was unavailable. Production
+was healthy with a `good` healthcheck; neither running OCI digest was verified,
+and its configured reference remains a revision tag without a digest. The
+02:00 check-only recovery preflight stopped at
 `baseline / canary_not_explicitly_unhealthy`. Direct private health/readiness
-probes returned no HTTP status from the collector host. No router write or
-image staging occurred. The #1003 image is not verified as running on
-RouterOS. This preflight does not provide the independent candidate-bound
-ASVS review or owner accepted-risk decision required by #200; #200 remains
-open.
+probes returned `URLError` from the collector host. No router write or image
+staging occurred. The #1003 image is not verified as running on RouterOS. The
+independent candidate-bound ASVS review, owner risk decision, live-session
+acceptance, and deployed recovery gates required by #200 remain incomplete;
+#200 stays open.
+
+A paired read-only RouterOS REST and Binary API classification at 02:08 UTC found the canary stopped and healthcheck status unavailable in both views; production was running with a good healthcheck in both. The canary stop cause remains unknown.
 
 ## Previous candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC
 
