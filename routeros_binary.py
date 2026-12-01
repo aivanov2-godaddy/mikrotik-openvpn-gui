@@ -135,6 +135,7 @@ def decode_words(data: bytes) -> list[bytes]:
 class RouterOSReply:
     kind: str
     attributes: dict[str, str]
+    extra_fields_observed: bool = False
 
     @property
     def dead(self) -> bool:
@@ -404,6 +405,7 @@ class RouterOSBinaryConnection:
         query: Iterable[str],
         allowed_fields: frozenset[str],
         allowed_filters: frozenset[str] = frozenset(),
+        *, require_proplist: bool = False,
     ) -> tuple[str, ...]:
         """Accept one path-approved proplist and an optional exact name filter."""
 
@@ -416,9 +418,14 @@ class RouterOSBinaryConnection:
         sentinel = object()
         word = next(iterator, sentinel)
         if word is sentinel:
-            if allowed_filters:
+            if allowed_filters or require_proplist:
                 raise ValueError("RouterOS Binary API query is not in the path-specific allowlist")
-            return ()
+            # Keep implicit queries within the reviewed field set, including
+            # the existing unparameterized live-session listener.
+            default = "=.proplist=" + ",".join(sorted(allowed_fields))
+            if len(default.encode("utf-8")) > MAX_QUERY_WORD_BYTES:
+                raise ValueError("RouterOS Binary API query is not in the path-specific allowlist")
+            return (default,)
         filter_word = next(iterator, sentinel) if allowed_filters else sentinel
         if next(iterator, sentinel) is not sentinel:
             raise ValueError("RouterOS Binary API query is not in the path-specific allowlist")
@@ -428,7 +435,9 @@ class RouterOSBinaryConnection:
             encoded_length = len(word.encode("utf-8"))
         except UnicodeEncodeError as error:
             raise ValueError("RouterOS Binary API query is not in the path-specific allowlist") from error
-        if encoded_length > MAX_QUERY_WORD_BYTES or not word.startswith(".proplist="):
+        # The public query convention omits the API attribute prefix; the
+        # RouterOS wire protocol requires it for the .proplist argument.
+        if encoded_length + 1 > MAX_QUERY_WORD_BYTES or not word.startswith(".proplist="):
             raise ValueError("RouterOS Binary API query is not in the path-specific allowlist")
         fields = word[len(".proplist=") :].split(",")
         if (
@@ -440,7 +449,7 @@ class RouterOSBinaryConnection:
         if filter_word is sentinel:
             if allowed_filters:
                 raise ValueError("RouterOS Binary API query is not in the path-specific allowlist")
-            return (word,)
+            return ("=" + word,)
         if (
             not isinstance(filter_word, str)
             or len(filter_word) > MAX_QUERY_WORD_BYTES
@@ -460,7 +469,7 @@ class RouterOSBinaryConnection:
             or not filter_value.isprintable()
         ):
             raise ValueError("RouterOS Binary API query is not in the path-specific allowlist")
-        return (word, filter_word)
+        return ("=" + word, filter_word)
 
     def __init__(
         self,
@@ -599,7 +608,9 @@ class RouterOSBinaryConnection:
                         )
                     return sentence
 
-    def _request(self, words: Iterable[str | bytes]) -> list[RouterOSReply]:
+    def _request(
+        self, words: Iterable[str | bytes], *, projected_fields: frozenset[str] | None = None,
+    ) -> list[RouterOSReply]:
         tag = self._next_tag()
         try:
             self._send([*words, f".tag={tag}"])
@@ -633,10 +644,13 @@ class RouterOSBinaryConnection:
                         "RouterOS Binary API reply tag did not match the active request",
                         failure_kind="invalid_response",
                     )
+                if projected_fields is not None:
+                    reply = self._project_reply(reply, projected_fields)
                 replies.append(reply)
                 if reply.kind in {"done", "empty", "trap", "fatal"}:
                     if reply.kind in {"trap", "fatal"}:
-                        message = reply.attributes.get("message", "RouterOS rejected the Binary API request")
+                        message = ("RouterOS rejected the Binary API request" if projected_fields is not None else
+                                   reply.attributes.get("message", "RouterOS rejected the Binary API request"))
                         raise RouterOSBinaryError(message)
                     return replies
         except Exception:
@@ -650,7 +664,8 @@ class RouterOSBinaryConnection:
 
         Only explicitly reviewed telemetry, acceptance, and updater-inventory
         paths are allowed. Callers should use a narrow ``.proplist`` query for
-        each path; acceptance paths require one.
+        each path; acceptance paths require one. Unrequested reply fields are
+        removed before returning records, but RouterOS may still send them.
         """
 
         if not path.startswith("/"):
@@ -661,23 +676,40 @@ class RouterOSBinaryConnection:
             query,
             self.READ_ONLY_PRINT_QUERY_FIELDS[path],
             self.READ_ONLY_PRINT_QUERY_FILTERS.get(path, frozenset()),
+            require_proplist=path in self.READ_ONLY_PRINT_REQUIRED_PROPLIST_PATHS,
         )
         if path in self.READ_ONLY_PRINT_REQUIRED_PROPLIST_PATHS and not approved_query:
             raise ValueError("RouterOS Binary API query is not in the path-specific allowlist")
-        return self._request([path, *approved_query])
+        fields = frozenset(approved_query[0][len("=.proplist="):].split(","))
+        return self._request([path, *approved_query], projected_fields=fields)
+
+    @staticmethod
+    def _project_reply(reply: RouterOSReply, fields: frozenset[str]) -> RouterOSReply:
+        # A router may send extra properties even with a projection. Strip
+        # them before returning records; retain protocol metadata for live
+        # deletion events and request correlation.
+        visible = fields | {".tag", ".dead"}
+        return RouterOSReply(
+            reply.kind,
+            {key: value for key, value in reply.attributes.items() if key in visible},
+            extra_fields_observed=reply.extra_fields_observed or any(key not in visible for key in reply.attributes),
+        )
 
     def listen(self, path: str, *, query: Iterable[str] = ()) -> Iterator[RouterOSReply]:
         """Start a RouterOS ``listen`` command and yield change records.
 
         The caller owns the connection and must close it to stop the stream.
         Only the reviewed active-PPP session stream is allowed; the broker is
-        responsible for reconciliation and stale/dead record handling.
+        responsible for reconciliation and stale/dead record handling. A
+        queryless listener requests its reviewed fields and filters other
+        returned properties before yielding records.
         """
         if not path.startswith("/"):
             raise ValueError("RouterOS API paths must start with '/'")
         if path not in self.READ_ONLY_LISTEN_PATHS:
             raise ValueError("RouterOS Binary API listen path is not in the read-only allowlist")
         approved_query = self._validated_query(query, self.READ_ONLY_LISTEN_QUERY_FIELDS[path])
+        fields = frozenset(approved_query[0][len("=.proplist="):].split(","))
         tag = self._next_tag()
         try:
             self._send([path + "/listen", *approved_query, f".tag={tag}"])
@@ -690,11 +722,10 @@ class RouterOSBinaryConnection:
                     )
                 if reply.kind in {"re", "done", "trap", "fatal"}:
                     if reply.kind in {"trap", "fatal"}:
-                        message = reply.attributes.get("message", "RouterOS rejected the Binary API listen request")
-                        raise RouterOSBinaryError(message)
+                        raise RouterOSBinaryError("RouterOS rejected the Binary API listen request")
                     if reply.kind == "done":
                         return
-                    yield reply
+                    yield self._project_reply(reply, fields)
         except Exception:
             self.close()
             raise
