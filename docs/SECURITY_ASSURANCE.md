@@ -6,7 +6,27 @@ a security certification, penetration test, or a claim that every OWASP ASVS
 requirement is met. The mapping below uses OWASP ASVS 5.0.0 requirement IDs;
 only the named implementation paths and tests are in scope.
 
-## Current candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC
+## Latest published candidate and RouterOS preflight — 2026-12-01 00:44 UTC
+
+PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest
+published application image source, with ARM64 digest
+`sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
+PR #1004 merged documentation-only at current `main` commit
+`ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`. Publication and source-level
+security evidence do not establish device deployment or candidate acceptance.
+
+A read-only RouterOS snapshot at 00:17 UTC found the old canary unhealthy and
+production healthy, but neither running image digest was verified. The 00:44
+check-only recovery preflight could not establish the matching explicit
+unhealthy canary state and stopped at
+`baseline / canary_not_explicitly_unhealthy`. Direct private health/readiness
+probes returned no HTTP status from the collector host. No router write or
+image staging occurred. The #1003 image is not verified as running on
+RouterOS. This preflight does not provide the independent candidate-bound
+ASVS review or owner accepted-risk decision required by #200; #200 remains
+open.
+
+## Previous candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC
 
 PR #981 merged at 02:44:40 UTC as
 `47dc999e84a33540451ad85e1e217c7c2a89cd03`. Post-merge main CI

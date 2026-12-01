@@ -674,11 +674,19 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             roadmap,
         )
         self.assertIn(
-            "## Latest published mainline image — PR #981",
+            "## Latest published mainline image — PR #1003",
             releases,
         )
         self.assertIn(
-            "## Current candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC",
+            "## Latest published candidate and RouterOS preflight — 2026-12-01 00:44 UTC",
+            assurance,
+        )
+        self.assertIn(
+            "## Latest published candidate and RouterOS preflight — 2026-12-01 00:44 UTC",
+            assurance,
+        )
+        self.assertIn(
+            "## Previous candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC",
             assurance,
         )
         self.assertIn(
