@@ -2197,6 +2197,32 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 429, payload.decode())
         self.assertIsNotNone(self.server.context.sessions.get(session_id, touch=False))
 
+    def test_successful_reauthentication_does_not_clear_shared_ip_login_failures(self) -> None:
+        self.login()
+        login_headers = {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Origin": self.config.public_origin,
+        }
+        wrong = urllib.parse.urlencode({"username": "other-account", "password": "wrong"}).encode()
+        for _ in range(4):
+            status, _, _ = self.request("POST", "/login", body=wrong, headers=login_headers)
+            self.assertEqual(status, 401)
+        status, _, payload = self.request(
+            "POST", "/api/auth/reauthenticate",
+            body=json.dumps({"password": "routerpass"}).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Cookie": self.cookie,
+                "X-CSRF-Token": self.csrf,
+                "Origin": self.config.public_origin,
+            },
+        )
+        self.assertEqual(status, 200, payload.decode())
+        status, _, _ = self.request("POST", "/login", body=wrong, headers=login_headers)
+        self.assertEqual(status, 401)
+        status, _, _ = self.request("POST", "/login", body=wrong, headers=login_headers)
+        self.assertEqual(status, 429)
+
     def test_routeros_permission_denial_does_not_consume_reauthentication_budget(self) -> None:
         self.login()
         old_cookie = self.cookie
@@ -3369,6 +3395,26 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertEqual(set(self.server.context.limiter._attempts), {"127.0.0.1"})
         status, _, payload = self.request("POST", "/login", body=body, headers=headers)
         self.assertEqual(status, 429, payload.decode())
+
+    def test_successful_login_cannot_reset_another_accounts_shared_ip_failures(self) -> None:
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Origin": self.config.public_origin,
+        }
+        wrong = urllib.parse.urlencode({"username": "other-account", "password": "wrong"}).encode()
+        valid = urllib.parse.urlencode({"username": "admin", "password": "routerpass"}).encode()
+
+        for _ in range(4):
+            status, _, _ = self.request("POST", "/login", body=wrong, headers=headers)
+            self.assertEqual(status, 401)
+        status, _, _ = self.request("POST", "/login", body=valid, headers=headers)
+        self.assertEqual(status, 303)
+        status, _, _ = self.request("POST", "/login", body=wrong, headers=headers)
+        self.assertEqual(status, 401)
+        with mock.patch.object(self.server.context.router, "verify_credentials") as verify:
+            status, _, _ = self.request("POST", "/login", body=valid, headers=headers)
+        self.assertEqual(status, 429)
+        verify.assert_not_called()
 
     def test_login_rejects_oversized_password_before_routeros_auth(self) -> None:
         password = "p" * 257

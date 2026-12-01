@@ -136,8 +136,11 @@ uses the resolved client IP as the limiter identity and the timestamps of
 failed credential checks within a rolling 300-second window. The default
 policy admits at most five attempts for one resolved IP in that window,
 including in-flight checks; further checks are denied with HTTP 429 while the
-limit is reached. A verified success clears that IP's failure history, while
-a RouterOS availability failure releases its reservation without counting as
+limit is reached. A verified success releases its reservation but does not
+clear that IP's earlier failed attempts; those expire at the end of the rolling
+window. This prevents a successful login from resetting failures against another
+account from the same IP, but shared clients also share the five-failure limit.
+A RouterOS availability failure releases its reservation without counting as
 a bad credential. Client-IP resolution uses the transport peer unless a
 forwarded header is explicitly trusted from the configured proxy peer; see
 [EXPOSURE.md](EXPOSURE.md) for the forwarded-header trust rules. The application
