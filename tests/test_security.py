@@ -1243,7 +1243,7 @@ class SecurityTests(unittest.TestCase):
         limiter.finish(next_reservation, failed=True, now=4)
         self.assertIsNone(limiter.reserve("ip", now=5))
 
-    def test_successful_completion_clears_failure_history(self) -> None:
+    def test_successful_completion_preserves_failure_history_until_window_expiry(self) -> None:
         limiter = LoginRateLimiter(limit=2, window_seconds=60)
         failed = limiter.reserve("ip", now=1)
         self.assertIsNotNone(failed)
@@ -1253,10 +1253,39 @@ class SecurityTests(unittest.TestCase):
         self.assertIsNotNone(successful)
         limiter.finish(successful, failed=False, now=2)
         first = limiter.reserve("ip", now=3)
-        second = limiter.reserve("ip", now=3)
         self.assertIsNotNone(first)
-        self.assertIsNotNone(second)
         self.assertIsNone(limiter.reserve("ip", now=3))
+        limiter.finish(first, failed=True, now=3)
+        self.assertIsNone(limiter.reserve("ip", now=4))
+        # A separate client does not inherit the shared IP's failure history.
+        other = limiter.reserve("other-ip", now=4)
+        self.assertIsNotNone(other)
+        limiter.finish(other, failed=False, now=4)
+        # The earliest failure expires exactly at the rolling-window boundary.
+        self.assertIsNone(limiter.reserve("ip", now=60.99))
+        after_expiry = limiter.reserve("ip", now=61)
+        self.assertIsNotNone(after_expiry)
+        limiter.finish(after_expiry, failed=None, now=61)
+
+    def test_concurrent_success_and_failure_preserve_failure_in_either_completion_order(self) -> None:
+        for success_first in (True, False):
+            with self.subTest(success_first=success_first):
+                limiter = LoginRateLimiter(limit=2, window_seconds=60)
+                success = limiter.reserve("shared-ip", now=1)
+                failure = limiter.reserve("shared-ip", now=1)
+                self.assertIsNotNone(success)
+                self.assertIsNotNone(failure)
+                if success_first:
+                    limiter.finish(success, failed=False, now=2)
+                    limiter.finish(failure, failed=True, now=2)
+                else:
+                    limiter.finish(failure, failed=True, now=2)
+                    limiter.finish(success, failed=False, now=2)
+                next_attempt = limiter.reserve("shared-ip", now=3)
+                self.assertIsNotNone(next_attempt)
+                self.assertIsNone(limiter.reserve("shared-ip", now=3))
+                limiter.finish(next_attempt, failed=True, now=3)
+                self.assertIsNone(limiter.reserve("shared-ip", now=4))
 
     def test_api_token_storage_never_returns_plaintext(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

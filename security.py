@@ -1391,7 +1391,9 @@ class LoginRateLimiter:
 
         Set ``failed=True`` for rejected credentials, ``False`` for verified
         success, and ``None`` when verification could not be completed (for
-        example, RouterOS was unavailable).
+        example, RouterOS was unavailable). Successful or unavailable checks
+        release their reservation without clearing other failures for this IP;
+        failures expire naturally when their rolling window ends.
         """
         current = time.time() if now is None else now
         with self._lock:
@@ -1400,8 +1402,6 @@ class LoginRateLimiter:
                 return
             if failed is True:
                 self._attempts.setdefault(identity, []).append(current)
-            elif failed is False:
-                self._attempts.pop(identity, None)
 
 
 def csrf_matches(expected: str, supplied: str) -> bool:
