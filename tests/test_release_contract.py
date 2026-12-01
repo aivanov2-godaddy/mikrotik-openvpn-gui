@@ -355,7 +355,7 @@ class ReleaseContractTests(unittest.TestCase):
         installation = (ROOT / "docs/INSTALLATION.md").read_text(encoding="utf-8")
         security_assurance = (ROOT / "docs/SECURITY_ASSURANCE.md").read_text(encoding="utf-8")
 
-        self.assertIn("## Latest published mainline image — PR #1015", release_record)
+        self.assertIn("## Latest published mainline image — PR #1024", release_record)
         self.assertIn("This historical checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`", release_compact)
         self.assertIn("## Previous published mainline image — PR #981", release_record)
         self.assertIn("## Previous published mainline image — PR #971", release_record)
@@ -441,7 +441,7 @@ class ReleaseContractTests(unittest.TestCase):
         routeros_acceptance = (ROOT / "docs/ROUTEROS_ACCEPTANCE.md").read_text(encoding="utf-8")
         routeros_acceptance_compact = " ".join(routeros_acceptance.split())
         self.assertIn(
-            "PR #1015 (`0f136d14dcec6e7e45f43e4dcd1472d125087512`) is the latest published",
+            "PR #1024 (`377ed844b8ae63ffe3b2b8583280613697ca2c5f`) was the latest verified published",
             routeros_acceptance_compact,
         )
         self.assertIn(
@@ -557,7 +557,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn("PR #889", roadmap)
         normalized_roadmap = " ".join(roadmap.split())
         self.assertIn(
-            "The current #894 canary read-back and its limits are recorded in the current snapshot above",
+            "Historical #894 canary read-backs and their limits are recorded in the checkpoints above",
             normalized_roadmap,
         )
         self.assertIn(
@@ -641,23 +641,23 @@ class ReleaseContractTests(unittest.TestCase):
             rendered,
         )
         self.assertIn(
-            "Latest published image: PR #1015; not verified as staged on RouterOS.",
+            "Latest verified published image at this checkpoint: PR #1024; not verified as staged on RouterOS.",
             installation,
         )
         self.assertIn(
-            "Fresh read-only state reports the canary stopped on PR #894 and production configured on older PR #788.",
+            "The last documented read-only checkpoint reported the canary stopped on PR #894 and production configured on older PR #788.",
             installation,
         )
         self.assertIn(
-            "PR #1015, source commit `0f136d14dcec6e7e45f43e4dcd1472d125087512`",
+            "PR #1024, source commit `377ed844b8ae63ffe3b2b8583280613697ca2c5f`",
             installation,
         )
         self.assertIn(
-            "sha-0f136d14dcec6e7e45f43e4dcd1472d125087512-arm64@sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea",
+            "sha-377ed844b8ae63ffe3b2b8583280613697ca2c5f-arm64@sha256:5a5c7e89b24e0c41e1d6bb1f3f12f28f3b8b977d790dac944071ff15f4d42dd3",
             installation,
         )
         self.assertIn(
-            "sha-0f136d14dcec6e7e45f43e4dcd1472d125087512-amd64@sha256:6cba64708408ec906de34b5da203d3a45d9180018a245a597080b78ed6d18450",
+            "sha-377ed844b8ae63ffe3b2b8583280613697ca2c5f-amd64@sha256:ddba0a1af02aabf16ab10efb19995531dff2b7fd323ee959f0ee4d5d25ebb0f9",
             installation,
         )
         self.assertIn("sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581", release_record)

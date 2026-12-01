@@ -1,12 +1,14 @@
 # Live telemetry acceptance status
 
-## Current candidate and check-only recovery preflight — 2026-12-01 00:39–02:08 UTC
+**Published candidate — 2026-12-01 11:26 UTC.** Publisher #46630867148 succeeded for PR #1024 commit `377ed844b8ae63ffe3b2b8583280613697ca2c5f`; the stable manifest and independent registry resolver agree on the ARM64 digest `sha256:5a5c7e89b24e0c41e1d6bb1f3f12f28f3b8b977d790dac944071ff15f4d42dd3`. Publication is not candidate-bound live telemetry acceptance, staging, running-digest verification, or deployment. The original production user-creation failure remains unverified.
+
+## Earlier candidate and check-only recovery preflight — 2026-12-01 00:39–02:08 UTC
 
 PR #1005 merged documentation-only at main commit
 `11f32c522d5f49f886c97e2ec83f29c70fb24f60`; post-merge CI #46553301628 and
 CodeQL #46553300909 passed. No runtime image was published by that docs-only
-merge. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest
-published application image source. Publisher run #46538486102 succeeded and
+merge. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) was the latest
+published application image source at that checkpoint. Publisher run #46538486102 succeeded and
 published the immutable ARM64 digest
 `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
 It includes RouterOS user-creation read-back verification and browser
@@ -39,8 +41,8 @@ A paired read-only RouterOS REST and Binary API classification at 02:08 UTC foun
 
 ## Previous candidate and RouterOS point read-back — 2026-11-14 04:03–04:12 UTC
 
-PR #981 (`47dc999e84a33540451ad85e1e217c7c2a89cd03`) is the latest published
-image source. Publisher run #43547973327 passed and published the immutable
+PR #981 (`47dc999e84a33540451ad85e1e217c7c2a89cd03`) was the latest published
+image source at that checkpoint. Publisher run #43547973327 passed and published the immutable
 RouterOS ARM64 digest
 `sha256:89827c2b8a0c9177ca4588890376f136c5789cda787519a13e4a991fed510b6b`.
 The downloaded stable manifest's SHA-256 matched the GitHub release asset
