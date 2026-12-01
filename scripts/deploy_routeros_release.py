@@ -269,10 +269,15 @@ def _find_target(client: RouterOSRest, name: str) -> dict[str, Any]:
     matches = [item for item in client.containers() if str(item.get("name", "")) == name]
     if len(matches) != 1:
         raise DeploymentError(f"expected exactly one RouterOS container named {name!r}")
-    container_id = str(matches[0].get(".id", ""))
-    if not container_id:
+    container_id = matches[0].get(".id")
+    if not isinstance(container_id, str) or not container_id.strip():
         raise DeploymentError("RouterOS container record did not include an id")
-    return client.container(container_id)
+    record = client.container(container_id)
+    if not isinstance(record.get(".id"), str) or record[".id"] != container_id:
+        raise DeploymentError("RouterOS container read-back identity did not match")
+    if record.get("name") != name:
+        raise DeploymentError("RouterOS container read-back name did not match")
+    return record
 
 
 def _wait_for(
@@ -356,11 +361,15 @@ def deploy(
     *,
     rollback_image: str | None = None,
     digest_resolver: Callable[..., str | None] | None = None,
+    expected_container_id: str | None = None,
+    auto_rollback: bool = True,
 ) -> str:
     settings.validate()
     client = client or RouterOSRest(settings)
     target = _find_target(client, settings.container_name)
     container_id = str(target[".id"])
+    if expected_container_id is not None and container_id != expected_container_id:
+        raise DeploymentError("RouterOS container target changed before deployment")
     # RouterOS resolves `remote-image` relative to `/container/config
     # registry-url`.  Normalize legacy fully qualified references before
     # comparing, patching, or rolling back so a previous deployment cannot
@@ -424,7 +433,7 @@ def deploy(
         if observed and observed != release_image:
             raise DeploymentError("RouterOS started a different image than requested")
     except Exception as error:
-        if changed:
+        if changed and auto_rollback:
             print("Release failed; attempting automatic rollback to the previous immutable image", file=sys.stderr)
             try:
                 record = client.container(container_id)
