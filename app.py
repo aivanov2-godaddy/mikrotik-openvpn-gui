@@ -1141,7 +1141,49 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def handle_one_request(self) -> None:
         self._session_touch_candidate: str | None = None
+        self._request_body_consumed = False
+        # A parser error can happen before the next header block is available.
+        # Never inspect a prior request's headers while reporting that error.
+        if hasattr(self, "headers"):
+            del self.headers
         super().handle_one_request()
+
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        lengths = self.headers.get_all("Content-Length", [])
+        if (
+            self.headers.get_all("Transfer-Encoding", [])
+            or len(lengths) > 1
+            or (lengths and not re.fullmatch(r"[0-9]+", lengths[0].strip(" \t")))
+        ):
+            # This server does not decode transfer encodings. Reject ambiguous
+            # framing before any endpoint can act, not just before reuse.
+            self.close_connection = True
+            self.send_error(HTTPStatus.BAD_REQUEST, "Invalid request framing")
+            return False
+        return True
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        # A guard can reject a request before its body is read. In the direct
+        # polling server, leaving that body on a persistent connection makes
+        # the HTTP parser interpret it as the next request. Close instead of
+        # attempting to drain attacker-controlled or ambiguously framed data.
+        super().send_response(code, message)
+        headers = getattr(self, "headers", None)
+        if headers is not None:
+            lengths = headers.get_all("Content-Length", [])
+            transfer_encodings = headers.get_all("Transfer-Encoding", [])
+            unread_body = bool(transfer_encodings) or len(lengths) > 1
+            if lengths and not unread_body:
+                length_text = lengths[0].strip(" \t")
+                unread_body = not re.fullmatch(r"[0-9]+", length_text) or (
+                    any(char != "0" for char in length_text)
+                    and not getattr(self, "_request_body_consumed", False)
+                )
+            if unread_body:
+                self.close_connection = True
+                self.send_header("Connection", "close")
 
     def log_message(self, message: str, *args: Any) -> None:
         try:
@@ -1277,7 +1319,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             raise ValueError("Invalid Content-Length") from None
         if length < 0 or length > maximum:
             raise ValueError("Request body is too large")
-        return self.rfile.read(length)
+        body = self.rfile.read(length)
+        self._request_body_consumed = len(body) == length
+        return body
 
     def _read_form(self) -> dict[str, str]:
         body = self._read_body().decode("utf-8")
