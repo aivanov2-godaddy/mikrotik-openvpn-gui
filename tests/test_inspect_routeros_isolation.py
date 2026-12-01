@@ -117,10 +117,14 @@ class IsolationObservationTests(unittest.TestCase):
         for change in ("missing", "direct", "traversal", "disabled"):
             with self.subTest(change=change):
                 data = fixture()
-                if change == "missing": data["container"][0].pop("mount")
-                elif change == "direct": data["container"][0]["mount"] = "unparsed-direct-mount"
-                elif change == "traversal": data["mounts"][0]["src"] = "disk/c/../private"
-                elif change == "disabled": data["mounts"][0]["disabled"] = "unknown"
+                if change == "missing":
+                    data["container"][0].pop("mount")
+                elif change == "direct":
+                    data["container"][0]["mount"] = "unparsed-direct-mount"
+                elif change == "traversal":
+                    data["mounts"][0]["src"] = "disk/c/../private"
+                elif change == "disabled":
+                    data["mounts"][0]["disabled"] = "unknown"
                 result = diagnostic.collect(FakeConnection(data))
                 self.assertTrue(result["collected"])
                 self.assertTrue(result["unknown_fields"])
@@ -132,11 +136,16 @@ class IsolationObservationTests(unittest.TestCase):
         for change in ("duplicate", "missing_id", "unexpected", "invalid_text", "oversized"):
             with self.subTest(change=change):
                 data = fixture()
-                if change == "duplicate": data["mounts"].append(deepcopy(data["mounts"][0]))
-                elif change == "missing_id": data["mounts"][0].pop(".id")
-                elif change == "unexpected": data["mounts"][0]["value"] = "PRIVATE_SECRET_SENTINEL"
-                elif change == "invalid_text": data["mounts"][0]["src"] = "bad\ufffdPRIVATE_SECRET_SENTINEL"
-                else: data["mounts"] = [{**data["mounts"][0], ".id": f"*{index + 100:X}"} for index in range(1025)]
+                if change == "duplicate":
+                    data["mounts"].append(deepcopy(data["mounts"][0]))
+                elif change == "missing_id":
+                    data["mounts"][0].pop(".id")
+                elif change == "unexpected":
+                    data["mounts"][0]["value"] = "PRIVATE_SECRET_SENTINEL"
+                elif change == "invalid_text":
+                    data["mounts"][0]["src"] = "bad\ufffdPRIVATE_SECRET_SENTINEL"
+                else:
+                    data["mounts"] = [{**data["mounts"][0], ".id": f"*{index + 100:X}"} for index in range(1025)]
                 result = diagnostic.collect(FakeConnection(data))
                 self.assertFalse(result["collected"])
                 self.assertEqual(result["failure_category"], "collection_unavailable_or_ambiguous")
@@ -289,10 +298,12 @@ class IsolationObservationTests(unittest.TestCase):
                 class Broken:
                     def __init__(self, *args, **kwargs): pass
                     def connect(self, *args):
-                        if failure == "connect": raise RuntimeError("PRIVATE_SECRET_SENTINEL")
+                        if failure == "connect":
+                            raise RuntimeError("PRIVATE_SECRET_SENTINEL")
                     def execute(self, *args, **kwargs): raise RuntimeError("PRIVATE_PATH_SENTINEL")
                     def close(self):
-                        if failure == "close": raise RuntimeError("PRIVATE_PATH_SENTINEL")
+                        if failure == "close":
+                            raise RuntimeError("PRIVATE_PATH_SENTINEL")
                 output = io.StringIO()
                 env = {"ROUTEROS_INVENTORY_HOST": "synthetic", "ROUTEROS_INVENTORY_USERNAME": "synthetic",
                        "ROUTEROS_INVENTORY_PASSWORD": "PRIVATE_SECRET_SENTINEL"}
