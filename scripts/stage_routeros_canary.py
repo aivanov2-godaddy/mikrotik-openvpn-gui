@@ -24,7 +24,7 @@ from scripts.deploy_routeros_release import (
     _wait_for,
     deploy,
 )
-from scripts.promote_routeros_release import _ready_probe, _safe_ready_url
+from scripts.promote_routeros_release import _distinct_ready_urls, _ready_probe
 from scripts.release_images import parse_project_image
 
 
@@ -183,8 +183,7 @@ class CanaryStageSettings:
             poll_seconds=self.poll_seconds,
             ca_pem=self.ca_pem,
         ).validate()
-        _safe_ready_url(self.canary_ready_url)
-        _safe_ready_url(self.production_ready_url)
+        _distinct_ready_urls(self.canary_ready_url, self.production_ready_url)
         self.candidate_identity
 
 

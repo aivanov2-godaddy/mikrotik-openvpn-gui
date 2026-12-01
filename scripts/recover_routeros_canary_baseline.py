@@ -36,7 +36,7 @@ if __package__ in {None, ""}:
         _status,
     )
     from scripts.oci_registry_identity import resolve_image_identity, runtime_identity_matches
-    from scripts.promote_routeros_release import _ready_probe, _safe_ready_url
+    from scripts.promote_routeros_release import _distinct_ready_urls, _ready_probe
     from scripts.release_images import ImageIdentity, parse_project_image
     from scripts.routeros_container_state import (
         RUNTIME_IDENTITY_CONTAINER_PROPLIST,
@@ -59,7 +59,7 @@ else:
         _status,
     )
     from .oci_registry_identity import resolve_image_identity, runtime_identity_matches
-    from .promote_routeros_release import _ready_probe, _safe_ready_url
+    from .promote_routeros_release import _distinct_ready_urls, _ready_probe
     from .release_images import ImageIdentity, parse_project_image
     from .routeros_container_state import (
         RUNTIME_IDENTITY_CONTAINER_PROPLIST,
@@ -146,8 +146,7 @@ class CanaryRecoverySettings:
             poll_seconds=self.poll_seconds,
             ca_pem=self.rest_ca_pem,
         ).validate()
-        _safe_ready_url(self.canary_ready_url)
-        _safe_ready_url(self.production_ready_url)
+        _distinct_ready_urls(self.canary_ready_url, self.production_ready_url)
         self.candidate_identity
         rest_host = urlsplit(self.rest_url).hostname
         try:

@@ -171,6 +171,12 @@ HTTP is allowed only for RFC1918 IPv4 on port 8080. Once both isolation and
 trusted-backup gates are resolved by reviewed implementations, check the gates
 without changing RouterOS first:
 
+Canary and production readiness endpoints must have different normalized host
+and port pairs; identical pairs are rejected, including equivalent host spelling
+and the default HTTPS port. Different endpoints are not proof of distinct target
+containers: aliases, proxy mappings, interception and routing remain subject to
+the target-bound readiness work in #1017.
+
 ```powershell
 python -m scripts.stage_routeros_canary --image ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-<40-character-commit>-arm64@sha256:<64-hex-digest> --check-only
 ```
