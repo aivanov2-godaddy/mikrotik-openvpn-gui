@@ -322,8 +322,98 @@ class RouterOSBinaryCodecTests(unittest.TestCase):
         connection._socket = fake  # noqa: SLF001 - exercise the read-only command boundary
         replies = connection.execute("/interface/print", query=(".proplist=.id,name",))
         self.assertEqual(replies[0].attributes["name"], "ether1")
+        self.assertFalse(replies[0].extra_fields_observed)
         self.assertIn(b"/interface/print", fake.sent)
         self.assertNotIn(b"/interface/add", fake.sent)
+        self.assertEqual(decode_words(fake.sent), [b"/interface/print", b"=.proplist=.id,name", b".tag=1"])
+
+    def test_listen_sends_only_validated_property_list_as_attribute(self) -> None:
+        class FakeSocket:
+            def __init__(self) -> None:
+                self.sent = b""
+
+            def sendall(self, payload: bytes) -> None:
+                self.sent += payload
+
+            def recv(self, _size: int) -> bytes:
+                return encode_sentence(["!done", ".tag=1"])
+
+            def close(self) -> None:
+                pass
+
+        connection = RouterOSBinaryConnection("router.example")
+        fake = FakeSocket()
+        connection._socket = fake  # noqa: SLF001 - exercise actual listen wire encoding
+        self.assertEqual(list(connection.listen("/ppp/active", query=(".proplist=.id,name",))), [])
+        self.assertEqual(decode_words(fake.sent), [b"/ppp/active/listen", b"=.proplist=.id,name", b".tag=1"])
+
+        connection = RouterOSBinaryConnection("router.example")
+        fake = FakeSocket()
+        connection._socket = fake  # noqa: SLF001 - default listener must also request reviewed fields
+        self.assertEqual(list(connection.listen("/ppp/active")), [])
+        default = "=.proplist=" + ",".join(sorted(connection.READ_ONLY_LISTEN_QUERY_FIELDS["/ppp/active"]))
+        self.assertEqual(decode_words(fake.sent), [b"/ppp/active/listen", default.encode(), b".tag=1"])
+
+        connection = RouterOSBinaryConnection("router.example")
+        fake = FakeSocket()
+        connection._socket = fake  # noqa: SLF001 - rejected field must never cross transport
+        with self.assertRaises(ValueError):
+            list(connection.listen("/ppp/active", query=(".proplist=.id,password",)))
+        self.assertEqual(fake.sent, b"")
+
+    def test_extra_properties_are_removed_from_print_and_live_replies(self) -> None:
+        class FakeSocket:
+            def __init__(self) -> None:
+                self.sent = b""
+                self.response = (encode_sentence(["!re", ".tag=1", "=.id=*1", "=name=test", "=.dead=yes",
+                                                  "=password=PRIVATE_SECRET_SENTINEL"])
+                                 + encode_sentence(["!done", ".tag=1", "=extra=PRIVATE_SECRET_SENTINEL"]))
+
+            def sendall(self, payload: bytes) -> None:
+                self.sent += payload
+
+            def recv(self, size: int) -> bytes:
+                result, self.response = self.response[:size], self.response[size:]
+                return result
+
+            def close(self) -> None:
+                pass
+
+        for live in (False, True):
+            with self.subTest(live=live):
+                connection = RouterOSBinaryConnection("router.example")
+                fake = FakeSocket()
+                connection._socket = fake  # noqa: SLF001 - exercise unsolicited reply properties
+                if live:
+                    replies = list(connection.listen("/ppp/active", query=(".proplist=.id,name",)))
+                else:
+                    replies = connection.execute("/ppp/active/print", query=(".proplist=.id,name",))
+                self.assertEqual(replies[0].attributes, {".tag": "1", ".id": "*1", "name": "test", ".dead": "yes"})
+                self.assertTrue(replies[0].dead)
+                self.assertTrue(replies[0].extra_fields_observed)
+                self.assertNotIn("PRIVATE_SECRET_SENTINEL", repr(replies))
+
+    def test_server_trap_text_does_not_escape_print_or_listen(self) -> None:
+        class FakeSocket:
+            def sendall(self, payload: bytes) -> None:
+                pass
+
+            def recv(self, _size: int) -> bytes:
+                return encode_sentence(["!trap", ".tag=1", "=message=PRIVATE_SECRET_SENTINEL"])
+
+            def close(self) -> None:
+                pass
+
+        for live in (False, True):
+            with self.subTest(live=live):
+                connection = RouterOSBinaryConnection("router.example")
+                connection._socket = FakeSocket()  # noqa: SLF001 - exercise server trap handling
+                with self.assertRaises(RouterOSBinaryError) as error:
+                    if live:
+                        list(connection.listen("/ppp/active", query=(".proplist=.id,name",)))
+                    else:
+                        connection.execute("/ppp/active/print", query=(".proplist=.id,name",))
+                self.assertNotIn("PRIVATE_SECRET_SENTINEL", str(error.exception))
 
     def test_user_role_prints_require_exact_name_filters_and_narrow_fields(self) -> None:
         class FakeSocket:
@@ -354,7 +444,7 @@ class RouterOSBinaryCodecTests(unittest.TestCase):
                 words = decode_words(fake.sent)
                 self.assertEqual(
                     words,
-                    [path.encode(), proplist.encode(), b"?name=operator-test", b".tag=1"],
+                    [path.encode(), b"=" + proplist.encode(), b"?name=operator-test", b".tag=1"],
                 )
 
     def test_user_role_prints_reject_broad_or_unreviewed_queries(self) -> None:
@@ -379,6 +469,7 @@ class RouterOSBinaryCodecTests(unittest.TestCase):
             ("/user/print", (".proplist=name,group,disabled", "?name=")),
             ("/user/print", (".proplist=name,group,disabled", "?name=" + "x" * 256)),
             ("/user/print", (".proplist=name,password", "?name=operator-test")),
+            ("/user/print", ("=.proplist=name,group,disabled", "?name=operator-test")),
             ("/system/script/print", (".proplist=name", "?name=anything")),
         )
         for path, query in invalid_queries:
@@ -422,7 +513,7 @@ class RouterOSBinaryCodecTests(unittest.TestCase):
                 fake = FakeSocket()
                 connection._socket = fake  # noqa: SLF001 - inspect the exact read-only command words
                 connection.execute(path, query=(proplist,))
-                self.assertEqual(decode_words(fake.sent), [path.encode(), proplist.encode(), b".tag=1"])
+                self.assertEqual(decode_words(fake.sent), [path.encode(), b"=" + proplist.encode(), b".tag=1"])
 
         rejected = (
             ("/system/resource/print", ()),

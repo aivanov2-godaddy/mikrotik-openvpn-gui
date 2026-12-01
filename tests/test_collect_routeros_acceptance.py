@@ -63,7 +63,7 @@ class RouterOSRuntimeIdentityTransportContractTests(unittest.TestCase):
                 connection.execute(path, query=(query,))
                 self.assertEqual(
                     decode_words(fake.sent),
-                    [path.encode(), query.encode(), b".tag=1"],
+                    [path.encode(), b"=" + query.encode(), b".tag=1"],
                 )
 
 
