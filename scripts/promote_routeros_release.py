@@ -104,6 +104,29 @@ def _safe_ready_url(url: str) -> None:
             raise DeploymentError("plain HTTP readiness is limited to RFC1918 IPv4 on port 8080")
 
 
+def _distinct_ready_urls(canary_url: str, production_url: str) -> None:
+    """Reject an obvious same-endpoint mistake, not prove target isolation."""
+    def endpoint(url: str) -> tuple[str, int]:
+        _safe_ready_url(url)
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        assert host is not None  # validated by _safe_ready_url
+        try:
+            try:
+                normalized = str(ipaddress.ip_address(host))
+            except ValueError:
+                normalized = host.rstrip(".").encode("idna").decode("ascii").lower()
+            if not normalized:
+                raise ValueError("empty hostname")
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        except (UnicodeError, ValueError) as error:
+            raise DeploymentError("readiness hostname is invalid") from error
+        return normalized, port
+
+    if endpoint(canary_url) == endpoint(production_url):
+        raise DeploymentError("canary and production readiness endpoints must differ")
+
+
 def _revision(image: str) -> str:
     try:
         return parse_project_image(image, require_digest=True, architecture="arm64").revision
@@ -336,8 +359,7 @@ def promote(
         raise DeploymentError("canary and production container names must differ")
     for file_name in (settings.pending_file, settings.state_file, settings.failure_file):
         _validate_file_path(file_name)
-    _safe_ready_url(settings.canary_ready_url)
-    _safe_ready_url(settings.production_ready_url)
+    _distinct_ready_urls(settings.canary_ready_url, settings.production_ready_url)
 
     try:
         code, report = evaluate(evidence, now=clock(), phase="canary-prepromotion")
