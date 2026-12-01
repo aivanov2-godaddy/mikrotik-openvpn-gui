@@ -355,8 +355,8 @@ class ReleaseContractTests(unittest.TestCase):
         installation = (ROOT / "docs/INSTALLATION.md").read_text(encoding="utf-8")
         security_assurance = (ROOT / "docs/SECURITY_ASSURANCE.md").read_text(encoding="utf-8")
 
-        self.assertIn("## Latest published mainline image — PR #1003", release_record)
-        self.assertIn("At the time this checkpoint was prepared, PR #1012 was the latest merged documentation-only mainline commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`", release_compact)
+        self.assertIn("## Latest published mainline image — PR #1015", release_record)
+        self.assertIn("This historical checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`", release_compact)
         self.assertIn("## Previous published mainline image — PR #981", release_record)
         self.assertIn("## Previous published mainline image — PR #971", release_record)
         self.assertIn("sha256:89827c2b8a0c9177ca4588890376f136c5789cda787519a13e4a991fed510b6b", release_record)
@@ -441,11 +441,11 @@ class ReleaseContractTests(unittest.TestCase):
         routeros_acceptance = (ROOT / "docs/ROUTEROS_ACCEPTANCE.md").read_text(encoding="utf-8")
         routeros_acceptance_compact = " ".join(routeros_acceptance.split())
         self.assertIn(
-            "PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published",
+            "PR #1015 (`0f136d14dcec6e7e45f43e4dcd1472d125087512`) is the latest published",
             routeros_acceptance_compact,
         )
         self.assertIn(
-            "## Latest read-only runtime and acceptance checkpoint — 2026-12-01 05:35–05:47 UTC",
+            "## Previous read-only runtime and acceptance checkpoint — 2026-12-01 05:35–05:47 UTC",
             routeros_acceptance,
         )
         self.assertIn(
@@ -641,7 +641,7 @@ class ReleaseContractTests(unittest.TestCase):
             rendered,
         )
         self.assertIn(
-            "Latest published image: PR #1003; not staged on RouterOS.",
+            "Latest published image: PR #1015; not verified as staged on RouterOS.",
             installation,
         )
         self.assertIn(
@@ -649,15 +649,15 @@ class ReleaseContractTests(unittest.TestCase):
             installation,
         )
         self.assertIn(
-            "PR #1003, source commit `1016d3e908d51068ff1feff42235b95e93b3ffaa`",
+            "PR #1015, source commit `0f136d14dcec6e7e45f43e4dcd1472d125087512`",
             installation,
         )
         self.assertIn(
-            "sha-1016d3e908d51068ff1feff42235b95e93b3ffaa-arm64@sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2",
+            "sha-0f136d14dcec6e7e45f43e4dcd1472d125087512-arm64@sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea",
             installation,
         )
         self.assertIn(
-            "sha-1016d3e908d51068ff1feff42235b95e93b3ffaa-amd64@sha256:13dfa1cbed06a78ad2b90dc6de28383cd8ebc123d57a7cfc8830062264434d82",
+            "sha-0f136d14dcec6e7e45f43e4dcd1472d125087512-amd64@sha256:6cba64708408ec906de34b5da203d3a45d9180018a245a597080b78ed6d18450",
             installation,
         )
         self.assertIn("sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581", release_record)
@@ -1190,7 +1190,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertNotIn("green container", runbook.lower())
         self.assertIn("vpn-dashboard-production", runbook)
 
-    def test_router_local_backup_helper_is_private_and_rotating(self) -> None:
+    def test_router_local_backup_example_is_withheld_pending_safeguards(self) -> None:
         helper = (ROOT / "scripts" / "routeros" / "backup-before-update.rsc.example").read_text(
             encoding="utf-8"
         )
@@ -1207,6 +1207,27 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn("encrypted=true", helper)
         self.assertNotIn("wanted.sx", helper)
         self.assertNotIn("/file/remove [find", helper)
+        # The retained example must terminate before any command can mutate
+        # RouterOS; comments and whitespace do not count as executable code.
+        commands = [
+            line.strip()
+            for line in helper.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        self.assertEqual(
+            commands[0], ':error "backup example disabled pending issue #1016 safety remediation"'
+        )
+        mutations = ("/file/add", "/file/remove", "/file/set", "/system/backup/save", "/export file=")
+        for mutation in mutations:
+            self.assertGreater(helper.index(mutation), helper.index(commands[0]))
+        for name in ("DEPLOYMENT.md", "OPERATIONS.md"):
+            document = " ".join((ROOT / "docs" / name).read_text(encoding="utf-8").split())
+            self.assertIn("**Do not run**", document)
+            self.assertIn("backup-before-update.rsc.example", document)
+            self.assertIn("#1016", document)
+            self.assertIn("canary recovery and staging blocked", document)
+            self.assertIn("does not", document)
+            self.assertIn("file size", document)
 
     def test_public_distribution_examples_use_the_canonical_repository_name(self) -> None:
         documents = (

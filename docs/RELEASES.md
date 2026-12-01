@@ -18,9 +18,15 @@ candidate-bound point samples and aggregate outcomes. Router identity, detailed
 RouterOS configuration, raw time-series telemetry, and session-level details
 remain in private operational records.
 
-The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. At the time this checkpoint was prepared, PR #1012 was the latest merged documentation-only mainline commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge CI #46582342622 and CodeQL #46582341880 passed, and the PR did not publish a new runtime image. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published application image source; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
+The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1015 (`0f136d14dcec6e7e45f43e4dcd1472d125087512`) is the latest published application image source; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
 
-## Latest published mainline image — PR #1003 — 2026-11-30
+## Latest published mainline image — PR #1015 — 2026-12-01
+
+PR #1015 merged at 08:00:59 UTC as `0f136d14dcec6e7e45f43e4dcd1472d125087512` after its required checks passed. It keeps the shared client-IP authentication failure budget until the existing rolling window expires. Post-merge CI #46603187139 and CodeQL #46603186880 passed. Publisher #46603186932 built and scanned both architectures, published the images, passed the ARM64 runtime smoke test, and published the stable manifest. The ARM64 image is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-0f136d14dcec6e7e45f43e4dcd1472d125087512-arm64@sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea`; the AMD64 image is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-0f136d14dcec6e7e45f43e4dcd1472d125087512-amd64@sha256:6cba64708408ec906de34b5da203d3a45d9180018a245a597080b78ed6d18450`. The stable manifest and independent GHCR ARM64 resolver agree on the ARM64 digest and architecture. This establishes publication and smoke-test evidence only.
+
+In a subsequent read-only partial recovery snapshot, production's running image config and layers matched the older PR #788 manifest `sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`; the configured production reference remained tag-only. The canary remained stopped on PR #894. Router-local health and readiness returned HTTP 200 and readiness matched PR #788; a separately certificate-verified production-origin proxy point check also returned healthy and ready. The expected encrypted backup receipt was missing or ambiguous to the inventory identity, whose exhaustive visibility was not established. These observations are not a completed recovery preflight, canary acceptance, or production deployment. Issues #785, #927, #1009, #200, #1016, #1017, and epic #205 remain open.
+
+## Previous published mainline image — PR #1003 — 2026-11-30
 
 PR #1003 merged at 23:38:58 UTC as `1016d3e908d51068ff1feff42235b95e93b3ffaa`.
 It verifies RouterOS user creation before reporting success and validates
@@ -30,9 +36,9 @@ ARM64 runtime smoke test and stable-manifest publication. The ARM64 image is
 `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-1016d3e908d51068ff1feff42235b95e93b3ffaa-arm64`
 with digest
 `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
-PR #1004, PR #1005, and PR #1012 later merged documentation-only. This checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge main CI
+PR #1004, PR #1005, and PR #1012 later merged documentation-only. This historical checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge main CI
 #46582342622 and CodeQL #46582341880 passed. No publisher run followed those
-docs-only merges, so PR #1003 remains the latest published runtime source.
+docs-only merges, so PR #1003 remained the latest published runtime source at that time.
 
 A read-only RouterOS snapshot at 01:38 UTC reported the canary unhealthy with
 its healthcheck category unavailable; production was healthy with a good

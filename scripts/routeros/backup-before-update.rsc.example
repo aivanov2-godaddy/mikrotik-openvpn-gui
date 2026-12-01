@@ -1,9 +1,16 @@
 # Router-local rotating backup helper for MikroTik OpenVPN GUI.
 #
-# Copy this example to the router's private script store and replace the
-# placeholder password there. Never commit the configured script. It creates
-# an encrypted RouterOS binary backup and a redacted export in one of three
-# fixed slots. Only its own prefix is rotated.
+# DO NOT RUN while issue #1016 remains unresolved. This example stores its
+# backup password in router script source readable by some read-capable users
+# and deletes files in the chosen slot before writing replacements. Its receipt
+# does not independently prove encryption or a successful restore. Keep canary
+# recovery and staging blocked until a reviewed safe procedure and the other
+# acceptance gates are satisfied.
+#
+# This historical example creates a RouterOS binary backup and a redacted
+# export in one of three fixed slots. It is retained for review, not use.
+
+:error "backup example disabled pending issue #1016 safety remediation"
 
 :local backupDirectory "disk1/vpn-dashboard/backups"
 :local backupPrefix "vpn-dashboard-predeploy"
