@@ -2,7 +2,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from routeros_binary import RouterOSReply
+from routeros_binary import RouterOSBinaryConnection, RouterOSReply, decode_words, encode_sentence
 from telemetry_broker import TelemetryBroker
 from telemetry_gateway import TelemetryGatewayContract, TelemetryPrincipal
 from telemetry_supervisor import (
@@ -209,6 +209,58 @@ class TelemetrySupervisorTests(unittest.TestCase):
         self.assertEqual(received[0].name, "vpn.session.connected")
         self.assertNotIn("password", received[0].as_dict()["payload"])
         self.assertEqual(supervisor.health().status, "healthy")
+
+    def test_wire_removal_disconnects_session_and_redacts_unsolicited_fields(self):
+        class FakeSocket:
+            def __init__(self):
+                self.sent = b""
+                self.response = (
+                    encode_sentence([
+                        "!re", ".tag=1", "=.id=*1", "=name=alice",
+                        "=password=PRIVATE_SECRET_SENTINEL",
+                    ])
+                    + encode_sentence([
+                        "!re", ".tag=1", "=.id=*1", "=.dead=yes",
+                        "=password=PRIVATE_SECRET_SENTINEL",
+                    ])
+                    + encode_sentence(["!done", ".tag=1"])
+                )
+                self.closed = False
+
+            def sendall(self, payload):
+                self.sent += payload
+
+            def recv(self, size):
+                data, self.response = self.response[:size], self.response[size:]
+                return data
+
+            def close(self):
+                self.closed = True
+
+        connection = RouterOSBinaryConnection("router.example")
+        wire = FakeSocket()
+        connection._socket = wire  # noqa: SLF001 - exercise real listener decoding without a router
+        connection.connect = lambda _username, _password: None
+        received = []
+        supervisor = TelemetrySupervisor(
+            lambda: connection,
+            lambda: ("router-user", "router-password"),
+            config=TelemetrySupervisorConfig(enabled=True),
+            clock=lambda: 100,
+            on_events=received.extend,
+        )
+
+        with self.assertRaisesRegex(Exception, "listen_ended"):
+            supervisor.run_attempt()
+
+        self.assertEqual([event.name for event in received], [
+            "vpn.session.connected", "vpn.session.disconnected",
+        ])
+        self.assertEqual(received[-1].payload["id"], "*1")
+        self.assertEqual(supervisor.broker.snapshot(), [])
+        self.assertNotIn("PRIVATE_SECRET_SENTINEL", repr([event.as_dict() for event in received]))
+        self.assertEqual(decode_words(wire.sent)[0], b"/ppp/active/listen")
+        self.assertTrue(wire.closed)
 
     def test_revoked_source_session_blocks_event_publish_and_closes_connection(self):
         connection = FakeConnection([
