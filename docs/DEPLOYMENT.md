@@ -116,6 +116,20 @@ tracks the missing isolation evidence. Readiness is tracked separately in
 [#1017](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1017). Do not bypass the guard or interpret it
 as a successful preflight.
 
+When staging is eventually enabled, its baseline checks carry the observed
+canary and production record IDs through the prewrite check, deploy, readback,
+and guarded rollback. A replacement with the same name and image is not
+accepted as the original record. These checks do not prove storage or network
+isolation, rule out ID reuse, or provide an atomic transaction: configuration
+can still change after a check or change and revert between observations.
+Staging disables the generic deployer's internal automatic rollback and performs
+its own target and production readback before attempting rollback. Diagnostic
+flags such as `production_unchanged_verified` and `canary_prior_state_verified`
+cover the identity, image, lifecycle and readiness signals actually compared;
+they do not establish that the full RouterOS configuration remained unchanged.
+If staging fails while the prior image is stopped, the controller does not
+blindly restart it; it reports recovery as unverified for operator review.
+
 When a reviewed isolation proof is implemented, staging must also require
 healthy, ready baselines, an exact pinned rollback image, trusted backup evidence,
 and candidate readiness. An unchanged container ID, image, and health signal

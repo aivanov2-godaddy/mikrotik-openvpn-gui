@@ -101,6 +101,62 @@ class FakeRouterOS:
             self.record["status"] = "stopped"
 
 
+class TargetIdentityTests(unittest.TestCase):
+    def test_null_non_string_and_empty_ids_are_rejected(self) -> None:
+        for value in (None, 42, False, "", "  "):
+            with self.subTest(value=value):
+                router = FakeRouterOS()
+                router.record[".id"] = value
+                with self.assertRaises(DeploymentError):
+                    deploy(settings(), router)
+                self.assertEqual(router.calls, [])
+
+    def test_selected_id_must_match_direct_readback(self) -> None:
+        router = FakeRouterOS()
+        with patch.object(router, "container", return_value={**router.record, ".id": "*2"}):
+            with self.assertRaises(DeploymentError):
+                deploy(settings(), router)
+        self.assertEqual(router.calls, [])
+
+    def test_null_and_non_string_direct_ids_are_rejected(self) -> None:
+        for value in (None, 42, False, "", "  "):
+            with self.subTest(value=value):
+                router = FakeRouterOS()
+                with patch.object(router, "container", return_value={**router.record, ".id": value}):
+                    with self.assertRaises(DeploymentError):
+                        deploy(settings(), router)
+                self.assertEqual(router.calls, [])
+
+    def test_callers_can_leave_rollback_to_their_own_controller(self) -> None:
+        router = FakeRouterOS(fail_start=True)
+        with self.assertRaises(DeploymentError):
+            deploy(settings(), router, auto_rollback=False)
+        self.assertEqual(router.record["remote-image"], NEW_RELATIVE_IMAGE)
+        self.assertEqual([call for call in router.calls if call[0] == "patch"],
+                         [("patch", "*1", {"remote-image": NEW_RELATIVE_IMAGE})])
+
+    def test_expected_target_id_rejects_replacement_before_any_write(self) -> None:
+        router = FakeRouterOS()
+        router.record[".id"] = "*2"
+        with self.assertRaises(DeploymentError):
+            deploy(settings(), router, expected_container_id="*1")
+        self.assertEqual(router.calls, [])
+
+    def test_selected_name_must_match_direct_readback(self) -> None:
+        for value in ("renamed-container", None):
+            with self.subTest(name=value):
+                router = FakeRouterOS()
+                direct = dict(router.record)
+                if value is None:
+                    direct.pop("name")
+                else:
+                    direct["name"] = value
+                with patch.object(router, "container", return_value=direct):
+                    with self.assertRaises(DeploymentError):
+                        deploy(settings(), router)
+                self.assertEqual(router.calls, [])
+
+
 class EmptyStopRouterOS(FakeRouterOS):
     """RouterOS 7.24 shape observed while an explicit stop is completing."""
 
