@@ -35,6 +35,20 @@ MENUS = {
     "bridge_ports": ("/interface/bridge/port/print", (".id", "interface", "bridge", "disabled")),
 }
 TARGETS = ("vpn-dashboard-canary", "vpn-dashboard-production")
+READ_STAGES = (
+    "initial_version", "first_container", "first_mounts", "first_envs", "first_veth", "first_bridge_ports",
+    "second_container", "second_mounts", "second_envs", "second_veth", "second_bridge_ports", "final_version",
+)
+RESOURCE_FAILURES = frozenset({
+    "request_failed", "reply_shape", "missing_requested_field", "unexpected_field", "invalid_field_type",
+    "unsupported_version",
+})
+
+
+class ResourceFailure(Exception):
+    def __init__(self, category: str):
+        self.category = category if category in RESOURCE_FAILURES else "reply_shape"
+        super().__init__(self.category)
 
 
 def _report() -> dict[str, Any]:
@@ -61,6 +75,8 @@ def _report() -> dict[str, Any]:
         "potential_shared_bridge": None,
         "potential_other_container_bridge": None,
         "failure_category": None,
+        "failure_stage": None,
+        "failure_reason": None,
     }
 
 
@@ -128,7 +144,7 @@ def _overlap(first: tuple[str, ...], second: tuple[str, ...]) -> bool:
 def _version(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> str:
     records = read("/system/resource/print", ("version",))
     if len(records) != 1 or set(records[0]) != {"version"} or records[0]["version"] not in VERSION:
-        raise ValueError("unsupported version")
+        raise ResourceFailure("unsupported_version")
     return records[0]["version"]
 
 
@@ -139,12 +155,25 @@ def _snapshot(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> d
 def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dict[str, Any]:
     """Classify narrow observations; even a clean result remains unverified."""
     result = _report()
+    stage = "analysis"
+    index = 0
+
+    def staged_read(path: str, fields: tuple[str, ...]) -> list[dict[str, str]]:
+        nonlocal stage, index
+        if index >= len(READ_STAGES):
+            stage = "analysis"
+            raise ValueError("unexpected read count")
+        stage = READ_STAGES[index]
+        index += 1
+        return read(path, fields)
+
     try:
-        before_version = _version(read)
-        before = _snapshot(read)
-        after = _snapshot(read)
-        if _version(read) != before_version:
+        before_version = _version(staged_read)
+        before = _snapshot(staged_read)
+        after = _snapshot(staged_read)
+        if _version(staged_read) != before_version:
             raise ValueError("version changed")
+        stage = "analysis"
         result["observed_drift"] = [name for name in MENUS if before[name] != after[name]]
         result["unknown_fields"] = any(
             set(row) != set(MENUS[name][1]) for name, records in after.items() for row in records
@@ -241,22 +270,34 @@ def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dic
             bridges[cid] == bridges[row[".id"]] for row in others
         )
         result["collected"] = True
-    except Exception:
+    except Exception as error:
         result = _report()
         result["failure_category"] = "collection_unavailable_or_ambiguous"
+        result["failure_stage"] = stage
+        if isinstance(error, ResourceFailure) and stage in {"initial_version", "final_version"}:
+            result["failure_reason"] = error.category if error.category in RESOURCE_FAILURES else None
     return result
 
 
 def collect(connection: RouterOSBinaryConnection) -> dict[str, Any]:
     def read(path: str, fields: tuple[str, ...]) -> list[dict[str, str]]:
-        replies = connection.execute(path, query=(".proplist=" + ",".join(fields),))
+        try:
+            replies = connection.execute(path, query=(".proplist=" + ",".join(fields),))
+        except Exception:
+            if path == "/system/resource/print":
+                raise ResourceFailure("request_failed") from None
+            raise
         if path == "/system/resource/print":
             response = list(replies)
             if len(response) != 2 or response[0].kind != "re" or response[0].dead or response[1].kind != "done":
-                raise ValueError("invalid resource")
+                raise ResourceFailure("reply_shape")
             values = {k: v for k, v in response[0].attributes.items() if k != ".tag"}
-            if set(values) != {"version"} or not isinstance(values["version"], str):
-                raise ValueError("invalid resource")
+            if "version" not in values:
+                raise ResourceFailure("missing_requested_field")
+            if set(values) != {"version"}:
+                raise ResourceFailure("unexpected_field")
+            if not isinstance(values["version"], str):
+                raise ResourceFailure("invalid_field_type")
             return [values]
         return _records(replies, fields)
 
@@ -280,6 +321,7 @@ def main() -> int:
     except Exception:
         report = _report()
         report["failure_category"] = "configuration_or_transport_unavailable"
+        report["failure_stage"] = "configuration_or_transport"
     finally:
         if connection is not None:
             try:
@@ -287,10 +329,12 @@ def main() -> int:
             except Exception:
                 report = _report()
                 report["failure_category"] = "configuration_or_transport_unavailable"
+                report["failure_stage"] = "connection_close"
     encoded = json.dumps(report, sort_keys=True, separators=(",", ":"))
     if len(encoded.encode("utf-8")) + 1 > MAX_REPORT_BYTES:
         report = _report()
         report["failure_category"] = "configuration_or_transport_unavailable"
+        report["failure_stage"] = "output_limit"
         encoded = json.dumps(report, sort_keys=True, separators=(",", ":"))
     print(encoded)
     return 0 if report["collected"] else 2

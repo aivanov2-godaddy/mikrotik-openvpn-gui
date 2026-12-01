@@ -125,6 +125,8 @@ optional; the default Binary API TLS port is 8729. The diagnostic uses verified
 TLS and read-only, narrow property projections. It requests no environment
 keys or values and reports only fixed categories, never raw IDs, paths, or
 credentials. Its per-operation socket timeout is not a total run deadline.
+On failure, a fixed stage category identifies where collection stopped; it
+does not identify the underlying cause or establish what the router returned.
 
 It compares two bounded observations on RouterOS 7.25.2 and can flag lexical
 path, layer and interface overlap, including with other visible containers.

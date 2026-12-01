@@ -154,6 +154,66 @@ class IsolationObservationTests(unittest.TestCase):
         connection.execute = lambda *args, **kwargs: [RouterOSReply("re", {"version": "7.25.2"})]
         self.assertFalse(diagnostic.collect(connection)["collected"])
 
+    def test_each_read_failure_reports_only_its_fixed_stage(self):
+        for fail_index, expected in enumerate(diagnostic.READ_STAGES):
+            with self.subTest(stage=expected):
+                connection = FakeConnection()
+                original = connection.execute
+                count = 0
+                def execute(path, *, query):
+                    nonlocal count
+                    current, count = count, count + 1
+                    if current == fail_index:
+                        raise RuntimeError("PRIVATE_SECRET_SENTINEL PRIVATE_PATH_SENTINEL")
+                    return original(path, query=query)
+                connection.execute = execute
+                result = diagnostic.collect(connection)
+                self.assertFalse(result["collected"])
+                self.assertEqual(result["failure_stage"], expected)
+                self.assertTrue(result["unknown_fields"])
+                self.assertTrue(result["isolation_unverified"])
+                self.assertIsNone(result["observed_drift"])
+                self.assertIsNone(result["potential_lexical_overlap"])
+                encoded = json.dumps(result, separators=(",", ":"))
+                self.assertNotIn("PRIVATE_", encoded)
+                self.assertLessEqual(len(encoded.encode()) + 1, diagnostic.MAX_REPORT_BYTES)
+
+    def test_analysis_failure_is_redacted_and_fail_closed(self):
+        data = fixture()
+        data["container"][0]["name"] = "PRIVATE_SECRET_SENTINEL"
+        result = diagnostic.collect(FakeConnection(data))
+        self.assertFalse(result["collected"])
+        self.assertEqual(result["failure_stage"], "analysis")
+        self.assertIsNone(result["observed_drift"])
+        self.assertNotIn("PRIVATE_", json.dumps(result))
+
+    def test_resource_failure_reasons_are_fixed_and_redacted(self):
+        cases = {
+            "request_failed": RuntimeError("PRIVATE_SECRET_SENTINEL"),
+            "reply_shape": [RouterOSReply("re", {"version": "PRIVATE_SECRET_SENTINEL"})],
+            "missing_requested_field": [RouterOSReply("re", {"unexpected": "PRIVATE_SECRET_SENTINEL"}), RouterOSReply("done", {})],
+            "unexpected_field": [RouterOSReply("re", {"version": "7.25.2", "unexpected": "PRIVATE_SECRET_SENTINEL"}), RouterOSReply("done", {})],
+            "invalid_field_type": [RouterOSReply("re", {"version": None}), RouterOSReply("done", {})],
+            "unsupported_version": [RouterOSReply("re", {"version": "PRIVATE_SECRET_SENTINEL"}), RouterOSReply("done", {})],
+        }
+        for expected, response in cases.items():
+            with self.subTest(reason=expected):
+                connection = FakeConnection()
+                def execute(path, *, query):
+                    if isinstance(response, Exception):
+                        raise response
+                    return response
+                connection.execute = execute
+                result = diagnostic.collect(connection)
+                self.assertFalse(result["collected"])
+                self.assertEqual(result["failure_stage"], "initial_version")
+                self.assertEqual(result["failure_reason"], expected)
+                self.assertTrue(result["isolation_unverified"])
+                self.assertIsNone(result["observed_drift"])
+                encoded = json.dumps(result, separators=(",", ":"))
+                self.assertNotIn("PRIVATE_", encoded)
+                self.assertLessEqual(len(encoded.encode()) + 1, diagnostic.MAX_REPORT_BYTES)
+
     def test_version_change_during_observation_does_not_report_success(self):
         connection = FakeConnection()
         original = connection.execute
