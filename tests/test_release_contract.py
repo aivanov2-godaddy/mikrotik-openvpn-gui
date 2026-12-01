@@ -355,7 +355,7 @@ class ReleaseContractTests(unittest.TestCase):
         installation = (ROOT / "docs/INSTALLATION.md").read_text(encoding="utf-8")
         security_assurance = (ROOT / "docs/SECURITY_ASSURANCE.md").read_text(encoding="utf-8")
 
-        self.assertIn("## Latest published mainline image — PR #1030", release_record)
+        self.assertIn("## Latest published mainline image — PR #1034", release_record)
         self.assertIn("This historical checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`", release_compact)
         self.assertIn("## Previous published mainline image — PR #981", release_record)
         self.assertIn("## Previous published mainline image — PR #971", release_record)
@@ -641,7 +641,7 @@ class ReleaseContractTests(unittest.TestCase):
             rendered,
         )
         self.assertIn(
-            "Latest verified published image at this checkpoint: PR #1030; not verified as staged on RouterOS.",
+            "Latest verified published image at this checkpoint: PR #1034; not verified as staged on RouterOS.",
             installation,
         )
         self.assertIn(
@@ -649,15 +649,15 @@ class ReleaseContractTests(unittest.TestCase):
             installation,
         )
         self.assertIn(
-            "PR #1030, source commit `13949acb135d541b5e499ba966d703147256b76c`",
+            "PR #1034, source commit `a2c79d5319d667641df1a38fe52b565668cff691`",
             installation,
         )
         self.assertIn(
-            "sha-13949acb135d541b5e499ba966d703147256b76c-arm64@sha256:f885f18bee55813242982dcb944a79ce893dcd2eb3cff2bf66777b2a092cb9df",
+            "sha-a2c79d5319d667641df1a38fe52b565668cff691-arm64@sha256:9e570a73301955bde61ea620672b97d83332826d0aa6be1b966ce84d0ae1b831",
             installation,
         )
         self.assertIn(
-            "sha-13949acb135d541b5e499ba966d703147256b76c-amd64@sha256:61528290f53dbf18ce130d04311bcf3c1684b0cc9ed75507b0ae0dd4132d8bf0",
+            "sha-a2c79d5319d667641df1a38fe52b565668cff691-amd64@sha256:226bc2333cf2537450bff95bade669c04149ff92d3e292587703abac4a330b34",
             installation,
         )
         self.assertIn("sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581", release_record)
