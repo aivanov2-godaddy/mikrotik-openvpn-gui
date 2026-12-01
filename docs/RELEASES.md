@@ -2,6 +2,8 @@
 
 ## Versioning
 
+**Fresh external Add User checkpoint — 2026-12-01 22:29 UTC.** Authenticated Cloudflare Access GETs to the VPN dashboard returned HTTP 200 for /healthz (status ok) and /readyz (status ready, revision 8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7); the dashboard then displayed its RouterOS sign-in page. No RouterOS management credential or Add User request was submitted. The production revision predates the Add User changes in #1003, #1024 and #1030. Latest published ARM64 candidate remains source 945dded773c572e10b0810b2eb718d26f1aa8f0a at digest sha256:88b7f7e03ee78bc613b899e336c8e8e9a1f25f0d7cb8cc7b4a859a8fa6e62ab8; publication is not staging or production deployment. Focused Python checks passed 3/3 and browser checks passed 63/63 across desktop, tablet and mobile. Canary acceptance, trusted backup, isolation, target-bound readiness, #200 assurance, rollback and running-digest verification remain open. The provided NPM host list did not include vpn.wanted.sx; NPM was not changed or treated as the VPN origin.
+
 The public project starts at **v1.0.0**. Releases use semantic-version style
 tags: `vMAJOR.MINOR.PATCH`.
 
@@ -17,6 +19,8 @@ CI provenance, and redacted deployment-gate status. It may include coarse,
 candidate-bound point samples and aggregate outcomes. Router identity, detailed
 RouterOS configuration, raw time-series telemetry, and session-level details
 remain in private operational records.
+
+**Current deployment checkpoint — 2026-12-01 22:08 UTC.** PR #1044 advanced documentation after the latest published application image; the latest artifact remains source 945dded773c572e10b0810b2eb718d26f1aa8f0a. A fresh read-only RouterOS terminal check found production healthy, with direct /healthz and /readyz responses of HTTP 200 and ready revision 8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7. Production remains tag-configured and its running OCI manifest digest is unverified. The runtime revision predates the latest Add User fixes. The separate canary baseline is stopped; no stage, acceptance, or production deployment occurred. An unauthenticated public /healthz request returned HTTP 302 to Cloudflare Access and did not verify the authenticated origin.
 
 The latest formal versioned release remains **v2.7.0**. The December 1 mainline image from `945dded773c572e10b0810b2eb718d26f1aa8f0a` is the latest published candidate; publication does not change the formal version. Its immutable architecture digests and deployment-gate status are recorded below. The image is not verified as staged or deployed on RouterOS.
 
