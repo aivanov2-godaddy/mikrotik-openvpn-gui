@@ -678,13 +678,14 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             releases,
         )
         self.assertIn(
-            "## Latest published candidate and RouterOS preflight — 2026-12-01 01:38–02:08 UTC",
+            "## Latest published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC",
             assurance,
         )
         self.assertIn(
-            "## Latest published candidate and RouterOS preflight — 2026-12-01 01:38–02:08 UTC",
+            "PR #1012 is current `main` at `b36fe7e927def18b40cfaded7da5558fd5c835f9`",
             assurance,
         )
+        self.assertIn("Neither running OCI digest was verified", assurance)
         self.assertIn(
             "## Previous candidate and deployed-state checkpoint — 2026-11-14 04:12 UTC",
             assurance,
