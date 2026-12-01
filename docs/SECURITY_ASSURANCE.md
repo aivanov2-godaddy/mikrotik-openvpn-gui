@@ -1,6 +1,8 @@
 # Security assurance: authentication and live sessions
 
-**Published candidate — 2026-12-01 11:26 UTC.** PR #1024 merged as `377ed844b8ae63ffe3b2b8583280613697ca2c5f`, with post-merge CI #46630867437 and CodeQL #46630866619 passing. Publisher #46630867148 succeeded, and the stable manifest and independent registry resolver agree on ARM64 digest `sha256:5a5c7e89b24e0c41e1d6bb1f3f12f28f3b8b977d790dac944071ff15f4d42dd3`. This is not a candidate-bound independent ASVS review, owner risk decision, live acceptance, or production deployment. Issue #200 remains open, alongside the backup, isolation, and readiness gates.
+**Published candidate — 2026-12-01.** PR #1030 merged as `13949acb135d541b5e499ba966d703147256b76c` after required checks passed. Publisher #46652485690, main CI #46652484684 and Push on main #46652484609 succeeded. The stable manifest and independent GHCR resolution agree on ARM64 digest `sha256:f885f18bee55813242982dcb944a79ce893dcd2eb3cff2bf66777b2a092cb9df`. This is publication evidence only: staging, canary acceptance, running-digest verification, and production deployment are unverified. The original production user-creation failure remains unexplained. Isolation, trusted backup, target-bound readiness, security and acceptance gates remain open.
+
+**Earlier published candidate — 2026-12-01 11:26 UTC.** PR #1024 merged as `377ed844b8ae63ffe3b2b8583280613697ca2c5f`, with post-merge CI #46630867437 and CodeQL #46630866619 passing. Publisher #46630867148 succeeded, and the stable manifest and independent registry resolver agree on ARM64 digest `sha256:5a5c7e89b24e0c41e1d6bb1f3f12f28f3b8b977d790dac944071ff15f4d42dd3`. This is not a candidate-bound independent ASVS review, owner risk decision, live acceptance, or production deployment. Issue #200 remains open, alongside the backup, isolation, and readiness gates.
 
 
 **Security evidence correction — 2026-12-01.** The previous #200 comment loader
