@@ -10,6 +10,8 @@ ARG INSTALL_REDIS=false
 
 WORKDIR /app
 
+COPY scripts/verify_alpine_openssl.py /tmp/verify_alpine_openssl.py
+
 # The pinned Python base currently carries OpenSSL 3.5.9-r0. Alpine's
 # 3.5.9-r2 packages backport the fix for CVE-2026-124709. Pin both the
 # architecture-specific bytes and Alpine's package signatures; do not make
@@ -28,9 +30,8 @@ RUN set -eux; \
     echo "$crypto_sha  /tmp/libcrypto3.apk" | sha256sum -c -; \
     echo "$ssl_sha  /tmp/libssl3.apk" | sha256sum -c -; \
     apk add --no-cache --no-network /tmp/libcrypto3.apk /tmp/libssl3.apk; \
-    apk info -v libcrypto3 | grep -Fx 'libcrypto3-3.5.9-r2'; \
-    apk info -v libssl3 | grep -Fx 'libssl3-3.5.9-r2'; \
-    rm -f /tmp/libcrypto3.apk /tmp/libssl3.apk
+    python3 /tmp/verify_alpine_openssl.py; \
+    rm -f /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/verify_alpine_openssl.py
 
 # Runtime code is part of the immutable image. Production must not mount over /app.
 COPY app.py automation.py config.py certificate_lifecycle.py connection_doctor.py diagnostic_bundle.py error_guidance.py event_safety.py exposure_doctor.py favicon.py icons.py integrations.py profile_diagnostics.py qr.py routeros.py security.py store.py templates.py telemetry_broker.py telemetry_canary.py telemetry_gateway.py telemetry_socketio_polling.py telemetry_runtime.py telemetry_state.py telemetry_supervisor.py routeros_binary.py ./

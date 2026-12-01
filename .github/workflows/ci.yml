@@ -238,11 +238,8 @@ jobs:
       - name: Verify ARM64 final-image OpenSSL packages
         shell: bash
         run: |
-          docker run --rm --network none --platform linux/arm64 --entrypoint /bin/sh local/mikrotik-openvpn-gui:ci -ec '
-            apk info -v libcrypto3 | grep -Fx libcrypto3-3.5.9-r2
-            apk info -v libssl3 | grep -Fx libssl3-3.5.9-r2
-            python3 -c "import ssl; print(ssl.OPENSSL_VERSION)"
-          '
+          docker run --rm -i --network none --platform linux/arm64 --entrypoint python3 local/mikrotik-openvpn-gui:ci - < scripts/verify_alpine_openssl.py
+          docker run --rm --network none --platform linux/arm64 --entrypoint python3 local/mikrotik-openvpn-gui:ci -c 'import ssl; print(ssl.OPENSSL_VERSION)'
       - name: Scan ARM64 candidate image for OS and library vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -315,11 +312,8 @@ jobs:
       - name: Verify AMD64 final-image OpenSSL packages
         shell: bash
         run: |
-          docker run --rm --network none --platform linux/amd64 --entrypoint /bin/sh local/mikrotik-openvpn-gui:ci-amd64 -ec '
-            apk info -v libcrypto3 | grep -Fx libcrypto3-3.5.9-r2
-            apk info -v libssl3 | grep -Fx libssl3-3.5.9-r2
-            python3 -c "import ssl; print(ssl.OPENSSL_VERSION)"
-          '
+          docker run --rm -i --network none --platform linux/amd64 --entrypoint python3 local/mikrotik-openvpn-gui:ci-amd64 - < scripts/verify_alpine_openssl.py
+          docker run --rm --network none --platform linux/amd64 --entrypoint python3 local/mikrotik-openvpn-gui:ci-amd64 -c 'import ssl; print(ssl.OPENSSL_VERSION)'
       - name: Scan AMD64 candidate image for OS and library vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
