@@ -2,6 +2,8 @@
 
 ## Versioning
 
+**Fresh external Add User checkpoint — 2026-12-01 22:29 UTC.** Authenticated Cloudflare Access GETs to the VPN dashboard returned HTTP 200 for /healthz (status ok) and /readyz (status ready, revision 8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7); the dashboard then displayed its RouterOS sign-in page. No RouterOS management credential or Add User request was submitted. The production revision predates the Add User changes in #1003, #1024 and #1030. Latest published ARM64 candidate remains source 945dded773c572e10b0810b2eb718d26f1aa8f0a at digest sha256:88b7f7e03ee78bc613b899e336c8e8e9a1f25f0d7cb8cc7b4a859a8fa6e62ab8; publication is not staging or production deployment. Focused Python checks passed 3/3 and browser checks passed 63/63 across desktop, tablet and mobile. Canary acceptance, trusted backup, isolation, target-bound readiness, #200 assurance, rollback and running-digest verification remain open. The provided NPM host list did not include vpn.wanted.sx; NPM was not changed or treated as the VPN origin.
+
 The public project starts at **v1.0.0**. Releases use semantic-version style
 tags: `vMAJOR.MINOR.PATCH`.
 
