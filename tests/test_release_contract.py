@@ -645,7 +645,7 @@ class ReleaseContractTests(unittest.TestCase):
             installation,
         )
         self.assertIn(
-            "Fresh read-only state reports the canary stopped on PR #894 and production on older PR #1000.",
+            "Fresh read-only state reports the canary stopped on PR #894 and production configured on older PR #788.",
             installation,
         )
         self.assertIn(

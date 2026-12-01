@@ -1,5 +1,7 @@
 # RouterOS canary acceptance test
 
+**Correction and later readback — 2026-12-01 07:14 UTC.** Earlier checkpoint text incorrectly attributed the configured production image to PR #1000. The retained 04:47 UTC Binary API report instead recorded PR #788 revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`. Fresh TLS-verified read-only REST at 07:14:00 UTC and Binary API at 07:14:54 UTC each reported production running with that configured tag-only revision and the canary stopped on the PR #894 pinned image. REST classified the production healthcheck as good and the canary healthcheck as unavailable. These bounded snapshots did not verify either running OCI digest; they do not establish full acceptance parity or a successful canary. The exact production revision at the separate 05:35 read cannot be independently established from a retained snapshot. No RouterOS writes occurred during these two later reads.
+
 Use this procedure after public CI has passed, before promoting a new immutable
 image from canary to production, and again after promotion. It is a repeatable,
 redacted hardware-in-the-loop check; it complements the repository's automated
@@ -25,7 +27,7 @@ RouterOS acceptance or that the candidate is running on RouterOS. See
 
 ## Latest read-only runtime and acceptance checkpoint — 2026-12-01 05:35–05:47 UTC
 
-A TLS-verified read-only RouterOS Binary API snapshot at 05:35:29 UTC found production running with a good healthcheck on the older PR #1000 revision `8c2c1060fdbb537ae9365283066dec517f50dfa2`, configured by a tag without a digest pin. The canary was stopped on the older PR #894 pinned digest `sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581` with healthcheck unavailable. The count-only active VPN session read returned zero. Neither running OCI digest was verified; PR #1003 is not configured on either container.
+A TLS-verified read-only RouterOS Binary API snapshot at 05:35:29 UTC found production running with a good healthcheck and a tag-only configured image; its exact configured revision at that earlier timestamp cannot be independently established from a retained snapshot. The canary was stopped on the older PR #894 pinned digest `sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581` with healthcheck unavailable. The count-only active VPN session read returned zero. Neither running OCI digest was verified; PR #1003 is not configured on either container.
 
 A separate 05:44 UTC read-only runtime-to-GHCR reconciliation still did not verify production's running digest. The TLS-verified REST reader returned sanitized `URLError`, so REST/Binary parity, encrypted-backup receipt validation, and a fresh recovery `--check-only` preflight were not completed. The last direct private production readiness probes from this collector, around 04:57 UTC, returned no HTTP status. Application readiness therefore remains unverified.
 
