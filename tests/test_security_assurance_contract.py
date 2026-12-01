@@ -678,11 +678,11 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             releases,
         )
         self.assertIn(
-            "## Latest published candidate and RouterOS preflight — 2026-12-01 00:44 UTC",
+            "## Latest published candidate and RouterOS preflight — 2026-12-01 01:36–01:38 UTC",
             assurance,
         )
         self.assertIn(
-            "## Latest published candidate and RouterOS preflight — 2026-12-01 00:44 UTC",
+            "## Latest published candidate and RouterOS preflight — 2026-12-01 01:36–01:38 UTC",
             assurance,
         )
         self.assertIn(

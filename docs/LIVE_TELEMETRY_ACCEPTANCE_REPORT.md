@@ -1,30 +1,39 @@
 # Live telemetry acceptance status
 
-## Current candidate and check-only recovery preflight — 2026-12-01 00:17–00:44 UTC
+## Current candidate and check-only recovery preflight — 2026-12-01 00:39–01:38 UTC
 
-PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest
+PR #1005 merged documentation-only at main commit
+`11f32c522d5f49f886c97e2ec83f29c70fb24f60`; post-merge CI #46553301628 and
+CodeQL #46553300909 passed. No runtime image was published by that docs-only
+merge. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest
 published application image source. Publisher run #46538486102 succeeded and
 published the immutable ARM64 digest
 `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
-PR #1004 merged documentation only at `ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`;
-main CI #46542526595 and CodeQL #46542525110 passed. Publication is not
-RouterOS deployment evidence.
+It includes RouterOS user-creation read-back verification and browser
+profile-response type validation. Publication is not RouterOS deployment
+evidence.
 
-A TLS-verified RouterOS snapshot at 00:17 UTC found the canary still configured
-with the older PR #894 digest-pinned image and unhealthy lifecycle. Production
-was reported healthy with a good healthcheck, but neither running image digest
-was verified. At 00:44 UTC, a read-only check-only recovery preflight resolved
-the production configured tag to revision
-`8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` and registry digest
+A read-only authenticated browser view at 00:39 UTC loaded the dashboard and
+showed one VPN user and zero active sessions. The page did not expose its
+application revision; no live user-creation request was made. Client-dependent
+acceptance remains pending.
+
+A TLS-verified RouterOS read-back at 01:38 UTC found the canary still
+configured with the older PR #894 digest-pinned image. The normalized healthy
+value was false, but the healthcheck category was unavailable. Production was
+healthy with a `good` healthcheck, but neither running image digest was
+verified and production remains configured by a revision tag without a digest.
+The configured production revision
+`8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` resolves in GHCR to
 `sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`;
-this did not verify the running digest. The preflight stopped at
-`baseline / canary_not_explicitly_unhealthy` because the required matching
-explicit unhealthy state was not established. Direct private `/healthz` and
-`/readyz` probes returned no HTTP status from the collector host
-(`URLError`). The check-only path made no RouterOS writes, staged no image, and
-did not change production. The #1003 image is not verified as running on
-RouterOS; #927 remains open. These point observations neither identify the
-healthcheck fault nor satisfy canary acceptance.
+this does not verify its running digest. At 01:36 UTC, the read-only recovery
+preflight stopped at `baseline / canary_not_explicitly_unhealthy`. Direct
+private `/healthz` and `/readyz` probes returned `URLError` from the collector
+host. A bounded RouterOS container-log query matched zero records and saved
+no raw lines. No RouterOS write was attempted, no image was staged, and
+production was not changed. The PR #1003 image is not verified as running on
+RouterOS; #200, #927, and #205 remain open. These point reads neither identify
+the healthcheck fault nor satisfy candidate acceptance.
 
 ## Previous candidate and RouterOS point read-back — 2026-11-14 04:03–04:12 UTC
 
