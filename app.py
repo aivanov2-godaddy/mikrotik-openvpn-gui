@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import socket
 import urllib.parse
 import ipaddress
 import unicodedata
@@ -1142,6 +1143,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def handle_one_request(self) -> None:
         self._session_touch_candidate: str | None = None
         self._request_body_consumed = False
+        self._drain_after_response = False
         # A parser error can happen before the next header block is available.
         # Never inspect a prior request's headers while reporting that error.
         if hasattr(self, "headers"):
@@ -1183,7 +1185,31 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
             if unread_body:
                 self.close_connection = True
+                self._drain_after_response = True
                 self.send_header("Connection", "close")
+
+    def finish(self) -> None:
+        super().finish()
+        if not getattr(self, "_drain_after_response", False):
+            return
+        # A TCP close with unread input can reset the connection before the
+        # peer receives the rejection. Send EOF first, then discard a bounded
+        # amount of input for a bounded time. Never reuse this connection.
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + 0.1
+            remaining = 65536
+            while remaining:
+                timeout = deadline - time.monotonic()
+                if timeout <= 0:
+                    break
+                self.connection.settimeout(timeout)
+                data = self.connection.recv(min(remaining, 4096))
+                if not data:
+                    break
+                remaining -= len(data)
+        except OSError:
+            pass
 
     def log_message(self, message: str, *args: Any) -> None:
         try:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
@@ -82,6 +83,15 @@ class PollingFramingTests(unittest.TestCase):
         )
         self.assertIn(b"HTTP/1.1 404", response)
         self.assertIn(b"HTTP/1.1 200", response)
+
+    def test_early_rejection_does_not_wait_indefinitely_for_missing_body(self) -> None:
+        started = time.monotonic()
+        response = self.exchange(
+            b"POST /missing HTTP/1.1\r\nHost: local\r\nContent-Length: 1000000\r\n\r\n"
+        )
+        self.assertTrue(response.startswith(b"HTTP/1.1 404"))
+        self.assertIn(b"connection: close\r\n", response.lower())
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_parser_error_after_keepalive_returns_a_response(self) -> None:
         response = self.exchange(
