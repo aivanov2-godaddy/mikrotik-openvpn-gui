@@ -21,7 +21,7 @@ import time
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, HTTPSHandler, build_opener
+from urllib.request import HTTPRedirectHandler, Request, HTTPSHandler, ProxyHandler, build_opener
 
 from scripts.deploy_routeros_release import (
     DeploymentError,
@@ -115,7 +115,9 @@ def _ready_probe(url: str, expected_revision: str, timeout: float, ca_pem: str |
     try:
         _safe_ready_url(url)
         request = Request(url, headers={"Accept": "application/json"}, method="GET")
-        handlers: list[Any] = [_NoRedirect()]
+        # A machine-wide or environment proxy could return another container's
+        # readiness, especially when both containers use the same revision.
+        handlers: list[Any] = [ProxyHandler({}), _NoRedirect()]
         if ca_pem:
             handlers.append(HTTPSHandler(context=ssl.create_default_context(cadata=ca_pem)))
         with build_opener(*handlers).open(request, timeout=timeout) as response:
@@ -125,7 +127,10 @@ def _ready_probe(url: str, expected_revision: str, timeout: float, ca_pem: str |
         if len(payload) > _READY_MAX_BYTES:
             return False
         body = json.loads(payload.decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+    except HTTPError as error:
+        error.close()
+        return False
+    except (URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
         return False
     return isinstance(body, dict) and body.get("status") == "ready" and body.get("revision") == expected_revision
 

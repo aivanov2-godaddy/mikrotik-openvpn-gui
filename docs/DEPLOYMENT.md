@@ -152,7 +152,10 @@ Configure local secret-manager values for `ROUTEROS_REST_URL`,
 identity used for staging must be authorized for container lifecycle updates
 and local receipt reads. Supply `ROUTEROS_REST_CA_PEM` and
 `ROUTEROS_READY_CA_PEM` as PEM text when the local trust store does not already
-trust the relevant certificates. Readiness URLs must end in `/readyz`; plain
+trust the relevant certificates. Readiness probes do not use proxy settings
+from the environment or host OS; their specified endpoints must be directly
+reachable from the controller. This does not establish which container answered.
+Readiness URLs must end in `/readyz`; plain
 HTTP is allowed only for RFC1918 IPv4 on port 8080. Once the isolation gate is resolved and the controller updated, check the gates
 without changing RouterOS first:
 
