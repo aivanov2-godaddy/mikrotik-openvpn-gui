@@ -414,11 +414,20 @@ def _assert_ready(
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _HealthySnapshot:
+    canary_id: str = field(repr=False)
+    production_id: str = field(repr=False)
+    canary_image: str
+    production_image: str
+    production_revision: str
+
+
 def _healthy_snapshot(
     client: RouterOSRest,
     settings: CanaryStageSettings,
     ready_probe: Callable[[str, str, float, str | None], bool],
-) -> tuple[str, str, str]:
+) -> _HealthySnapshot:
     try:
         canary, production = _records(client)
     except Exception as error:
@@ -456,7 +465,13 @@ def _healthy_snapshot(
         phase="baseline",
         failure_code="production_readiness_failed",
     )
-    return canary_image, production_image, production_revision
+    return _HealthySnapshot(
+        canary_id=str(canary[".id"]),
+        production_id=str(production[".id"]),
+        canary_image=canary_image,
+        production_image=production_image,
+        production_revision=production_revision,
+    )
 
 
 def _restore_canary(
@@ -466,9 +481,12 @@ def _restore_canary(
     candidate_image: str,
     previous_image: str,
     previous_revision: str,
+    expected_container_id: str,
     ready_probe: Callable[[str, str, float, str | None], bool],
 ) -> None:
     record = _find_target(client, CANARY_CONTAINER)
+    if str(record.get(".id", "")) != expected_container_id:
+        raise DeploymentError("canary target changed; refusing an automatic rollback")
     if _registry_relative_image(_image(record)) != candidate_image:
         raise DeploymentError("canary image drifted; refusing an automatic rollback")
     container_id = str(record[".id"])
@@ -547,7 +565,7 @@ def stage_canary(
         ) from error
 
     try:
-        prior_canary_image, prior_production_image, _ = _healthy_snapshot(client, settings, ready_probe)
+        prior = _healthy_snapshot(client, settings, ready_probe)
     except CanaryStageFailure:
         raise
     except Exception as error:
@@ -557,7 +575,7 @@ def stage_canary(
     try:
         _assert_trusted_backup_verified(
             client,
-            prior_canary_image=prior_canary_image,
+            prior_canary_image=prior.canary_image,
         )
     except Exception as error:
         raise _stage_failure(
@@ -565,12 +583,31 @@ def stage_canary(
         ) from error
     # Repeat the live image/readiness check immediately before the first write.
     try:
-        rechecked_canary, rechecked_production, _ = _healthy_snapshot(client, settings, ready_probe)
+        rechecked = _healthy_snapshot(client, settings, ready_probe)
     except Exception as error:
         raise _stage_failure(
             "preflight_blocked", "prewrite", "prewrite_recheck_failed", writes_may_have_started=False
         ) from error
-    if rechecked_canary != prior_canary_image or rechecked_production != prior_production_image:
+    if rechecked != prior:
+        raise _stage_failure(
+            "preflight_blocked", "prewrite", "prewrite_state_drift", writes_may_have_started=False
+        )
+    try:
+        final_canary, final_production = _records(client)
+        final_canary_image = _registry_relative_image(_image(final_canary))
+        final_production_image = _registry_relative_image(_image(final_production))
+    except Exception as error:
+        raise _stage_failure(
+            "preflight_blocked", "prewrite", "prewrite_recheck_failed", writes_may_have_started=False
+        ) from error
+    if (
+        str(final_canary.get(".id", "")) != prior.canary_id
+        or str(final_production.get(".id", "")) != prior.production_id
+        or final_canary_image != prior.canary_image
+        or final_production_image != prior.production_image
+        or _status(final_canary) != "running"
+        or _status(final_production) != "running"
+    ):
         raise _stage_failure(
             "preflight_blocked", "prewrite", "prewrite_state_drift", writes_may_have_started=False
         )
@@ -581,11 +618,14 @@ def stage_canary(
         deploy(
             deploy_settings,
             client,
-            rollback_image=prior_canary_image,
+            rollback_image=prior.canary_image,
+            expected_container_id=prior.canary_id,
+            auto_rollback=False,
         )
         staged = _find_target(client, CANARY_CONTAINER)
         if (
-            _registry_relative_image(_image(staged)) != candidate
+            str(staged.get(".id", "")) != prior.canary_id
+            or _registry_relative_image(_image(staged)) != candidate
             or _status(staged) != "running"
         ):
             raise _stage_failure(
@@ -606,7 +646,8 @@ def stage_canary(
         )
         production_after = _find_target(client, PRODUCTION_CONTAINER)
         if (
-            _registry_relative_image(_image(production_after)) != prior_production_image
+            str(production_after.get(".id", "")) != prior.production_id
+            or _registry_relative_image(_image(production_after)) != prior.production_image
             or _status(production_after) != "running"
         ):
             raise _stage_failure(
@@ -632,8 +673,18 @@ def stage_canary(
             failure_code = error.diagnostic.code
             failure_phase = error.diagnostic.phase
         try:
-            current_canary = _find_target(client, CANARY_CONTAINER)
-            candidate_is_configured = _registry_relative_image(_image(current_canary)) == candidate
+            current_canary, current_production = _records(client)
+            if str(current_canary.get(".id", "")) != prior.canary_id:
+                raise DeploymentError("canary target changed after staging began")
+            production_matches = (
+                str(current_production.get(".id", "")) == prior.production_id
+                and _registry_relative_image(_image(current_production)) == prior.production_image
+                and _status(current_production) == "running"
+            )
+            candidate_is_configured = (
+                candidate != prior.canary_image
+                and _registry_relative_image(_image(current_canary)) == candidate
+            )
         except Exception as readback_error:
             raise _stage_failure(
                 "recovery_unverified",
@@ -642,6 +693,15 @@ def stage_canary(
                 writes_may_have_started=True,
                 manual_recovery_required=True,
             ) from readback_error
+        if not production_matches:
+            raise _stage_failure(
+                "recovery_unverified",
+                "recovery",
+                "post_failure_state_mismatch",
+                writes_may_have_started=True,
+                production_unchanged_verified=False,
+                manual_recovery_required=True,
+            ) from error
         rollback_attempted = False
         if candidate_is_configured:
             rollback_attempted = True
@@ -650,12 +710,13 @@ def stage_canary(
                     client,
                     settings,
                     candidate_image=candidate,
-                    previous_image=prior_canary_image,
+                    previous_image=prior.canary_image,
                     previous_revision=parse_project_image(
-                        prior_canary_image,
+                        prior.canary_image,
                         require_digest=True,
                         architecture="arm64",
                     ).revision,
+                    expected_container_id=prior.canary_id,
                     ready_probe=ready_probe,
                 )
             except Exception as rollback_error:
@@ -668,7 +729,7 @@ def stage_canary(
                     manual_recovery_required=True,
                 ) from rollback_error
         try:
-            restored_canary, restored_production, _ = _healthy_snapshot(client, settings, ready_probe)
+            restored = _healthy_snapshot(client, settings, ready_probe)
         except Exception as readback_error:
             raise _stage_failure(
                 "recovery_unverified",
@@ -678,8 +739,13 @@ def stage_canary(
                 rollback_attempted=rollback_attempted,
                 manual_recovery_required=True,
             ) from readback_error
-        canary_prior_state_verified = restored_canary == prior_canary_image
-        production_unchanged_verified = restored_production == prior_production_image
+        canary_prior_state_verified = (
+            restored.canary_id == prior.canary_id and restored.canary_image == prior.canary_image
+        )
+        production_unchanged_verified = (
+            restored.production_id == prior.production_id
+            and restored.production_image == prior.production_image
+        )
         if not canary_prior_state_verified or not production_unchanged_verified:
             raise _stage_failure(
                 "recovery_unverified",

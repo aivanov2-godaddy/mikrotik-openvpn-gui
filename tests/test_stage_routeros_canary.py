@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr
+from dataclasses import replace
 import io
 import json
 import unittest
@@ -16,6 +17,7 @@ from scripts.stage_routeros_canary import (
     _verify_backup_receipt,
     main,
     stage_canary,
+    _restore_canary,
 )
 
 
@@ -175,11 +177,165 @@ class CanaryStageTests(unittest.TestCase):
         self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
         self.assertEqual(router.calls, [])
 
+    def test_same_image_replacement_between_baseline_checks_blocks_without_writes(self) -> None:
+        for target in ("*1", "*2"):
+            with self.subTest(target=target):
+                router = FakeRouterOS()
+                def replace_after_backup(*_args, **_kwargs):
+                    record = router.records.pop(target)
+                    record[".id"] = "*3"
+                    router.records["*3"] = record
+                self.receipt_mock.side_effect = replace_after_backup
+                with self.assertRaises(CanaryStageFailure) as caught:
+                    stage_canary(settings(), client=router, ready_probe=lambda *_: True)
+                self.assertEqual(caught.exception.diagnostic.code, "prewrite_state_drift")
+                self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
+                self.assertEqual(router.calls, [])
+
+    def test_replacement_at_deploy_lookup_never_writes_to_replacement(self) -> None:
+        class ReplaceAtDeploy(FakeRouterOS):
+            def __init__(self):
+                super().__init__()
+                self.lookups = 0
+
+            def containers(self):
+                self.lookups += 1
+                if self.lookups == 7:
+                    record = self.records.pop("*1")
+                    record[".id"] = "*3"
+                    self.records["*3"] = record
+                return super().containers()
+
+        router = ReplaceAtDeploy()
+        with self.assertRaises(CanaryStageFailure) as caught:
+            stage_canary(settings(), client=router, ready_probe=lambda *_: True)
+        self.assertEqual(caught.exception.diagnostic.result, "recovery_unverified")
+        self.assertTrue(caught.exception.diagnostic.router_writes_may_have_started)
+        self.assertTrue(caught.exception.diagnostic.manual_recovery_required)
+        self.assertEqual(router.calls, [])
+
+    def test_same_id_image_or_lifecycle_drift_at_final_read_blocks_without_writes(self) -> None:
+        for target in ("*1", "*2"):
+            for field, value in (("remote-image", CANDIDATE_IMAGE), ("status", "stopped")):
+                with self.subTest(target=target, field=field):
+                    class DriftAtFinal(FakeRouterOS):
+                        def __init__(self):
+                            super().__init__()
+                            self.lookups = 0
+
+                        def containers(self):
+                            self.lookups += 1
+                            if self.lookups == 5:
+                                self.records[target][field] = value
+                            return super().containers()
+
+                    router = DriftAtFinal()
+                    with self.assertRaises(CanaryStageFailure) as caught:
+                        stage_canary(settings(), client=router, ready_probe=lambda *_: True)
+                    self.assertEqual(caught.exception.diagnostic.code, "prewrite_state_drift")
+                    self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
+                    self.assertEqual(router.calls, [])
+
+    def test_same_image_production_replacement_is_not_reported_unchanged(self) -> None:
+        router = FakeRouterOS()
+        def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback):
+            client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
+            production = client.records.pop("*2")
+            production[".id"] = "*3"
+            client.records["*3"] = production
+        with patch("scripts.stage_routeros_canary.deploy", side_effect=deploy_candidate):
+            with self.assertRaises(CanaryStageFailure) as caught:
+                stage_canary(settings(), client=router, ready_probe=lambda *_: True)
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.result, "recovery_unverified")
+        self.assertFalse(diagnostic.production_unchanged_verified)
+        self.assertTrue(diagnostic.manual_recovery_required)
+        self.assertFalse(diagnostic.rollback_attempted)
+        self.assertEqual(router.calls, [])
+
+    def test_real_deploy_failure_uses_stage_controlled_reported_rollback(self) -> None:
+        class FailCandidateStart(FakeRouterOS):
+            def __init__(self):
+                super().__init__()
+                self.fail_once = True
+
+            def command(self, command, container_id):
+                if command == "start" and self.fail_once:
+                    self.fail_once = False
+                    self.calls.append(("command", command, container_id))
+                    self.records[container_id]["status"] = "failed"
+                else:
+                    super().command(command, container_id)
+
+        router = FailCandidateStart()
+        with self.assertRaises(CanaryStageFailure) as caught:
+            stage_canary(settings(), client=router, ready_probe=lambda *_: True)
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.result, "stage_failed_prior_state_verified")
+        self.assertTrue(diagnostic.rollback_attempted)
+        self.assertTrue(diagnostic.canary_prior_state_verified)
+        self.assertTrue(diagnostic.production_unchanged_verified)
+        patches = [call for call in router.calls if call[0] == "patch"]
+        self.assertEqual(patches, [
+            ("patch", "*1", {"remote-image": CANDIDATE_IMAGE.removeprefix("ghcr.io/")}),
+            ("patch", "*1", {"remote-image": PRIOR_IMAGE.removeprefix("ghcr.io/")}),
+        ])
+
+    def test_same_candidate_readiness_failure_does_not_restart_prior_image(self) -> None:
+        router = FakeRouterOS()
+        canary_probes = 0
+        def readiness(url, _revision, _timeout, _ca):
+            nonlocal canary_probes
+            if url == settings().canary_ready_url:
+                canary_probes += 1
+                return canary_probes <= 2
+            return True
+        with self.assertRaises(CanaryStageFailure) as caught:
+            stage_canary(replace(settings(), candidate_image=PRIOR_IMAGE), client=router, ready_probe=readiness)
+        self.assertEqual(caught.exception.diagnostic.result, "recovery_unverified")
+        self.assertTrue(caught.exception.diagnostic.manual_recovery_required)
+        self.assertFalse(caught.exception.diagnostic.rollback_attempted)
+        self.assertEqual(router.calls, [])
+
+    def test_prior_image_left_stopped_requires_manual_recovery(self) -> None:
+        class FailCandidatePatch(FakeRouterOS):
+            def patch_container(self, container_id, values):
+                raise DeploymentError("synthetic patch failed")
+        router = FailCandidatePatch()
+        with self.assertRaises(CanaryStageFailure) as caught:
+            stage_canary(settings(), client=router, ready_probe=lambda *_: True)
+        self.assertEqual(caught.exception.diagnostic.result, "recovery_unverified")
+        self.assertFalse(caught.exception.diagnostic.rollback_attempted)
+        self.assertTrue(caught.exception.diagnostic.manual_recovery_required)
+        self.assertEqual(router.records["*1"]["status"], "stopped")
+        self.assertEqual(router.calls, [("command", "stop", "*1")])
+
+    def test_replacement_immediately_before_rollback_is_not_mutated(self) -> None:
+        router = FakeRouterOS()
+        def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback):
+            client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
+        def replace_before_restore(*args, **kwargs):
+            record = router.records.pop("*1")
+            record[".id"] = "*3"
+            router.records["*3"] = record
+            return _restore_canary(*args, **kwargs)
+        def readiness(_url, revision, _timeout, _ca):
+            return revision != "b" * 40
+        with patch("scripts.stage_routeros_canary.deploy", side_effect=deploy_candidate), \
+             patch("scripts.stage_routeros_canary._restore_canary", side_effect=replace_before_restore):
+            with self.assertRaises(CanaryStageFailure) as caught:
+                stage_canary(settings(), client=router, ready_probe=readiness)
+        self.assertEqual(caught.exception.diagnostic.code, "rollback_unverified")
+        self.assertTrue(caught.exception.diagnostic.manual_recovery_required)
+        self.assertEqual(router.calls, [])
+
     def test_staging_readiness_failure_restores_exact_canary_and_leaves_production(self) -> None:
         router = FakeRouterOS()
 
-        def deploy_candidate(deploy_settings, client, *, rollback_image):
+        def deploy_candidate(deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback):
             self.assertEqual(deploy_settings.container_name, "vpn-dashboard-canary")
+            self.assertEqual(expected_container_id, "*1")
+            self.assertFalse(auto_rollback)
             self.assertEqual(rollback_image, PRIOR_IMAGE.removeprefix("ghcr.io/"))
             client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
             client.records["*1"]["status"] = "running"
@@ -217,7 +373,9 @@ class CanaryStageTests(unittest.TestCase):
     def test_rollback_failure_requires_manual_recovery_without_raw_error(self) -> None:
         router = FakeRouterOS()
 
-        def deploy_candidate(_deploy_settings, client, *, rollback_image):
+        def deploy_candidate(_deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback):
+            self.assertEqual(expected_container_id, "*1")
+            self.assertFalse(auto_rollback)
             self.assertEqual(rollback_image, PRIOR_IMAGE.removeprefix("ghcr.io/"))
             client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
             client.records["*1"]["status"] = "running"
