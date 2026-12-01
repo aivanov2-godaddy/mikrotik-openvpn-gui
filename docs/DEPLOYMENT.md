@@ -117,12 +117,22 @@ restores the exact prior canary image if candidate readiness fails. It never
 targets the production container; production remains governed by the separate
 acceptance-gated promotion procedure.
 
-Run the router-local `scripts/routeros/backup-before-update.rsc.example`
-helper with its privately configured backup password before canary staging.
-After a successful encrypted backup and redacted export, it writes a narrow
-receipt under the private backup directory. The receipt contains image and
-backup metadata only. Keep the configured helper, password, receipt, backups,
-and export on the router's private storage.
+**Do not run** `scripts/routeros/backup-before-update.rsc.example` while
+[#1016](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1016)
+remains unresolved. It stores a backup password in router script source that a
+read-capable identity may inspect, and deletes files in its selected rotation
+slot before replacement. The receipt checks declared metadata and file size;
+it does not itself prove encryption or a successful restore, and a RouterOS
+configuration backup does not include dashboard volume or SQLite data.
+The guard added to the repository example does not alter or disable any copy
+already installed on RouterOS; inspect existing copies separately and do not
+execute them based on the repository guard.
+
+Keep canary recovery and staging blocked until a reviewed safe backup procedure
+produces the required fresh, exact-baseline encrypted backup receipt and the
+other documented identity, readiness, and drift gates pass. Separately preserve
+and verify the application data backup and recovery evidence. Do not waive the
+backup or rollback requirements because the example is withheld.
 
 Configure local secret-manager values for `ROUTEROS_REST_URL`,
 `ROUTEROS_DEPLOY_USERNAME`, `ROUTEROS_DEPLOY_PASSWORD`,

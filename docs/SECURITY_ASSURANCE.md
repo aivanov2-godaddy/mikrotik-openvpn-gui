@@ -1,5 +1,7 @@
 # Security assurance: authentication and live sessions
 
+**Later published candidate — 2026-12-01.** PR #1015 merged as `0f136d14dcec6e7e45f43e4dcd1472d125087512` and preserves the shared client-IP authentication failure budget across successful authentication. Required PR checks, post-merge CI #46603187139, CodeQL #46603186880, and publisher #46603186932 passed. The published ARM64 digest is `sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea`; the stable manifest and independent GHCR resolver agree. This is source and publication evidence, not candidate-bound live acceptance or deployment. Issue #200 remains open for its independent scoped review, residual-risk decision, and deployed checks. Issues #785, #927, #1009, #1016, #1017, and epic #205 also remain open.
+
 **Correction and later readback — 2026-12-01 07:14 UTC.** Earlier checkpoint text incorrectly attributed the configured production image to PR #1000. The retained 04:47 UTC Binary API report instead recorded PR #788 revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`. Fresh TLS-verified read-only REST at 07:14:00 UTC and Binary API at 07:14:54 UTC each reported production running with that configured tag-only revision and the canary stopped on the PR #894 pinned image. REST classified the production healthcheck as good and the canary healthcheck as unavailable. These bounded snapshots did not verify either running OCI digest; they do not establish full acceptance parity or a successful canary. The exact production revision at the separate 05:35 read cannot be independently established from a retained snapshot. No RouterOS writes occurred during these two later reads.
 
 **Scope:** focused, repository-level evidence for dashboard authentication,
@@ -8,9 +10,9 @@ a security certification, penetration test, or a claim that every OWASP ASVS
 requirement is met. The mapping below uses OWASP ASVS 5.0.0 requirement IDs;
 only the named implementation paths and tests are in scope.
 
-## Latest published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC
+## Previous published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC
 
-This checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge CI #46582342622 and CodeQL #46582341880 passed. It changed documentation only and did not publish an application image. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) remains the latest published application image source, with ARM64 digest `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`. Publication and source-level security evidence do not establish device deployment or candidate acceptance.
+This checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`; post-merge CI #46582342622 and CodeQL #46582341880 passed. It changed documentation only and did not publish an application image. At that checkpoint, PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) was the latest published application image source, with ARM64 digest `sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`. Publication and source-level security evidence do not establish device deployment or candidate acceptance.
 
 A TLS-verified read-only RouterOS Binary API snapshot at 05:35:29 UTC reported production running with a good RouterOS healthcheck and a tag-only configured image; its exact configured revision at that earlier timestamp cannot be independently established from a retained snapshot. The canary was stopped on the older PR #894 pinned digest `sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581` with healthcheck unavailable. The count-only active-session result was zero. Neither running OCI digest was verified, and PR #1003 is not configured on either container.
 

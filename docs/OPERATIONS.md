@@ -188,20 +188,23 @@ verify `/readyz`, user counts, and Change History before retiring the checkpoint
 
 ### Router-local pre-deploy backups
 
-For an automated deployment safety net, copy
+**Do not run**
 [`backup-before-update.rsc.example`](../scripts/routeros/backup-before-update.rsc.example)
-to the router's private script store, replace its placeholder with a strong
-password kept only on the router, and run it before canary promotion. The
-helper rotates three fixed slots on external storage. Each slot contains an
-encrypted RouterOS binary backup and a `hide-sensitive=yes` configuration
-export. It rotates only files with its own prefix and advances the slot
-pointer only after both backup commands complete.
+until [#1016](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1016)
+is resolved. The example stores its backup password in router script source
+that a read-capable identity may inspect, and deletes files in the chosen slot
+before replacing them. Its receipt verifies metadata and file size; it does not
+independently prove encryption or successful restore.
+The guard added to the repository example does not alter or disable any copy
+already installed on RouterOS; inspect existing copies separately and do not
+execute them based on the repository guard.
 
-This is a RouterOS configuration backup, not a dashboard-data restore. The
-dashboard metadata ZIP and a consistent private `/data` checkpoint remain
-separate operations. Never commit the configured script or password to the
-public repository. Periodically copy a slot to encrypted off-router storage
-and test it in an isolated canary.
+Keep canary recovery and staging blocked until a reviewed safe procedure
+produces the required fresh, exact-baseline encrypted backup receipt and all
+other documented gates pass. A RouterOS configuration backup does not restore
+dashboard volume or SQLite data; the metadata ZIP and a consistent private
+`/data` checkpoint remain separate operations. Verify recovery separately and
+retain the backup password securely outside readable router script source.
 
 ## Administrator roles and destructive actions
 

@@ -1,5 +1,7 @@
 # RouterOS canary acceptance test
 
+**Later read-only checkpoint — 2026-12-01.** A partial recovery snapshot matched production runtime config and layers to the older PR #788 OCI manifest `sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`; its configured reference remained tag-only. REST and Binary API agreed on the stopped/unavailable canary baseline and healthy production at that snapshot. Router-local direct production health and readiness returned HTTP 200; readiness matched the full PR #788 revision. A separate certificate-verified production-origin proxy point check also returned healthy and ready. These are point checks, not candidate-bound canary acceptance, a soak, or an authenticated Cloudflare edge-to-origin handshake. The expected encrypted backup receipt was missing or ambiguous to the inventory identity, whose exhaustive visibility was not established. A fresh full recovery `--check-only` was not performed. Issues #785, #927, #1009, #200, #1016, #1017, and epic #205 remain open. No RouterOS configuration, account, container, password, or deployment changed during these checks.
+
 **Correction and later readback — 2026-12-01 07:14 UTC.** Earlier checkpoint text incorrectly attributed the configured production image to PR #1000. The retained 04:47 UTC Binary API report instead recorded PR #788 revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`. Fresh TLS-verified read-only REST at 07:14:00 UTC and Binary API at 07:14:54 UTC each reported production running with that configured tag-only revision and the canary stopped on the PR #894 pinned image. REST classified the production healthcheck as good and the canary healthcheck as unavailable. These bounded snapshots did not verify either running OCI digest; they do not establish full acceptance parity or a successful canary. The exact production revision at the separate 05:35 read cannot be independently established from a retained snapshot. No RouterOS writes occurred during these two later reads.
 
 Use this procedure after public CI has passed, before promoting a new immutable
@@ -17,15 +19,15 @@ do not repeat origin values in reports.
 ## Scope and prerequisites
 
 Compatibility claims are evidence-scoped. CI image build/runtime smoke does not
-prove RouterOS compatibility. PR #1003
-(`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published
+prove RouterOS compatibility. PR #1015
+(`0f136d14dcec6e7e45f43e4dcd1472d125087512`) is the latest published
 application image source. Its ARM64 manifest is
-`sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
-Publisher run #46538486102 passed. That registry evidence does not prove
+`sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea`.
+Publisher run #46603186932 passed. That registry evidence does not prove
 RouterOS acceptance or that the candidate is running on RouterOS. See
 [`RELEASES.md`](RELEASES.md) for immutable tags and digests.
 
-## Latest read-only runtime and acceptance checkpoint — 2026-12-01 05:35–05:47 UTC
+## Previous read-only runtime and acceptance checkpoint — 2026-12-01 05:35–05:47 UTC
 
 A TLS-verified read-only RouterOS Binary API snapshot at 05:35:29 UTC found production running with a good healthcheck and a tag-only configured image; its exact configured revision at that earlier timestamp cannot be independently established from a retained snapshot. The canary was stopped on the older PR #894 pinned digest `sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581` with healthcheck unavailable. The count-only active VPN session read returned zero. Neither running OCI digest was verified; PR #1003 is not configured on either container.
 

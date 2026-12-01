@@ -674,11 +674,11 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             roadmap,
         )
         self.assertIn(
-            "## Latest published mainline image — PR #1003",
+            "## Latest published mainline image — PR #1015",
             releases,
         )
         self.assertIn(
-            "## Latest published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC",
+            "## Previous published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC",
             assurance,
         )
         self.assertIn(
