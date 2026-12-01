@@ -25,3 +25,4 @@ SECURITY.md
 !scripts/
 scripts/*
 !scripts/prune_runtime_build_tools.py
+!scripts/verify_alpine_openssl.py

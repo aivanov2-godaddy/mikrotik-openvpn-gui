@@ -235,6 +235,11 @@ jobs:
           cache-to: type=gha,mode=max,scope=ci-arm64
           sbom: false
           provenance: false
+      - name: Verify ARM64 final-image OpenSSL packages
+        shell: bash
+        run: |
+          docker run --rm -i --network none --platform linux/arm64 --entrypoint python3 local/mikrotik-openvpn-gui:ci - < scripts/verify_alpine_openssl.py
+          docker run --rm --network none --platform linux/arm64 --entrypoint python3 local/mikrotik-openvpn-gui:ci -c 'import ssl; print(ssl.OPENSSL_VERSION)'
       - name: Scan ARM64 candidate image for OS and library vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -286,3 +291,36 @@ jobs:
           docker exec "$container_id" python3 -c 'import redis; print(redis.__version__)'
           printf '%s' "$payload" | grep -Fq '"revision":"${{ github.sha }}"'
           test "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$container_id")" = "${{ github.sha }}"
+      - name: Build AMD64 candidate without publishing
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Containerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: local/mikrotik-openvpn-gui:ci-amd64
+          build-args: |
+            VERSION=ci
+            REVISION=${{ github.sha }}
+            SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
+            INSTALL_REDIS=true
+          cache-from: type=gha,scope=ci-amd64
+          cache-to: type=gha,mode=max,scope=ci-amd64
+          sbom: false
+          provenance: false
+      - name: Verify AMD64 final-image OpenSSL packages
+        shell: bash
+        run: |
+          docker run --rm -i --network none --platform linux/amd64 --entrypoint python3 local/mikrotik-openvpn-gui:ci-amd64 - < scripts/verify_alpine_openssl.py
+          docker run --rm --network none --platform linux/amd64 --entrypoint python3 local/mikrotik-openvpn-gui:ci-amd64 -c 'import ssl; print(ssl.OPENSSL_VERSION)'
+      - name: Scan AMD64 candidate image for OS and library vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/mikrotik-openvpn-gui:ci-amd64
+          format: table
+          exit-code: "1"
+          ignore-unfixed: false
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          timeout: 10m0s
