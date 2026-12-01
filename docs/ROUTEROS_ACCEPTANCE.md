@@ -1309,6 +1309,13 @@ environments' runtime config and ordered layers match their independently
 verified GHCR manifest, the registry digest is stable across the soak, and the
 RouterOS and app windows join successfully. Older evidence formats without
 this proof fail closed. Keep the output local or redact it before sharing.
+The app-level collector's health, readiness, metrics, and browser-origin HTTP
+probes ignore ambient environment and operating-system proxy settings; each
+specified endpoint must be reachable directly from the collector. This excludes
+one source of substituted responses but does not establish endpoint or container
+identity, rule out transparent interception, or verify a Cloudflare-to-origin
+handshake. The separate target-binding and deployed ingress gates still apply.
+
 The app-level collector cannot independently prove router CPU/memory/storage,
 VPN event latency/freshness, event loss/ordering, API interruption/recovery,
 snapshot recovery, rollback, unauthenticated access, or secret-free logs. It
