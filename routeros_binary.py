@@ -349,6 +349,7 @@ class RouterOSBinaryConnection:
             ),
             "/container/print": frozenset(
                 {
+                    ".id",
                     "name",
                     "status",
                     "running",
@@ -361,9 +362,20 @@ class RouterOSBinaryConnection:
                     "remote-image",
                     "image-id",
                     "layers",
+                    "interface",
+                    "root-dir",
+                    "layer-dir",
+                    "mountlists",
+                    "mount",
+                    "envlists",
                 }
             ),
             "/container/layers/print": frozenset({"name", "type", "containers"}),
+            "/container/mounts/print": frozenset({".id", "list", "src", "dst", "mode", "disabled"}),
+            # Environment keys and values are intentionally not readable here.
+            "/container/envs/print": frozenset({".id", "list", "disabled"}),
+            "/interface/veth/print": frozenset({".id", "name", "disabled"}),
+            "/interface/bridge/port/print": frozenset({".id", "interface", "bridge", "disabled"}),
             "/interface/print": frozenset(
                 {".id", "name", "rx-byte", "tx-byte", "rx-packet", "tx-packet"}
             ),
@@ -379,7 +391,11 @@ class RouterOSBinaryConnection:
     READ_ONLY_LISTEN_QUERY_FIELDS = MappingProxyType({"/ppp/active": _ACTIVE_SESSION_FIELDS})
     READ_ONLY_PRINT_PATHS = frozenset(READ_ONLY_PRINT_QUERY_FIELDS)
     READ_ONLY_PRINT_REQUIRED_PROPLIST_PATHS = frozenset(
-        {"/system/resource/print", "/container/print", "/container/layers/print"}
+        {
+            "/system/resource/print", "/container/print", "/container/layers/print",
+            "/container/mounts/print", "/container/envs/print", "/interface/veth/print",
+            "/interface/bridge/port/print",
+        }
     )
     READ_ONLY_LISTEN_PATHS = frozenset(READ_ONLY_LISTEN_QUERY_FIELDS)
 
