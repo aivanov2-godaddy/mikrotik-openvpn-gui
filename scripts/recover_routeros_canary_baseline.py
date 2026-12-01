@@ -131,7 +131,7 @@ class CanaryRecoverySettings:
         except ValueError as error:
             raise DeploymentError("candidate must be this project's immutable ARM64 image") from error
 
-    def validate(self) -> None:
+    def validate(self, *, check_only: bool = False) -> None:
         DeploymentSettings(
             rest_url=self.rest_url,
             username=self.deploy_username,
@@ -159,7 +159,9 @@ class CanaryRecoverySettings:
             or not self.inventory_username
             or not self.inventory_password
         ):
-            raise DeploymentError("separate read-only RouterOS inventory credentials are required")
+            raise DeploymentError("read-only RouterOS inventory credentials are required")
+        if not check_only and self.deploy_username == self.inventory_username:
+            raise DeploymentError("recovery apply requires separate RouterOS deployment and inventory identities")
         if not 1 <= self.binary_port <= 65535:
             raise DeploymentError("RouterOS Binary API port is invalid")
         if not 30 <= self.timeout_seconds <= 1800:
@@ -465,13 +467,13 @@ def recover_canary_baseline(
     production_unchanged_verified: bool | None = None
     try:
         backup_verifier = backup_verifier or _verify_backup_receipt
-        settings.validate()
+        settings.validate(check_only=check_only)
         candidate = _registry_relative_image(settings.candidate_image)
         candidate_parsed = settings.candidate_identity
         deploy_settings = DeploymentSettings(
             rest_url=settings.rest_url,
-            username=settings.deploy_username,
-            password=settings.deploy_password,
+            username=settings.inventory_username if check_only else settings.deploy_username,
+            password=settings.inventory_password if check_only else settings.deploy_password,
             container_name=CANARY_CONTAINER,
             release_image=candidate,
             timeout_seconds=settings.timeout_seconds,
@@ -718,21 +720,32 @@ def recover_canary_baseline(
 
 
 def _settings_from_environment(args: argparse.Namespace) -> CanaryRecoverySettings:
-    deploy_password = os.environ.get("ROUTEROS_DEPLOY_PASSWORD", "") or getpass.getpass(
-        "Existing authorized RouterOS deployment REST password: "
-    )
-    inventory_password = os.environ.get("ROUTEROS_INVENTORY_PASSWORD", "") or getpass.getpass(
-        "Existing read-only RouterOS inventory API password: "
-    )
+    inventory_username = os.environ.get("ROUTEROS_INVENTORY_USERNAME", "")
+    if args.check_only:
+        # Check-only never needs a deployment-capable account. Reuse the
+        # existing read-only identity for its REST reads and Binary API reads.
+        inventory_password = os.environ.get("ROUTEROS_INVENTORY_PASSWORD", "") or getpass.getpass(
+            "Existing read-only RouterOS REST/Binary API password: "
+        )
+        deploy_username = inventory_username
+        deploy_password = inventory_password
+    else:
+        deploy_username = os.environ.get("ROUTEROS_DEPLOY_USERNAME", "")
+        deploy_password = os.environ.get("ROUTEROS_DEPLOY_PASSWORD", "") or getpass.getpass(
+            "Existing authorized RouterOS deployment REST password: "
+        )
+        inventory_password = os.environ.get("ROUTEROS_INVENTORY_PASSWORD", "") or getpass.getpass(
+            "Existing read-only RouterOS inventory API password: "
+        )
     return CanaryRecoverySettings(
         rest_url=os.environ.get("ROUTEROS_REST_URL", ""),
-        deploy_username=os.environ.get("ROUTEROS_DEPLOY_USERNAME", ""),
+        deploy_username=deploy_username,
         deploy_password=deploy_password,
         candidate_image=args.image or os.environ.get("RELEASE_IMAGE", ""),
         canary_ready_url=os.environ.get("ROUTEROS_CANARY_READY_URL", ""),
         production_ready_url=os.environ.get("ROUTEROS_PRODUCTION_READY_URL", ""),
         inventory_host=os.environ.get("ROUTEROS_INVENTORY_HOST", ""),
-        inventory_username=os.environ.get("ROUTEROS_INVENTORY_USERNAME", ""),
+        inventory_username=inventory_username,
         inventory_password=inventory_password,
         rest_ca_pem=os.environ.get("ROUTEROS_REST_CA_PEM") or None,
         binary_ca_file=os.environ.get("ROUTEROS_INVENTORY_CA_FILE") or None,

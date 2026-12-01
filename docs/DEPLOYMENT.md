@@ -156,6 +156,14 @@ validates a current encrypted backup receipt for the existing canary, and
 repeats the critical reads immediately before a possible write. It does not
 change RouterOS.
 
+The check-only mode uses the existing read-only inventory identity for both
+its REST reads and Binary API reads. Set `ROUTEROS_INVENTORY_USERNAME` and
+`ROUTEROS_INVENTORY_HOST`; provide `ROUTEROS_INVENTORY_PASSWORD` in the
+process environment or enter it once at the masked prompt. Check-only does not
+read or prompt for `ROUTEROS_DEPLOY_USERNAME` or
+`ROUTEROS_DEPLOY_PASSWORD`. The inventory identity must have read-only
+RouterOS access to the required container, file, and clock views.
+
 The apply mode repeats those preconditions and targets only the fixed canary
 container. If the canary is already stopped, it leaves it stopped until the
 candidate is set; otherwise, it stops the canary first. It then sets the image
@@ -181,11 +189,12 @@ it does not satisfy candidate soak, rollback rehearsal, security review, or
 production promotion gates by itself. Do not use `--apply` until the selected
 published digest is the current healthy production image, the canary recovery
 is within the approved maintenance window, and the acceptance owner has
-reviewed the preflight report. Configure the existing deployment and
-read-only inventory credentials and the two private readiness endpoints using
-the `ROUTEROS_*` environment variables documented above; the REST and Binary
-API endpoints must identify the same router. Never put passwords or private
-endpoints in a command line, report, issue, or repository file.
+reviewed the preflight report. Apply requires separate existing deployment
+REST and read-only inventory identities plus the two private readiness
+endpoints, configured using the `ROUTEROS_*` environment variables documented
+above; the REST and Binary API endpoints must identify the same router. Never
+put passwords or private endpoints in a command line, report, issue, or
+repository file.
 
 Example check-only invocation:
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 from contextlib import redirect_stderr
 from dataclasses import replace
 import io
+import os
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +15,7 @@ from scripts.recover_routeros_canary_baseline import (
     CanaryRecoveryFailure,
     CanaryRecoverySettings,
     RuntimeObservation,
+    _settings_from_environment,
     main,
     recover_canary_baseline,
 )
@@ -223,6 +226,34 @@ class CanaryRecoveryTests(unittest.TestCase):
             router,
             prior_canary_image=PRIOR_CANARY_IMAGE.removeprefix("ghcr.io/"),
         )
+
+    def test_check_only_rest_client_always_uses_the_read_only_identity(self) -> None:
+        router = FakeRouterOS()
+        observed_credentials: list[tuple[str, str]] = []
+
+        def rest_client(client_settings):
+            observed_credentials.append((client_settings.username, client_settings.password))
+            return router
+
+        configured = replace_settings(
+            settings(),
+            deploy_username="existing-deploy-operator",
+            deploy_password="privileged-password",
+            inventory_username="existing-read-only-inventory",
+            inventory_password="read-only-password",
+        )
+        with patch("scripts.recover_routeros_canary_baseline.RouterOSRest", side_effect=rest_client):
+            result = recover_canary_baseline(
+                configured,
+                runtime_reader=fake_runtime_reader(router),
+                identity_resolver=fake_resolver,
+                ready_probe=lambda *_: True,
+                check_only=True,
+            )
+
+        self.assertTrue(result["preflight_passed"])
+        self.assertEqual(observed_credentials, [("existing-read-only-inventory", "read-only-password")])
+        self.assertEqual(router.calls, [])
 
     def test_success_writes_only_fixed_canary_and_never_rolls_back_unhealthy_image(self) -> None:
         router = FakeRouterOS()
@@ -521,6 +552,77 @@ class CanaryRecoveryTests(unittest.TestCase):
         self.assertNotIn("private-host", stderr.getvalue())
         self.assertNotIn("private-router", stderr.getvalue())
         self.assertIn("unclassified_preflight_failure", stderr.getvalue())
+
+
+class CanaryRecoveryCredentialTests(unittest.TestCase):
+    def environment(self, **overrides: str) -> dict[str, str]:
+        return {
+            "ROUTEROS_REST_URL": "https://router.example.test/rest",
+            "ROUTEROS_INVENTORY_HOST": "router.example.test",
+            "ROUTEROS_INVENTORY_USERNAME": "existing-read-only-inventory",
+            "RELEASE_IMAGE": CANDIDATE_IMAGE,
+            "ROUTEROS_CANARY_READY_URL": "http://192.168.250.2:8080/readyz",
+            "ROUTEROS_PRODUCTION_READY_URL": "http://192.168.251.2:8080/readyz",
+            **overrides,
+        }
+
+    def test_check_only_reuses_read_only_identity_without_prompting_for_deploy_credentials(self) -> None:
+        args = SimpleNamespace(check_only=True, image=None, timeout=600)
+        with patch.dict(os.environ, self.environment(), clear=True), patch(
+            "scripts.recover_routeros_canary_baseline.getpass.getpass",
+            return_value="read-only-password",
+        ) as prompt:
+            configured = _settings_from_environment(args)
+
+        self.assertEqual(configured.deploy_username, "existing-read-only-inventory")
+        self.assertEqual(configured.inventory_username, "existing-read-only-inventory")
+        self.assertEqual(configured.deploy_password, "read-only-password")
+        self.assertEqual(configured.inventory_password, "read-only-password")
+        prompt.assert_called_once_with("Existing read-only RouterOS REST/Binary API password: ")
+        configured.validate(check_only=True)
+
+    def test_check_only_ignores_configured_deployment_identity_and_password(self) -> None:
+        args = SimpleNamespace(check_only=True, image=None, timeout=600)
+        env = self.environment(
+            ROUTEROS_DEPLOY_USERNAME="existing-deploy-operator",
+            ROUTEROS_DEPLOY_PASSWORD="privileged-deploy-password",
+            ROUTEROS_INVENTORY_PASSWORD="read-only-password",
+        )
+        with patch.dict(os.environ, env, clear=True), patch(
+            "scripts.recover_routeros_canary_baseline.getpass.getpass"
+        ) as prompt:
+            configured = _settings_from_environment(args)
+
+        self.assertEqual(configured.deploy_username, "existing-read-only-inventory")
+        self.assertEqual(configured.deploy_password, "read-only-password")
+        self.assertEqual(configured.inventory_password, "read-only-password")
+        prompt.assert_not_called()
+
+    def test_apply_keeps_distinct_deployment_and_inventory_credentials(self) -> None:
+        args = SimpleNamespace(check_only=False, image=None, timeout=600)
+        env = self.environment(ROUTEROS_DEPLOY_USERNAME="existing-deploy-operator")
+        with patch.dict(os.environ, env, clear=True), patch(
+            "scripts.recover_routeros_canary_baseline.getpass.getpass",
+            side_effect=["deployment-password", "read-only-password"],
+        ) as prompt:
+            configured = _settings_from_environment(args)
+
+        self.assertEqual(configured.deploy_username, "existing-deploy-operator")
+        self.assertEqual(configured.inventory_username, "existing-read-only-inventory")
+        self.assertEqual(configured.deploy_password, "deployment-password")
+        self.assertEqual(configured.inventory_password, "read-only-password")
+        self.assertEqual(prompt.call_count, 2)
+        configured.validate()
+
+    def test_apply_rejects_reuse_of_read_only_identity(self) -> None:
+        configured = replace_settings(
+            settings(),
+            deploy_username="existing-read-only-inventory",
+            inventory_username="existing-read-only-inventory",
+        )
+
+        with self.assertRaisesRegex(DeploymentError, "separate RouterOS deployment and inventory identities"):
+            configured.validate()
 
 
 def replace_settings(value: CanaryRecoverySettings, **changes: object) -> CanaryRecoverySettings:
