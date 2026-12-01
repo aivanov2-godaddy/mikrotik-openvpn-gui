@@ -24,15 +24,20 @@ REPOSITORY_OWNER = "aivanov2-godaddy"
 ASVS_REQUIREMENT_COUNT = 43
 MAX_COMMENT_BODY_CHARS = 8192
 MAX_GH_OUTPUT_BYTES = 1_048_576
+COMMENT_PAGE_SIZE = 100
+MAX_COMMENT_PAGES = 10
+MAX_ASSURANCE_COMMENTS = 100
 MAX_REPORT_BYTES = 20 * 1024 * 1024
 MAX_REVIEW_AGE = timedelta(days=90)
 COMMENT_QUERY = (
-    "[.[] | select(.body | type == \"string\") | "
-    "select((.body | contains(\"<!-- vpn-gui-external-asvs-review:v1 -->\")) or "
-    "(.body | contains(\"<!-- vpn-gui-owner-risk-decision:v1 -->\"))) | "
-    "{id, body: .body[0:8193], body_length: (.body | length), created_at, updated_at, "
-    "author_association, user: {login: .user.login, type: .user.type}}]"
+    "[.[] | if ((.body | type == \"string\") and "
+    "((.body | contains(\"<!-- vpn-gui-external-asvs-review:v1 -->\")) or "
+    "(.body | contains(\"<!-- vpn-gui-owner-risk-decision:v1 -->\")))) "
+    "then {id, body: .body[0:8193], body_length: (.body | length), created_at, updated_at, "
+    "author_association, user: {login: .user.login, type: .user.type}, body_type: (.body | type)} "
+    "else {id, created_at, updated_at, body_type: (.body | type)} end]"
 )
+
 
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 _FINDING_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
@@ -260,23 +265,11 @@ def verify_security_assurance_comments(
     }
 
 
-def load_security_assurance_comments(
-    *,
-    runner: Callable[..., Any] = subprocess.run,
-) -> list[dict[str, Any]]:
-    """Read bounded assurance comments from GitHub without retaining unrelated issue data."""
-
-    endpoint = (
-        f"repos/{REPOSITORY}/issues/{ASSURANCE_ISSUE}/comments"
-        "?per_page=100&sort=created&direction=desc"
-    )
+def _github_json(endpoint: str, query: str, runner: Callable[..., Any]) -> Any:
     try:
         result = runner(
-            ["gh", "api", endpoint, "--jq", COMMENT_QUERY],
-            capture_output=True,
-            text=True,
-            timeout=20,
-            check=False,
+            ["gh", "api", endpoint, "--jq", query],
+            capture_output=True, text=True, timeout=20, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SecurityAssuranceError("GitHub security assurance evidence is unavailable") from error
@@ -284,12 +277,74 @@ def load_security_assurance_comments(
     if result.returncode != 0 or len(stdout.encode("utf-8")) > MAX_GH_OUTPUT_BYTES:
         raise SecurityAssuranceError("GitHub security assurance evidence could not be verified")
     try:
-        comments = json.loads(stdout)
-    except json.JSONDecodeError as error:
+        return json.loads(stdout)
+    except (json.JSONDecodeError, RecursionError) as error:
         raise SecurityAssuranceError("GitHub security assurance response is invalid") from error
-    if not isinstance(comments, list) or len(comments) > 100:
-        raise SecurityAssuranceError("GitHub security assurance response is invalid")
-    return comments
+
+
+def _comment_count(runner: Callable[..., Any]) -> int:
+    count = _github_json(f"repos/{REPOSITORY}/issues/{ASSURANCE_ISSUE}", ".comments", runner)
+    if type(count) is not int or count < 0 or count > COMMENT_PAGE_SIZE * MAX_COMMENT_PAGES:
+        raise SecurityAssuranceError("assurance issue comment count is invalid or exceeds the scan limit")
+    return count
+
+
+def _scan_comments(count: int, runner: Callable[..., Any]) -> list[dict[str, Any]]:
+    pages = max(1, (count + COMMENT_PAGE_SIZE - 1) // COMMENT_PAGE_SIZE)
+    rows: list[dict[str, Any]] = []
+    previous_id = 0
+    for page in range(1, pages + 1):
+        endpoint = (
+            f"repos/{REPOSITORY}/issues/{ASSURANCE_ISSUE}/comments"
+            f"?per_page={COMMENT_PAGE_SIZE}&page={page}"
+        )
+        result = _github_json(endpoint, COMMENT_QUERY, runner)
+        expected = min(COMMENT_PAGE_SIZE, max(0, count - len(rows)))
+        if not isinstance(result, list) or len(result) != expected:
+            raise SecurityAssuranceError("assurance comment pagination is inconsistent")
+        for row in result:
+            if not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] <= previous_id:
+                raise SecurityAssuranceError("assurance comment identity is invalid or duplicated")
+            if row.get("body_type") != "string":
+                raise SecurityAssuranceError("assurance comment body is unavailable")
+            created = _timestamp(row.get("created_at"), "comment creation time")
+            updated = _timestamp(row.get("updated_at"), "comment update time")
+            if updated < created:
+                raise SecurityAssuranceError("assurance comment timestamps are inconsistent")
+            previous_id = row["id"]
+            rows.append(row)
+    # With a full final page, a stale issue count could hide an extra page.
+    if count and count % COMMENT_PAGE_SIZE == 0:
+        endpoint = (
+            f"repos/{REPOSITORY}/issues/{ASSURANCE_ISSUE}/comments"
+            f"?per_page={COMMENT_PAGE_SIZE}&page={pages + 1}"
+        )
+        if _github_json(endpoint, COMMENT_QUERY, runner) != []:
+            raise SecurityAssuranceError("assurance comment pagination is inconsistent")
+    return rows
+
+
+def load_security_assurance_comments(
+    *,
+    runner: Callable[..., Any] = subprocess.run,
+) -> list[dict[str, Any]]:
+    """Scan a bounded complete issue comment set twice and reject observed drift.
+
+    GitHub does not provide an atomic snapshot for these requests. A stable
+    pair of scans is a consistency check, not a concurrency lock.
+    """
+
+    count = _comment_count(runner)
+    first = _scan_comments(count, runner)
+    if _comment_count(runner) != count:
+        raise SecurityAssuranceError("assurance comments changed during verification")
+    second = _scan_comments(count, runner)
+    if _comment_count(runner) != count or first != second:
+        raise SecurityAssuranceError("assurance comments changed during verification")
+    matches = [row for row in second if "body" in row]
+    if len(matches) > MAX_ASSURANCE_COMMENTS:
+        raise SecurityAssuranceError("assurance marker count exceeds the scan limit")
+    return matches
 
 
 def verify_promotion_security_assurance(
