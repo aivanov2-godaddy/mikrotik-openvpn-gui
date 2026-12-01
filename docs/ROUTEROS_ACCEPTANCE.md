@@ -1,5 +1,8 @@
 # RouterOS canary acceptance test
 
+**Published candidate — 2026-12-01 11:26 UTC.** PR #1024's published ARM64 digest is `sha256:5a5c7e89b24e0c41e1d6bb1f3f12f28f3b8b977d790dac944071ff15f4d42dd3`; publisher #46630867148 succeeded, and the stable manifest and independent registry resolver agree. This is publication evidence only. Staging, target-bound canary acceptance, running-digest verification, and production deployment are unverified. The managed-release isolation gate and the backup, recovery, security-review, and readiness requirements remain in force. PR #1026 subsequently merged as `55382bfa931ca463df51fbc179ce88f041158ba2`; it disables ambient proxies for acceptance collector probes without proving target identity and is not part of this image.
+
+
 **Later read-only checkpoint — 2026-12-01.** A partial recovery snapshot matched production runtime config and layers to the older PR #788 OCI manifest `sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`; its configured reference remained tag-only. REST and Binary API agreed on the stopped/unavailable canary baseline and healthy production at that snapshot. Router-local direct production health and readiness returned HTTP 200; readiness matched the full PR #788 revision. A separate certificate-verified production-origin proxy point check also returned healthy and ready. These are point checks, not candidate-bound canary acceptance, a soak, or an authenticated Cloudflare edge-to-origin handshake. The expected encrypted backup receipt was missing or ambiguous to the inventory identity, whose exhaustive visibility was not established. A fresh full recovery `--check-only` was not performed. Issues #785, #927, #1009, #200, #1016, #1017, and epic #205 remain open. No RouterOS configuration, account, container, password, or deployment changed during these checks.
 
 **Correction and later readback — 2026-12-01 07:14 UTC.** Earlier checkpoint text incorrectly attributed the configured production image to PR #1000. The retained 04:47 UTC Binary API report instead recorded PR #788 revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`. Fresh TLS-verified read-only REST at 07:14:00 UTC and Binary API at 07:14:54 UTC each reported production running with that configured tag-only revision and the canary stopped on the PR #894 pinned image. REST classified the production healthcheck as good and the canary healthcheck as unavailable. These bounded snapshots did not verify either running OCI digest; they do not establish full acceptance parity or a successful canary. The exact production revision at the separate 05:35 read cannot be independently established from a retained snapshot. No RouterOS writes occurred during these two later reads.
@@ -19,11 +22,11 @@ do not repeat origin values in reports.
 ## Scope and prerequisites
 
 Compatibility claims are evidence-scoped. CI image build/runtime smoke does not
-prove RouterOS compatibility. PR #1015
-(`0f136d14dcec6e7e45f43e4dcd1472d125087512`) is the latest published
-application image source. Its ARM64 manifest is
-`sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea`.
-Publisher run #46603186932 passed. That registry evidence does not prove
+prove RouterOS compatibility. At the 2026-12-01 11:26 UTC checkpoint,
+PR #1024 (`377ed844b8ae63ffe3b2b8583280613697ca2c5f`) was the latest verified
+published application image source. Its ARM64 manifest is
+`sha256:5a5c7e89b24e0c41e1d6bb1f3f12f28f3b8b977d790dac944071ff15f4d42dd3`.
+Publisher run #46630867148 passed. That registry evidence does not prove
 RouterOS acceptance or that the candidate is running on RouterOS. See
 [`RELEASES.md`](RELEASES.md) for immutable tags and digests.
 
@@ -88,7 +91,7 @@ An offline comparison with the reviewed repository template found no exact sourc
 
 No updater was executed during this read. Keep the installed updater out of use until the source/binding review and a reviewed canary restore path are complete. This collection did not refresh container health, running image identity, VPN sessions, or production readiness; see the latest runtime checkpoint in `ROADMAP.md`. No RouterOS setting, account, password, scheduler, container, or production state changed. This is source-inventory evidence, not canary acceptance or deployment evidence.
 
-## Latest RouterOS runtime identity and readiness read — 2026-11-14 10:08–10:10 UTC
+## Earlier RouterOS runtime identity and readiness read — 2026-11-14 10:08–10:10 UTC
 
 At 10:08:52 UTC, a TLS-verified read-only REST/OCI reconciliation matched the
 RouterOS running-layer identities for both dashboard containers to GHCR
@@ -99,7 +102,7 @@ verified and RouterOS reports it healthy with a good healthcheck, but its
 configured image reference is tag-only. Neither container is running PR #981.
 The count-only active OpenVPN read returned zero and retained no identifiers.
 
-The latest published candidate remains PR #981, source
+At that checkpoint, the latest published candidate was PR #981, source
 47dc999e84a33540451ad85e1e217c7c2a89cd03, ARM64 digest
 sha256:89827c2b8a0c9177ca4588890376f136c5789cda787519a13e4a991fed510b6b.
 Its current registry image-config profile is exec-form wget, but RouterOS

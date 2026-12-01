@@ -96,10 +96,10 @@ class ReleaseAcceptanceRunbookContractTests(unittest.TestCase):
             report,
         )
         self.assertIn(
-            "PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published application image source",
+            "PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) was the latest published application image source at that checkpoint",
             report,
         )
-        self.assertIn("Current candidate and check-only recovery preflight — 2026-12-01 00:39–02:08 UTC", report)
+        self.assertIn("Earlier candidate and check-only recovery preflight — 2026-12-01 00:39–02:08 UTC", report)
         self.assertIn("Previous candidate and RouterOS point read-back — 2026-11-14 04:03–04:12 UTC", report)
         self.assertIn("sha256:89827c2b8a0c9177ca4588890376f136c5789cda787519a13e4a991fed510b6b", report)
         self.assertIn("Previous canary healthcheck point read — 2026-11-13 16:42:42 UTC", report)

@@ -1,5 +1,8 @@
 # Security assurance: authentication and live sessions
 
+**Published candidate — 2026-12-01 11:26 UTC.** PR #1024 merged as `377ed844b8ae63ffe3b2b8583280613697ca2c5f`, with post-merge CI #46630867437 and CodeQL #46630866619 passing. Publisher #46630867148 succeeded, and the stable manifest and independent registry resolver agree on ARM64 digest `sha256:5a5c7e89b24e0c41e1d6bb1f3f12f28f3b8b977d790dac944071ff15f4d42dd3`. This is not a candidate-bound independent ASVS review, owner risk decision, live acceptance, or production deployment. Issue #200 remains open, alongside the backup, isolation, and readiness gates.
+
+
 **Security evidence correction — 2026-12-01.** The previous #200 comment loader
 requested descending order, but a fresh GitHub API read returned the first page
 in ascending order. Earlier claims that its samples were the latest 100 comments
@@ -7,7 +10,7 @@ and established absence across the issue are not verified. The external review
 and owner risk decision remain unverified; this correction is not acceptance.
 
 
-**Later published candidate — 2026-12-01.** PR #1015 merged as `0f136d14dcec6e7e45f43e4dcd1472d125087512` and preserves the shared client-IP authentication failure budget across successful authentication. Required PR checks, post-merge CI #46603187139, CodeQL #46603186880, and publisher #46603186932 passed. The published ARM64 digest is `sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea`; the stable manifest and independent GHCR resolver agree. This is source and publication evidence, not candidate-bound live acceptance or deployment. Issue #200 remains open for its independent scoped review, residual-risk decision, and deployed checks. Issues #785, #927, #1009, #1016, #1017, and epic #205 also remain open.
+**Earlier published candidate — 2026-12-01.** PR #1015 merged as `0f136d14dcec6e7e45f43e4dcd1472d125087512` and preserves the shared client-IP authentication failure budget across successful authentication. Required PR checks, post-merge CI #46603187139, CodeQL #46603186880, and publisher #46603186932 passed. The published ARM64 digest is `sha256:618fc4329260bd85de6a03df5f3cab49e3f99113651323d7f8f6b4f0a98523ea`; the stable manifest and independent GHCR resolver agree. This is source and publication evidence, not candidate-bound live acceptance or deployment. Issue #200 remains open for its independent scoped review, residual-risk decision, and deployed checks. Issues #785, #927, #1009, #1016, #1017, and epic #205 also remain open.
 
 **Correction and later readback — 2026-12-01 07:14 UTC.** Earlier checkpoint text incorrectly attributed the configured production image to PR #1000. The retained 04:47 UTC Binary API report instead recorded PR #788 revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`. Fresh TLS-verified read-only REST at 07:14:00 UTC and Binary API at 07:14:54 UTC each reported production running with that configured tag-only revision and the canary stopped on the PR #894 pinned image. REST classified the production healthcheck as good and the canary healthcheck as unavailable. These bounded snapshots did not verify either running OCI digest; they do not establish full acceptance parity or a successful canary. The exact production revision at the separate 05:35 read cannot be independently established from a retained snapshot. No RouterOS writes occurred during these two later reads.
 
