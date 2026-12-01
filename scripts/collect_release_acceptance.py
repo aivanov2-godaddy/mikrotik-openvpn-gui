@@ -25,7 +25,7 @@ import time
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 try:
     from certificate_lifecycle_acceptance import validate_certificate_lifecycle_acceptance
@@ -472,7 +472,9 @@ def _get(
     if api_token:
         headers["Authorization"] = f"Bearer {api_token}"
     request = Request(url, headers=headers, method="GET")
-    opener = build_opener(_NoRedirect())
+    # Acceptance probes must not be answered by an ambient proxy. This does
+    # not attest the endpoint's identity or prevent transparent interception.
+    opener = build_opener(ProxyHandler({}), _NoRedirect())
     try:
         with opener.open(request, timeout=timeout) as response:
             payload = response.read(MAX_RESPONSE_BYTES + 1)
