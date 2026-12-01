@@ -80,7 +80,7 @@ _FAILURE_PHASES = frozenset(
 _FAILURE_CODES = frozenset(
     {
         "configuration_invalid",
-        "canary_not_explicitly_unhealthy",
+        "canary_baseline_not_recoverable",
         "runtime_readback_failed",
         "container_readback_failed",
         "image_reference_invalid",
@@ -335,19 +335,30 @@ def _assert_healthy(record: Mapping[str, Any], observation: RuntimeObservation) 
         raise DeploymentError("RouterOS healthcheck evidence is not explicitly healthy")
 
 
-def _assert_canary_explicitly_unhealthy(
+def _assert_canary_recoverable_baseline(
     record: Mapping[str, Any],
     observation: RuntimeObservation,
 ) -> None:
-    """Only recover a canary whose unhealthy healthcheck is independently read back."""
+    """Require matching explicit unhealthy or stopped state in both APIs."""
 
-    if (
-        _status(dict(record)) != "unhealthy"
-        or observation.lifecycle != "unhealthy"
-        or "failed" not in healthcheck_status_categories(record)
-        or "failed" not in observation.healthcheck_categories
-    ):
-        raise DeploymentError("canary must be explicitly unhealthy in REST and Binary API before recovery")
+    rest_lifecycle = _status(dict(record))
+    rest_categories = healthcheck_status_categories(record)
+    explicitly_unhealthy = (
+        rest_lifecycle == "unhealthy"
+        and observation.lifecycle == "unhealthy"
+        and "failed" in rest_categories
+        and "failed" in observation.healthcheck_categories
+    )
+    explicitly_stopped = (
+        rest_lifecycle == "stopped"
+        and observation.lifecycle == "stopped"
+        and rest_categories == ["unavailable"]
+        and observation.healthcheck_categories == ("unavailable",)
+    )
+    if not (explicitly_unhealthy or explicitly_stopped):
+        raise DeploymentError(
+            "canary must be explicitly unhealthy or stopped in REST and Binary API before recovery"
+        )
 
 
 def _identity_matches_runtime(
@@ -442,7 +453,7 @@ def recover_canary_baseline(
     backup_verifier: Callable[..., None] | None = None,
     check_only: bool = False,
 ) -> dict[str, object]:
-    """Replace only an unhealthy canary with the exact verified production image.
+    """Replace only an unhealthy or stopped canary with the verified production image.
 
     This path intentionally does not call the general deployer: that deployer's
     automatic rollback would restore the known-unhealthy prior canary image.
@@ -477,8 +488,8 @@ def recover_canary_baseline(
         runtime_production = runtime_before[PRODUCTION_CONTAINER]
         _assert_view_match(canary_before, runtime_canary)
         _assert_view_match(production_before, runtime_production)
-        code = "canary_not_explicitly_unhealthy"
-        _assert_canary_explicitly_unhealthy(canary_before, runtime_canary)
+        code = "canary_baseline_not_recoverable"
+        _assert_canary_recoverable_baseline(canary_before, runtime_canary)
         canary_image = _registry_relative_image(_image(canary_before))
         try:
             parse_project_image(canary_image, require_digest=False, architecture="arm64")
@@ -546,8 +557,8 @@ def recover_canary_baseline(
             or runtime_production_prewrite.container_id != runtime_production.container_id
         ):
             raise DeploymentError("RouterOS state drifted before the first write")
-        code = "canary_not_explicitly_unhealthy"
-        _assert_canary_explicitly_unhealthy(canary_prewrite, runtime_canary_prewrite)
+        code = "canary_baseline_not_recoverable"
+        _assert_canary_recoverable_baseline(canary_prewrite, runtime_canary_prewrite)
         _assert_healthy(production_prewrite, runtime_production_prewrite)
         production_prewrite_identity = identity_resolver(
             f"ghcr.io/{runtime_production_prewrite.image}",
@@ -746,7 +757,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--apply",
         action="store_true",
-        help="after preflight, replace only the unhealthy canary with the verified production image",
+        help="after preflight, replace only an unhealthy or stopped canary with the verified production image",
     )
     args = parser.parse_args(argv)
     try:
