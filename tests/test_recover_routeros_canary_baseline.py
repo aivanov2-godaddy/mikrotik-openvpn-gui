@@ -188,8 +188,31 @@ def fake_resolver(image: str, *, timeout: float = 8.0) -> dict[str, object] | No
     return None
 
 
+class RecoveryIsolationGateTests(unittest.TestCase):
+    def test_check_only_and_apply_block_unverified_isolation_without_writes(self) -> None:
+        for check_only in (False, True):
+            with self.subTest(check_only=check_only):
+                router = FakeRouterOS()
+                router.records["*1"]["interface"] = "production-interface"
+                with self.assertRaises(CanaryRecoveryFailure) as caught:
+                    recover_canary_baseline(settings(), client=router,
+                                            runtime_reader=fake_runtime_reader(router),
+                                            identity_resolver=fake_resolver,
+                                            ready_probe=lambda *_: True,
+                                            check_only=check_only)
+                diagnostic = caught.exception.diagnostic
+                self.assertEqual(diagnostic.result, "preflight_blocked")
+                self.assertEqual(diagnostic.code, "isolation_unverified")
+                self.assertFalse(diagnostic.router_writes_may_have_started)
+                self.assertEqual(router.calls, [])
+                self.assertNotIn("production-interface", str(caught.exception))
+
+
 class CanaryRecoveryTests(unittest.TestCase):
     def setUp(self) -> None:
+        isolation = patch("scripts.recover_routeros_canary_baseline._assert_isolation_verified")
+        isolation.start()
+        self.addCleanup(isolation.stop)
         self.backup = patch("scripts.recover_routeros_canary_baseline._verify_backup_receipt")
         self.backup_mock = self.backup.start()
         self.addCleanup(self.backup.stop)

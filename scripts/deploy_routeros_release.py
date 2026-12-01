@@ -53,6 +53,11 @@ class DeploymentError(RuntimeError):
     """Raised when a guarded RouterOS deployment gate fails."""
 
 
+def _assert_isolation_verified() -> None:
+    """Block managed deployment until isolation dependencies are verified (issue #1019)."""
+    raise DeploymentError("isolation_unverified: container isolation evidence is not established")
+
+
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Do not forward RouterOS Basic credentials to a redirect target."""
 
@@ -472,6 +477,11 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.current_image:
             print(current_image(settings))
         else:
+            if settings.container_name in {"vpn-dashboard-canary", "vpn-dashboard-production"}:
+                raise DeploymentError(
+                    "managed canary and production containers require the guarded "
+                    "stage/recovery or promotion controller"
+                )
             deploy(settings)
     except DeploymentError as error:
         print(f"deployment blocked: {error}", file=sys.stderr)
