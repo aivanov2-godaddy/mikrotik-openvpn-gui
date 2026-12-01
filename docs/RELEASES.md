@@ -18,13 +18,21 @@ candidate-bound point samples and aggregate outcomes. Router identity, detailed
 RouterOS configuration, raw time-series telemetry, and session-level details
 remain in private operational records.
 
-The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1030 (`13949acb135d541b5e499ba966d703147256b76c`) is the latest verified published application image source at this checkpoint; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
+The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1034 (`a2c79d5319d667641df1a38fe52b565668cff691`) is the latest verified published application image source at this checkpoint; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
 
-## Latest published mainline image — PR #1030 — 2026-12-01
+## Latest published mainline image — PR #1034 — 2026-12-01
+
+PR #1034 merged as `a2c79d5319d667641df1a38fe52b565668cff691` after required PR checks passed. Publisher #46671771288 built and scanned both architectures, published the images, verified detached attestations, and published the stable manifest. The stable manifest and independent GHCR tag and digest resolution agree on ARM64 digest `sha256:9e570a73301955bde61ea620672b97d83332826d0aa6be1b966ce84d0ae1b831`. The ARM64 SBOM records Alpine `libcrypto3` and `libssl3` at `3.5.9-r2`. Post-merge CodeQL #46671770655 passed; main CI #46671771378 was cancelled during its browser job, while the publisher's separate browser verification passed.
+
+The immutable ARM64 reference is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-a2c79d5319d667641df1a38fe52b565668cff691-arm64@sha256:9e570a73301955bde61ea620672b97d83332826d0aa6be1b966ce84d0ae1b831`. The stable manifest records AMD64 digest `sha256:226bc2333cf2537450bff95bade669c04149ff92d3e292587703abac4a330b34`. The image incorporates Alpine's OpenSSL security backport; the repository also contains local controller safeguards whose presence in source does not establish a safe backup or target-bound readiness. Publication is not staging, canary acceptance, running-digest verification, or production deployment. The original production user-creation failure remains unexplained; the existing isolation, backup, readiness, security, and acceptance gates remain open.
+
+## Previous published mainline image — PR #1030 — 2026-12-01
 
 PR #1030 merged as `13949acb135d541b5e499ba966d703147256b76c` after required checks passed. Publisher #46652485690, main CI #46652484684 and Push on main #46652484609 succeeded. The stable manifest and independent GHCR resolution agree on ARM64 digest `sha256:f885f18bee55813242982dcb944a79ce893dcd2eb3cff2bf66777b2a092cb9df`. This is publication evidence only: staging, canary acceptance, running-digest verification, and production deployment are unverified. The original production user-creation failure remains unexplained. Isolation, trusted backup, target-bound readiness, security and acceptance gates remain open.
 
 The immutable ARM64 reference is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-13949acb135d541b5e499ba966d703147256b76c-arm64@sha256:f885f18bee55813242982dcb944a79ce893dcd2eb3cff2bf66777b2a092cb9df`. The immutable AMD64 reference is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-13949acb135d541b5e499ba966d703147256b76c-amd64@sha256:61528290f53dbf18ce130d04311bcf3c1684b0cc9ed75507b0ae0dd4132d8bf0`; the stable manifest and independent GHCR resolver also agree on its digest. The repository at this commit includes the #1028 trusted-backup hard gate and the #1029 duplicate readiness endpoint check; these are local controller changes. PR #1030 adds the add-user initialization safeguard to the application. None establishes a safe backup, target-bound readiness, or the cause of the earlier production failure.
+
+The published #1030 ARM64 and AMD64 SBOMs list Alpine `libcrypto3` and `libssl3` at `3.5.9-r0`. A later scan reported CVE-2026-124709 against those package versions; Alpine records `3.5.9-r2` as the fixed backport. The package finding does not establish that the dashboard exposes the affected QUIC-server behavior.
 
 ## Previous published mainline image — PR #1024 — 2026-12-01
 
