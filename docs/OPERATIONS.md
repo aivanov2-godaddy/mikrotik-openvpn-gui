@@ -309,8 +309,8 @@ replacement has been imported and tested.
 
 SQLite backups must be consistent:
 
-1. Run `python scripts/backup_sqlite.py --database /data/dashboard.sqlite --destination /secure/dashboard.sqlite` from an approved maintenance environment.
-2. Verify the reported integrity check and retain the destination with mode `0600`.
+1. Run `python scripts/backup_sqlite.py --database /data/dashboard.sqlite --destination /secure/dashboard.sqlite --no-overwrite` from an approved maintenance environment, using a fresh destination in an access-controlled directory.
+2. Confirm the command succeeded; it checks SQLite integrity before publication. Retain the destination with mode `0600` or equivalent private access controls.
 3. Export the checkpoint to encrypted off-router storage.
 4. Start or leave the container running and verify `/readyz` immediately.
 5. Test restoration periodically into an isolated canary, never over production.
@@ -334,6 +334,17 @@ the live database, its `-wal` file, or its `-shm` file. It writes a temporary
 file beside the destination, validates it, then atomically replaces the
 destination. If validation or replacement fails, the previous destination is
 left intact and the temporary file is removed.
+
+With `--no-overwrite`, the helper instead publishes the validated temporary
+file using a hard link. On filesystems that provide atomic hard-link creation,
+this fails if the destination already exists, including when another writer
+creates it during the backup. It does not fall back to replacement if hard
+links are unsupported. Atomicity on unusual or network filesystems is not
+established by this helper. Use a private, access-controlled
+directory: this mode does not protect against a writer who can later modify or
+remove the destination, establish storage durability, secure Windows ACLs, or
+encrypt the resulting database. If cleanup fails after the link is created,
+the command may fail even though a destination exists; inspect it before retrying.
 
 The repository's backup test suite performs an isolated restore rehearsal and
 fault-injects a failed atomic replacement to verify the previous backup is
