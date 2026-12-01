@@ -16,6 +16,7 @@ from urllib.error import URLError
 from urllib.request import Request, build_opener
 
 from scripts.promote_routeros_release import _ready_probe
+from scripts.collect_release_acceptance import _get
 
 
 REVISION = "a" * 40
@@ -156,6 +157,101 @@ class ReadinessRoutingTests(unittest.TestCase):
                     self.assertEqual(hits, {"target": 1, "proxy": 1})
                     redirect = True
                     self.assertFalse(_ready_probe(url, REVISION, 3, ca_pem))
+                    self.assertEqual(hits, {"target": 2, "proxy": 1})
+
+
+class AcceptanceRoutingTests(unittest.TestCase):
+    def test_collector_http_probe_reaches_target_not_ambient_proxy(self) -> None:
+        hits = {"target": 0, "proxy": 0}
+
+        class Target(BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits["target"] += 1
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"target-response")
+            def log_message(self, *_):
+                pass
+
+        class Proxy(BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits["proxy"] += 1
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"proxy-response")
+            def log_message(self, *_):
+                pass
+
+        with local_server(Target) as target, local_server(Proxy) as proxy:
+            url = f"http://127.0.0.1:{target.server_port}/readyz"
+            env = proxy_environment(f"http://127.0.0.1:{proxy.server_port}")
+            with patch.dict(os.environ, env, clear=True):
+                with build_opener().open(Request(url), timeout=3) as response:
+                    self.assertEqual(response.read(), b"proxy-response")
+                self.assertEqual(hits, {"target": 0, "proxy": 1})
+                self.assertEqual(_get(url, timeout=3), (200, b"target-response"))
+                self.assertEqual(hits, {"target": 1, "proxy": 1})
+
+    def test_collector_https_preserves_tls_hostname_and_redirect_checks(self) -> None:
+        openssl = shutil.which("openssl")
+        if not openssl:
+            self.skipTest("openssl is unavailable for temporary TLS test certificate")
+        hits = {"target": 0, "proxy": 0}
+        redirect = False
+
+        class Target(BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits["target"] += 1
+                self.send_response(302 if redirect else 200)
+                if redirect:
+                    self.send_header("Location", "/another-path")
+                self.end_headers()
+                if not redirect:
+                    self.wfile.write(READY)
+            def log_message(self, *_):
+                pass
+
+        class Proxy(BaseHTTPRequestHandler):
+            def do_CONNECT(self):
+                hits["proxy"] += 1
+                self.send_response(502)
+                self.end_headers()
+            def log_message(self, *_):
+                pass
+
+        with tempfile.TemporaryDirectory() as temporary:
+            cert = Path(temporary) / "test-cert.pem"
+            key = Path(temporary) / "test-key.pem"
+            config = Path(temporary) / "openssl.cnf"
+            config.write_text("[req]\ndistinguished_name = dn\n[dn]\n", encoding="ascii")
+            subprocess.run(
+                [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key),
+                 "-out", str(cert), "-days", "1", "-config", str(config), "-subj", "/CN=localhost",
+                 "-addext", "subjectAltName=DNS:localhost"],
+                check=True, capture_output=True, timeout=30,
+            )
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.load_cert_chain(cert, key)
+            with local_server(Target, tls=context) as target, local_server(Proxy) as proxy:
+                url = f"https://localhost:{target.server_port}/readyz"
+                env = proxy_environment(f"http://127.0.0.1:{proxy.server_port}")
+                env["SSL_CERT_FILE"] = str(cert)
+                with patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises((URLError, OSError)):
+                        build_opener().open(Request(url), timeout=3)
+                    self.assertEqual(hits, {"target": 0, "proxy": 1})
+                    self.assertEqual(_get(url, timeout=3), (200, READY))
+                    self.assertEqual(hits, {"target": 1, "proxy": 1})
+                    self.assertEqual(_get(f"https://127.0.0.1:{target.server_port}/readyz", timeout=3), (0, b""))
+                    self.assertEqual(hits, {"target": 1, "proxy": 1})
+                    redirect = True
+                    self.assertEqual(_get(url, timeout=3), (302, b""))
+                    self.assertEqual(hits, {"target": 2, "proxy": 1})
+                # The generated test certificate is not a trusted system CA.
+                env.pop("SSL_CERT_FILE")
+                with patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(_get(url, timeout=3), (0, b""))
                     self.assertEqual(hits, {"target": 2, "proxy": 1})
 
 
