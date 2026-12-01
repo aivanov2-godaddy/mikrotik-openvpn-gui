@@ -32,11 +32,23 @@ MENUS = {
     "mounts": ("/container/mounts/print", (".id", "list", "src", "dst", "mode", "disabled")),
     "veth": ("/interface/veth/print", (".id", "name", "disabled")),
     "bridge_ports": ("/interface/bridge/port/print", (".id", "interface", "bridge", "disabled")),
+    # This bounded projection is compared in RouterOS reply order so policy
+    # reordering is visible. It does not cover every matcher or prove isolation.
+    "filter_rules": (
+        "/ip/firewall/filter/print",
+        (
+            ".id", "chain", "action", "disabled", "src-address", "dst-address",
+            "src-address-list", "dst-address-list", "in-interface", "out-interface",
+            "in-interface-list", "out-interface-list", "connection-state",
+            "connection-nat-state", "jump-target",
+        ),
+    ),
 }
 TARGETS = ("vpn-dashboard-canary", "vpn-dashboard-production")
 READ_STAGES = (
     "initial_version", "first_container", "first_mounts", "first_veth", "first_bridge_ports",
-    "second_container", "second_mounts", "second_veth", "second_bridge_ports", "final_version",
+    "first_filter_rules", "second_container", "second_mounts", "second_veth", "second_bridge_ports",
+    "second_filter_rules", "final_version",
 )
 RESOURCE_FAILURES = frozenset({
     "request_failed", "reply_shape", "missing_requested_field", "unexpected_field", "invalid_field_type",
@@ -60,6 +72,8 @@ def _report() -> dict[str, Any]:
         "environment_values_unobserved": True,
         "environment_groups_unobserved": True,
         "network_policy_unobserved": True,
+        "forward_policy_projection_observed": False,
+        "forward_policy_projection_drift": None,
         "duplicate_reply_fields_unverified": True,
         "concurrent_changes_unexcluded": True,
         "target_readiness_unverified": True,
@@ -80,7 +94,9 @@ def _report() -> dict[str, Any]:
     }
 
 
-def _records(replies: Iterable[RouterOSReply], fields: tuple[str, ...]) -> list[dict[str, str]]:
+def _records(
+    replies: Iterable[RouterOSReply], fields: tuple[str, ...], *, preserve_order: bool = False,
+) -> list[dict[str, str]]:
     response = list(replies)
     if not response or response[-1].kind not in {"done", "empty"}:
         raise ValueError("incomplete response")
@@ -106,7 +122,7 @@ def _records(replies: Iterable[RouterOSReply], fields: tuple[str, ...]) -> list[
         records.append(row)
         if len(records) > MAX_RECORDS:
             raise ValueError("inventory too large")
-    return sorted(records, key=lambda row: row[".id"])
+    return records if preserve_order else sorted(records, key=lambda row: row[".id"])
 
 
 def _path(value: Any) -> tuple[str, ...] | None:
@@ -175,6 +191,8 @@ def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dic
             raise ValueError("version changed")
         stage = "analysis"
         result["observed_drift"] = [name for name in MENUS if before[name] != after[name]]
+        result["forward_policy_projection_observed"] = True
+        result["forward_policy_projection_drift"] = before["filter_rules"] != after["filter_rules"]
         # Environment groups are not queried, so the overall observation
         # always has unknown fields even when all requested fields are present.
         result["unknown_fields"] = True
@@ -303,7 +321,7 @@ def collect(connection: RouterOSBinaryConnection) -> dict[str, Any]:
             if not isinstance(values["version"], str):
                 raise ResourceFailure("invalid_field_type")
             return [values]
-        return _records(replies, fields)
+        return _records(replies, fields, preserve_order=path == "/ip/firewall/filter/print")
 
     return observe(read)
 
