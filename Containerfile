@@ -10,6 +10,28 @@ ARG INSTALL_REDIS=false
 
 WORKDIR /app
 
+# The pinned Python base currently carries OpenSSL 3.5.9-r0. Alpine's
+# 3.5.9-r2 packages backport the fix for CVE-2026-124709. Pin both the
+# architecture-specific bytes and Alpine's package signatures; do not make
+# a mutable repository upgrade part of the image build.
+RUN set -eux; \
+    case "$(cat /etc/alpine-release)" in 3.24.*) ;; *) echo 'Unsupported Alpine release' >&2; exit 1 ;; esac; \
+    case "$(apk --print-arch)" in \
+      aarch64) crypto_sha=80d6fd375a428a828742f094ef2211adc0fb1d7307fbb70ffb3e8064782bbc6a; ssl_sha=0c9b58b12c5f26c0b59cae1c1d88b2c8357d0c327abf1769647147ab2109a269 ;; \
+      x86_64) crypto_sha=aeefa2c86329553f6303cec6eeff7a36fd4045828ad94116d6a0cbf1e3d1fef5; ssl_sha=d7650314d10804e342c36b73f7258c3420376933689ebe985a65627767666daa ;; \
+      *) echo 'Unsupported Alpine architecture' >&2; exit 1 ;; \
+    esac; \
+    arch="$(apk --print-arch)"; \
+    base="https://dl-cdn.alpinelinux.org/alpine/v3.24/main/$arch"; \
+    wget -q -O /tmp/libcrypto3.apk "$base/libcrypto3-3.5.9-r2.apk"; \
+    wget -q -O /tmp/libssl3.apk "$base/libssl3-3.5.9-r2.apk"; \
+    echo "$crypto_sha  /tmp/libcrypto3.apk" | sha256sum -c -; \
+    echo "$ssl_sha  /tmp/libssl3.apk" | sha256sum -c -; \
+    apk add --no-cache --no-network /tmp/libcrypto3.apk /tmp/libssl3.apk; \
+    apk info -v libcrypto3 | grep -Fx 'libcrypto3-3.5.9-r2'; \
+    apk info -v libssl3 | grep -Fx 'libssl3-3.5.9-r2'; \
+    rm -f /tmp/libcrypto3.apk /tmp/libssl3.apk
+
 # Runtime code is part of the immutable image. Production must not mount over /app.
 COPY app.py automation.py config.py certificate_lifecycle.py connection_doctor.py diagnostic_bundle.py error_guidance.py event_safety.py exposure_doctor.py favicon.py icons.py integrations.py profile_diagnostics.py qr.py routeros.py security.py store.py templates.py telemetry_broker.py telemetry_canary.py telemetry_gateway.py telemetry_socketio_polling.py telemetry_runtime.py telemetry_state.py telemetry_supervisor.py routeros_binary.py ./
 COPY asgi.py entrypoint.py requirements-runtime.txt requirements-redis.txt ./
