@@ -238,6 +238,37 @@ class CollectRouterOSUpdaterInventoryTests(unittest.TestCase):
         self.assertEqual(report["opaque_scheduler_count"], 1)
         self.assertEqual(report["schedulers"][0]["target_kind"], "opaque")
 
+    def test_duplicate_id_shaped_names_remain_opaque_in_either_order(self) -> None:
+        rows = [
+            _script("*8", "PRIVATE-SOURCE-ONE", **{".id": "*8"}),
+            _script("*8", "PRIVATE-SOURCE-TWO", **{".id": "*9"}),
+        ]
+        for scripts in (rows, list(reversed(rows))):
+            with self.subTest(id_match_first=scripts[0].attributes[".id"] == "*8"):
+                connection = FakeConnection(
+                    [*scripts, _done()],
+                    [_scheduler("PRIVATE-SCHEDULER", "/system script run *8"), _done()],
+                )
+                report = inventory.collect_inventory(connection, b"reviewed")
+                self.assertEqual(report["ambiguous_script_name_count"], 1)
+                self.assertEqual(report["script_id_candidate_scheduler_count"], 0)
+                self.assertEqual(report["opaque_scheduler_count"], 1)
+                self.assertEqual(report["schedulers"][0]["target_kind"], "opaque")
+                self.assertNotIn("script_index", report["schedulers"][0])
+                rendered = json.dumps(report)
+                for private in ("PRIVATE-SOURCE-ONE", "PRIVATE-SOURCE-TWO", "PRIVATE-SCHEDULER", "*8", "*9"):
+                    self.assertNotIn(private, rendered)
+
+    def test_id_shaped_name_must_uniquely_match_the_id_candidate(self) -> None:
+        for name_id, expected in (("*8", "script_id_candidate"), ("*9", "opaque")):
+            with self.subTest(name_id=name_id):
+                scripts = [_script("*8", "name", **{".id": name_id})]
+                if name_id != "*8":
+                    scripts.append(_script("other", "id", **{".id": "*8"}))
+                connection = FakeConnection([*scripts, _done()], [_scheduler("scheduler", "/system/script/run *8"), _done()])
+                result = inventory.collect_inventory(connection, b"reviewed")
+                self.assertEqual(result["schedulers"][0]["target_kind"], expected)
+
     def test_script_inventory_requires_internal_id_for_safe_target_matching(self) -> None:
         connection = FakeConnection(
             [RouterOSReply("re", {"name": "missing-id", "source": "source"}), _done()],
