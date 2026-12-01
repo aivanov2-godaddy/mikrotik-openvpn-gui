@@ -355,7 +355,8 @@ class ReleaseContractTests(unittest.TestCase):
         installation = (ROOT / "docs/INSTALLATION.md").read_text(encoding="utf-8")
         security_assurance = (ROOT / "docs/SECURITY_ASSURANCE.md").read_text(encoding="utf-8")
 
-        self.assertIn("## Latest published mainline image — PR #981", release_record)
+        self.assertIn("## Latest published mainline image — PR #1003", release_record)
+        self.assertIn("## Previous published mainline image — PR #981", release_record)
         self.assertIn("## Previous published mainline image — PR #971", release_record)
         self.assertIn("sha256:89827c2b8a0c9177ca4588890376f136c5789cda787519a13e4a991fed510b6b", release_record)
         self.assertIn("sha256:d054f394d715ecd622da1d959ea98a8da46bf6de0360d4cf9d8048f16ba02b9d", release_record)
@@ -433,13 +434,13 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn("sha256:ac36036b13842a7bb2ac5611705403e1165c84ac2a07115af8a192f9ccf7ba6f", release_record)
         self.assertIn("sha256:55aae2f27b0469b807c27064a339a04bbb7c938c1198f51e033440aa9f2f67f4", release_record)
         self.assertIn(
-            "PR #981 has not been staged on RouterOS",
+            "The image is not verified as staged or deployed on RouterOS",
             " ".join(release_record.split()),
         )
         routeros_acceptance = (ROOT / "docs/ROUTEROS_ACCEPTANCE.md").read_text(encoding="utf-8")
         routeros_acceptance_compact = " ".join(routeros_acceptance.split())
         self.assertIn(
-            "PR #981 (`47dc999e84a33540451ad85e1e217c7c2a89cd03`) is the latest published image",
+            "PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published",
             routeros_acceptance_compact,
         )
         self.assertIn(

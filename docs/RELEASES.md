@@ -18,9 +18,30 @@ candidate-bound point samples and aggregate outcomes. Router identity, detailed
 RouterOS configuration, raw time-series telemetry, and session-level details
 remain in private operational records.
 
-The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #981 (`47dc999e84a33540451ad85e1e217c7c2a89cd03`) is the latest published mainline image source; publication does not change the formal version. Its post-merge main CI #43547973343, CodeQL #43547973560, and publisher run #43547973327 passed. The publisher's stable manifest and immutable architecture digests are recorded below. PR #981 has not been staged on RouterOS.
+The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published application image source; publication does not change the formal version. PR #1004 is documentation-only at current `main` commit `ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`. The PR #1003 publisher run and post-merge checks passed. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
 
-## Latest published mainline image — PR #981 — 2026-11-14
+## Latest published mainline image — PR #1003 — 2026-11-30
+
+PR #1003 merged at 23:38:58 UTC as `1016d3e908d51068ff1feff42235b95e93b3ffaa`.
+It verifies RouterOS user creation before reporting success and validates
+browser profile-response types. Post-merge CI #46538485695 and CodeQL
+#46538485257 passed. Publisher run #46538486102 succeeded, including the
+ARM64 runtime smoke test and stable-manifest publication. The ARM64 image is
+`ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-1016d3e908d51068ff1feff42235b95e93b3ffaa-arm64`
+with digest
+`sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
+PR #1004 later merged documentation-only at `ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`;
+main CI #46542526595 and CodeQL #46542525110 passed.
+
+A 2026-12-01 check-only RouterOS recovery preflight did not establish the
+required explicit unhealthy canary baseline and returned
+`canary_not_explicitly_unhealthy`. Direct private health/readiness probes from
+the collector host returned no HTTP status. No image was staged and no
+RouterOS write or production deployment is claimed. See
+[`LIVE_TELEMETRY_ACCEPTANCE_REPORT.md`](LIVE_TELEMETRY_ACCEPTANCE_REPORT.md)
+for the redacted point-read details.
+
+## Previous published mainline image — PR #981 — 2026-11-14
 
 ### Latest RouterOS point-read — 2026-11-14 09:09–09:29 UTC
 
