@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 import subprocess
 import sys
@@ -237,6 +238,116 @@ class SQLiteRecoveryTests(unittest.TestCase):
             self.assertEqual(destination.read_bytes(), previous_backup)
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
             store.verify_readiness()
+
+    def test_no_overwrite_backup_is_valid_and_preserves_existing_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = MetadataStore(str(root / "live.sqlite"))
+            store.audit(actor="test", action="backup.saved", target="local", status="success")
+            destination = root / "saved.sqlite"
+
+            result = store.backup_database(str(destination), no_overwrite=True)
+            self.assertGreater(result["bytes"], 0)
+            saved = destination.read_bytes()
+            backup = sqlite3.connect(destination)
+            try:
+                self.assertEqual(backup.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(backup.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 1)
+            finally:
+                backup.close()
+
+            store.audit(actor="test", action="later.change", target="local", status="success")
+            with self.assertRaises(FileExistsError):
+                store.backup_database(str(destination), no_overwrite=True)
+            self.assertEqual(destination.read_bytes(), saved)
+            self.assertEqual(list(root.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_no_overwrite_race_preserves_competing_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = MetadataStore(str(root / "live.sqlite"))
+            destination = root / "saved.sqlite"
+            real_link = os.link
+
+            def competing_create(source: str | Path, target: str | Path) -> None:
+                destination.write_bytes(b"competing backup")
+                real_link(source, target)
+
+            with mock.patch("store.os.link", side_effect=competing_create):
+                with self.assertRaises(FileExistsError):
+                    store.backup_database(str(destination), no_overwrite=True)
+            self.assertEqual(destination.read_bytes(), b"competing backup")
+            self.assertEqual(list(root.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_no_overwrite_never_falls_back_when_hard_links_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = MetadataStore(str(root / "live.sqlite"))
+            destination = root / "saved.sqlite"
+            with mock.patch("store.os.link", side_effect=OSError("hard links unavailable")), \
+                 mock.patch("store.os.replace") as replace:
+                with self.assertRaisesRegex(OSError, "hard links unavailable"):
+                    store.backup_database(str(destination), no_overwrite=True)
+            replace.assert_not_called()
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(root.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_no_overwrite_rejects_existing_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = MetadataStore(str(root / "live.sqlite"))
+            existing = root / "existing.sqlite"
+            existing.write_bytes(b"existing backup")
+            destination = root / "saved.sqlite"
+            try:
+                destination.symlink_to(existing)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"symlink creation unavailable: {type(error).__name__}")
+            with self.assertRaises(FileExistsError):
+                store.backup_database(str(destination), no_overwrite=True)
+            self.assertTrue(destination.is_symlink())
+            self.assertEqual(existing.read_bytes(), b"existing backup")
+            self.assertEqual(list(root.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_no_overwrite_cli_fails_on_existing_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "live.sqlite"
+            destination = root / "saved.sqlite"
+            MetadataStore(str(database))
+            destination.write_bytes(b"previous backup")
+            command = [sys.executable, "scripts/backup_sqlite.py", "--database", str(database),
+                       "--destination", str(destination), "--no-overwrite"]
+            result = subprocess.run(command, capture_output=True, timeout=30, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(destination.read_bytes(), b"previous backup")
+            self.assertEqual(list(root.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_no_overwrite_cleanup_failure_retains_published_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = MetadataStore(str(root / "live.sqlite"))
+            store.audit(actor="test", action="backup.saved", target="local", status="success")
+            destination = root / "saved.sqlite"
+
+            with mock.patch.object(Path, "unlink", side_effect=OSError("injected cleanup failure")):
+                with self.assertRaisesRegex(OSError, "injected cleanup failure"):
+                    store.backup_database(str(destination), no_overwrite=True)
+            leaked = list(root.glob(f".{destination.name}.*.tmp"))
+            self.assertEqual(len(leaked), 1)
+            published = destination.read_bytes()
+            connection = sqlite3.connect(destination)
+            try:
+                self.assertEqual(connection.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 1)
+            finally:
+                connection.close()
+            store.audit(actor="test", action="later.change", target="local", status="success")
+            with self.assertRaises(FileExistsError):
+                store.backup_database(str(destination), no_overwrite=True)
+            self.assertEqual(destination.read_bytes(), published)
+            leaked[0].unlink()
+            self.assertEqual(list(root.glob(f".{destination.name}.*.tmp")), [])
 
     def test_backup_storage_failure_preserves_previous_backup_and_cleans_temp(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
