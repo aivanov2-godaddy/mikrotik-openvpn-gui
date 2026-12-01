@@ -27,6 +27,7 @@ from scripts.deploy_routeros_release import (
     DeploymentError,
     DeploymentSettings,
     RouterOSRest,
+    _assert_isolation_verified,
     _find_target,
     _image,
     _registry_relative_image,
@@ -323,6 +324,7 @@ def promote(
 ) -> str:
     """Fail closed on evidence or router drift; return the candidate revision."""
 
+    _assert_isolation_verified()
     if not _CONTAINER_NAME.fullmatch(settings.canary_container) or not _CONTAINER_NAME.fullmatch(settings.production_container):
         raise DeploymentError("container names must be exact safe RouterOS identifiers")
     if settings.canary_container == settings.production_container:

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 import json
 import threading
 import unittest
@@ -17,6 +19,7 @@ from scripts.deploy_routeros_release import (
     _status,
     current_image,
     deploy,
+    main,
 )
 
 
@@ -27,6 +30,39 @@ NEW_IMAGE = f"{IMAGE_REPOSITORY}:sha-{'b' * 40}-arm64@sha256:" + "d" * 64
 NEW_ARM64_IMAGE = NEW_IMAGE
 OLD_RELATIVE_IMAGE = OLD_IMAGE.removeprefix("ghcr.io/")
 NEW_RELATIVE_IMAGE = NEW_IMAGE.removeprefix("ghcr.io/")
+
+
+class ManagedContainerCLITests(unittest.TestCase):
+    def test_generic_cli_rejects_managed_container_writes(self) -> None:
+        for name in ("vpn-dashboard-canary", "vpn-dashboard-production"):
+            with self.subTest(name=name):
+                output = io.StringIO()
+                with patch("scripts.deploy_routeros_release._settings_from_environment",
+                           return_value=replace(settings(), container_name=name)), \
+                     patch("scripts.deploy_routeros_release.deploy") as deploy_mock, \
+                     patch("scripts.deploy_routeros_release.RouterOSRest") as client_mock, \
+                     redirect_stderr(output):
+                    result = main([])
+                self.assertEqual(result, 2)
+                self.assertIn("guarded", output.getvalue())
+                deploy_mock.assert_not_called()
+                client_mock.assert_not_called()
+
+
+    def test_generic_cli_allows_read_only_current_image_for_managed_names(self) -> None:
+        for name in ("vpn-dashboard-canary", "vpn-dashboard-production"):
+            with self.subTest(name=name):
+                output = io.StringIO()
+                with patch("scripts.deploy_routeros_release._settings_from_environment",
+                           return_value=replace(settings(), container_name=name)), \
+                     patch("scripts.deploy_routeros_release.current_image", return_value=OLD_RELATIVE_IMAGE) as read, \
+                     patch("scripts.deploy_routeros_release.deploy") as deploy_mock, \
+                     redirect_stdout(output):
+                    result = main(["--current-image"])
+                self.assertEqual(result, 0)
+                self.assertEqual(output.getvalue().strip(), OLD_RELATIVE_IMAGE)
+                read.assert_called_once()
+                deploy_mock.assert_not_called()
 
 
 class FakeRouterOS:

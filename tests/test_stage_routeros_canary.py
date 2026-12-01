@@ -81,8 +81,28 @@ class FakeClock:
         raise AssertionError(f"unexpected RouterOS read: {method} {path}")
 
 
+class IsolationGateTests(unittest.TestCase):
+    def test_apply_and_check_only_block_unverified_isolation_without_writes(self) -> None:
+        for check_only in (False, True):
+            with self.subTest(check_only=check_only):
+                router = FakeRouterOS()
+                router.records["*1"]["interface"] = "production-interface"
+                with self.assertRaises(CanaryStageFailure) as caught:
+                    stage_canary(settings(), client=router, ready_probe=lambda *_: True,
+                                 check_only=check_only)
+                diagnostic = caught.exception.diagnostic
+                self.assertEqual(diagnostic.result, "preflight_blocked")
+                self.assertEqual(diagnostic.code, "isolation_unverified")
+                self.assertFalse(diagnostic.router_writes_may_have_started)
+                self.assertEqual(router.calls, [])
+                self.assertNotIn("production-interface", str(caught.exception))
+
+
 class CanaryStageTests(unittest.TestCase):
     def setUp(self) -> None:
+        isolation = patch("scripts.stage_routeros_canary._assert_isolation_verified")
+        isolation.start()
+        self.addCleanup(isolation.stop)
         self.receipt = patch("scripts.stage_routeros_canary._verify_backup_receipt")
         self.receipt_mock = self.receipt.start()
         self.addCleanup(self.receipt.stop)

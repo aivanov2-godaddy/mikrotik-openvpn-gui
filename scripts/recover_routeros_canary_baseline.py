@@ -28,6 +28,7 @@ if __package__ in {None, ""}:
     from scripts.deploy_routeros_release import (
         DeploymentError,
         DeploymentSettings,
+        _assert_isolation_verified,
         RouterOSRest,
         _find_target,
         _image,
@@ -50,6 +51,7 @@ else:
     from .deploy_routeros_release import (
         DeploymentError,
         DeploymentSettings,
+        _assert_isolation_verified,
         RouterOSRest,
         _find_target,
         _image,
@@ -90,6 +92,7 @@ _FAILURE_CODES = frozenset(
         "production_readiness_failed",
         "backup_receipt_invalid",
         "prewrite_state_drift",
+        "isolation_unverified",
         "canary_stop_failed",
         "candidate_update_failed",
         "candidate_healthcheck_failed",
@@ -468,6 +471,11 @@ def recover_canary_baseline(
     try:
         backup_verifier = backup_verifier or _verify_backup_receipt
         settings.validate(check_only=check_only)
+        phase = "prewrite"
+        code = "isolation_unverified"
+        _assert_isolation_verified()
+        phase = "configuration"
+        code = "configuration_invalid"
         candidate = _registry_relative_image(settings.candidate_image)
         candidate_parsed = settings.candidate_identity
         deploy_settings = DeploymentSettings(

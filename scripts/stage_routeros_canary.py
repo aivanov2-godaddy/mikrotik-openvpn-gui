@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from scripts.deploy_routeros_release import (
     DeploymentError,
+    _assert_isolation_verified,
     DeploymentSettings,
     RouterOSRest,
     _find_target,
@@ -64,6 +65,7 @@ _DIAGNOSTIC_CODES = frozenset(
         "backup_receipt_invalid",
         "prewrite_recheck_failed",
         "prewrite_state_drift",
+        "isolation_unverified",
         "candidate_stage_failed",
         "candidate_readback_failed",
         "candidate_readiness_failed",
@@ -527,6 +529,14 @@ def stage_canary(
             "configuration",
             "configuration_invalid",
             writes_may_have_started=False,
+        ) from error
+
+    # Do not report preflight success until isolation dependencies are verified.
+    try:
+        _assert_isolation_verified()
+    except DeploymentError as error:
+        raise _stage_failure(
+            "preflight_blocked", "prewrite", "isolation_unverified", writes_may_have_started=False
         ) from error
 
     try:
