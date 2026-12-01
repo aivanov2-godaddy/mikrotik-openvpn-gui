@@ -91,6 +91,14 @@ test.beforeEach(async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: 'VPN at a glance' })).toBeVisible();
 });
 
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.title === 'Connections renders consistently') {
+    // Let in-flight status interception finish before Playwright closes the
+    // page and disposes its responses; do not hide errors from the handler.
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
 for (const view of views) {
   test(`${view.name} renders consistently`, async ({ page }) => {
     if (view.target !== 'overview') {
