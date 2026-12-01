@@ -133,7 +133,7 @@ function toast(message, type = 'success') {
 }
 
 async function api(url, options = {}) {
-  const { preserveSessionOnUnauthorized = false, ...requestOptions } = options;
+  const { preserveSessionOnUnauthorized = false, preserveSessionOnRedirect = false, ...requestOptions } = options;
   const requestCsrf = csrf;
   const headers = new Headers(requestOptions.headers || {});
   headers.set('X-CSRF-Token', requestCsrf);
@@ -159,8 +159,10 @@ async function api(url, options = {}) {
   };
   let response = await fetch(url, fetchOptions);
   if (sameOriginApiRequest && response.type === 'opaqueredirect') {
-    const returnPath = `${location.pathname}${location.search}${location.hash}`;
-    location.replace(returnPath);
+    if (!preserveSessionOnRedirect) {
+      const returnPath = `${location.pathname}${location.search}${location.hash}`;
+      location.replace(returnPath);
+    }
     throw new Error('Dashboard access expired. Reconnecting securely…');
   }
   if (response.status === 401 && !preserveSessionOnUnauthorized) {
@@ -205,10 +207,10 @@ async function refreshCertificateMigrationPanel() {
   currentPanel.replaceWith(refreshedPanel);
 }
 
-async function downloadResponse(response, fallback) {
+async function downloadResponse(response, fallback, suppliedBlob = null) {
   const disposition = response.headers.get('content-disposition') || '';
   const match = disposition.match(/filename="([^"]+)"/);
-  const blob = await response.blob();
+  const blob = suppliedBlob || await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -1949,6 +1951,33 @@ function showQrDialog(payload, username = 'this user') {
   dialog.showModal();
 }
 
+function validCreatedUserQr(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)
+      || typeof payload.download_url !== 'string' || payload.download_url.length > 2048
+      || typeof payload.access_code !== 'string' || !/^\d{4}-\d{4}-\d{4}$/.test(payload.access_code)
+      || typeof payload.qr_svg !== 'string' || payload.qr_svg.length > 524288
+      || !/^<svg(?:\s|>)/.test(payload.qr_svg) || !payload.qr_svg.endsWith('</svg>')
+      || !Number.isInteger(payload.expires_in) || payload.expires_in <= 0 || payload.expires_in > 86400) return false;
+  try {
+    const url = new URL(payload.download_url);
+    const svg = new DOMParser().parseFromString(payload.qr_svg, 'image/svg+xml');
+    const root = svg.documentElement;
+    const path = root?.querySelector('path[d]');
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+      && !url.search && !url.hash && /^\/share\/[A-Za-z0-9_-]+$/.test(url.pathname)
+      && root?.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg'
+      && (path?.getAttribute('d') || '').length >= 100;
+  } catch (_) {
+    return false;
+  }
+}
+
+function ambiguousUserCreationResponse(detail = 'the reviewed profile response was invalid') {
+  const error = new Error(`RouterOS may already contain the account, but ${detail}. Check VPN Users, Device Profiles, and Change History before retrying.`);
+  error.userCreationOutcomeUnknown = true;
+  return error;
+}
+
 let resizeFrame = 0;
 window.addEventListener('resize', () => {
   cancelAnimationFrame(resizeFrame);
@@ -1965,7 +1994,10 @@ window.addEventListener('resize', () => {
 $$('dialog').forEach((modal) => {
   $$('[data-close]', modal).forEach((button) => button.addEventListener('click', () => modal.close()));
   modal.addEventListener('click', (event) => {
-    if (event.target === modal) modal.close();
+    if (event.target === modal && !(modal.id === 'add-dialog' && $('#add-form')?.getAttribute('aria-busy') === 'true')) modal.close();
+  });
+  modal.addEventListener('cancel', (event) => {
+    if (modal.id === 'add-dialog' && $('#add-form')?.getAttribute('aria-busy') === 'true') event.preventDefault();
   });
   if (modal.id === 'qr-dialog') {
     modal.addEventListener('close', () => {
@@ -1990,6 +2022,10 @@ $$('dialog').forEach((modal) => {
 
 $('[data-open-add]')?.addEventListener('click', () => {
   const form = $('#add-form');
+  if (form.dataset.createOutcomeUnknown) {
+    delete form.dataset.createOutcomeUnknown;
+    setBusy(form, false);
+  }
   form.reset();
   delete form.dataset.reviewDelivery;
   $('[data-create-review]', form).hidden = true;
@@ -2000,6 +2036,10 @@ $('[data-open-add]')?.addEventListener('click', () => {
 
 $$('[data-open-add]').slice(1).forEach((button) => button.addEventListener('click', () => {
   const form = $('#add-form');
+  if (form.dataset.createOutcomeUnknown) {
+    delete form.dataset.createOutcomeUnknown;
+    setBusy(form, false);
+  }
   form.reset();
   delete form.dataset.reviewDelivery;
   $('[data-create-review]', form).hidden = true;
@@ -2654,6 +2694,8 @@ $('#add-form')?.addEventListener('submit', async (event) => {
   const data = new FormData(form);
   const delivery = event.submitter?.dataset.delivery || 'zip';
   setBusy(form, true);
+  const controller = new AbortController();
+  const requestDeadline = setTimeout(() => controller.abort(), 120000);
   try {
     const values = Object.fromEntries(data);
     values.delivery = delivery;
@@ -2663,38 +2705,60 @@ $('#add-form')?.addEventListener('submit', async (event) => {
       delete previewValues.key_passphrase;
       delete previewValues.review_token;
       setStatus(form, 'Checking username availability and reviewing requested access…');
-      const previewResponse = await resultOrError(await api('/api/users/preview', { method: 'POST', body: previewValues }));
+      const previewResponse = await api('/api/users/preview', { method: 'POST', body: previewValues, signal: controller.signal, preserveSessionOnUnauthorized: true });
+      if (previewResponse.status === 401) throw new Error('Your session expired. Close this dialog and sign in again.');
+      await resultOrError(previewResponse);
       const preview = await previewResponse.json();
       form.elements.review_token.value = preview.review_token || '';
       form.dataset.reviewDelivery = delivery;
       $('[data-create-review]', form).textContent = `Reviewed: ${preview.username} · ${preview.email} · ${preview.device} · ${preview.delivery} · ${preview.policy} · ${preview.dns_mode} DNS · ${preview.max_sessions} device limit · ${preview.rate_limit_kbps || 'unlimited'} Kbit/s · ${preview.quota_mb || 'no'} MB quota · ${preview.schedule || 'anytime'} · notifications ${preview.notifications ? 'on' : 'off'} · reason: ${preview.reason} · ${preview.comment || 'no comment'}. Passwords and private-key passphrase are not included in the review.`;
       $('[data-create-review]', form).hidden = false;
-      $('[data-delivery="qr"]', form).textContent = 'Create QR';
-      $('[data-delivery="zip"]', form).textContent = 'Create and download';
+      $('[data-delivery="qr"]', form).textContent = delivery === 'qr' ? 'Create QR' : 'Review QR';
+      $('[data-delivery="zip"]', form).textContent = delivery === 'zip' ? 'Create and download' : 'Review ZIP';
       setStatus(form, 'Review the details above, then choose the delivery action to create access.');
       setBusy(form, false);
       return;
     }
     values.review_token = data.get('review_token');
     setStatus(form, 'Creating RouterOS access and issuing the reviewed profile…');
-    const response = await resultOrError(await api('/api/users', { method: 'POST', body: values }));
+    let response;
+    // Never automatically replay a create while session reauthentication is in flight.
+    try { response = await api('/api/users', { method: 'POST', body: values, signal: controller.signal, preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true }); }
+    catch (_) { throw ambiguousUserCreationResponse('the creation request did not complete'); }
+    // An intermediary can replace any error response after an upstream write.
+    if (!response.ok) throw ambiguousUserCreationResponse('the server returned an error');
     if (delivery === 'qr') {
       const contentType = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
       if (contentType !== 'application/json') {
-        throw new Error('RouterOS may already contain the account, but the reviewed QR response was invalid. Check VPN Users and Change History before retrying.');
+        throw ambiguousUserCreationResponse();
       }
-      const payload = await response.json();
+      let payload;
+      try { payload = await response.json(); } catch (_) { throw ambiguousUserCreationResponse(); }
+      if (!validCreatedUserQr(payload)) throw ambiguousUserCreationResponse();
+      try { showQrDialog(payload, data.get('username')); }
+      catch (_) { throw ambiguousUserCreationResponse('the QR profile could not be displayed'); }
       form.closest('dialog')?.close();
+      setBusy(form, false);
       toast(`User ${data.get('username')} created. QR code ready.`);
-      showQrDialog(payload, data.get('username'));
       return;
     }
     const expectedContentType = delivery === 'zip' ? 'application/zip' : 'application/x-openvpn-profile';
     const contentType = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
     if (contentType !== expectedContentType) {
-      throw new Error('RouterOS may already contain the account, but the reviewed profile response was invalid. Check VPN Users and Change History before retrying.');
+      throw ambiguousUserCreationResponse();
     }
-    await downloadResponse(response, `${data.get('username')}.zip`);
+    let profileBlob;
+    try {
+      profileBlob = await response.blob();
+      if (delivery === 'zip') {
+        const header = new Uint8Array(await profileBlob.slice(0, 4).arrayBuffer());
+        if (profileBlob.size < 30 || header.length !== 4
+            || header[0] !== 0x50 || header[1] !== 0x4b || header[2] !== 0x03 || header[3] !== 0x04) {
+          throw new Error('invalid ZIP header');
+        }
+      }
+      await downloadResponse(response, `${data.get('username')}.zip`, profileBlob);
+    } catch (_) { throw ambiguousUserCreationResponse('the profile download could not be verified'); }
     setStatus(form, 'Profile ZIP downloaded successfully.');
     toast(`User ${data.get('username')} created and profile downloaded.`);
     setTimeout(() => location.reload(), 700);
@@ -2708,6 +2772,12 @@ $('#add-form')?.addEventListener('submit', async (event) => {
       $('[data-delivery="zip"]', form).textContent = 'Review ZIP';
     }
     setBusy(form, false);
+    if (error.userCreationOutcomeUnknown) {
+      form.dataset.createOutcomeUnknown = 'true';
+      $$('button[type="submit"]', form).forEach((button) => { button.disabled = true; });
+    }
+  } finally {
+    clearTimeout(requestDeadline);
   }
 });
 
