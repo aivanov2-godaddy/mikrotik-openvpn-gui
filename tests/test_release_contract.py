@@ -636,15 +636,23 @@ class ReleaseContractTests(unittest.TestCase):
             rendered,
         )
         self.assertIn(
-            "Latest published image: PR #935; not staged on RouterOS.",
+            "Latest published image: PR #1003; not staged on RouterOS.",
             installation,
         )
         self.assertIn(
-            "current canary still uses PR #894",
+            "Fresh read-only state reports the canary stopped on PR #894 and production on older PR #1000.",
             installation,
         )
         self.assertIn(
-            "PR #935, commit `3f8fc22ec3166b3074fb54f54c79d6dede256ed4`",
+            "PR #1003, source commit `1016d3e908d51068ff1feff42235b95e93b3ffaa`",
+            installation,
+        )
+        self.assertIn(
+            "sha-1016d3e908d51068ff1feff42235b95e93b3ffaa-arm64@sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2",
+            installation,
+        )
+        self.assertIn(
+            "sha-1016d3e908d51068ff1feff42235b95e93b3ffaa-amd64@sha256:13dfa1cbed06a78ad2b90dc6de28383cd8ebc123d57a7cfc8830062264434d82",
             installation,
         )
         self.assertIn("sha256:3b5f3304ded4bd0cf09855575f27a8fffa225efe4ef940a0d7e2f25734d6c581", release_record)
