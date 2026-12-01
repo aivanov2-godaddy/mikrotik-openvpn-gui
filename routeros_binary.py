@@ -192,10 +192,13 @@ def parse_reply(words: Iterable[bytes]) -> RouterOSReply:
             key, separator, value = text.partition("=")
         else:
             key, separator, value = text.partition("=")
-        if separator:
-            attributes[key] = value
-        else:
-            attributes[text] = ""
+        attribute_name = key if separator else text
+        if attribute_name in attributes:
+            raise RouterOSBinaryError(
+                "RouterOS Binary API reply contains duplicate attributes",
+                failure_kind="invalid_response",
+            )
+        attributes[attribute_name] = value if separator else ""
         if len(attributes) > MAX_REPLY_WORDS - 1:
             raise RouterOSBinaryError(
                 "RouterOS Binary API reply exceeds configured attribute limit",

@@ -41,6 +41,18 @@ class RouterOSBinaryCodecTests(unittest.TestCase):
         reply = parse_reply([b"!re", b"=.id=*1", b"=.dead=yes"])
         self.assertTrue(reply.dead)
 
+    def test_duplicate_decoded_attributes_fail_without_disclosing_fields(self) -> None:
+        for words in (
+            [b"=name=first", b"=name=PRIVATE_SECRET_SENTINEL"],
+            [b".tag=1", b"=.tag=PRIVATE_SECRET_SENTINEL"],
+            [b"=.dead=yes", b"=.dead=no"],
+            [b"=bad\xff=first", b"=bad\xfe=PRIVATE_SECRET_SENTINEL"],
+        ):
+            with self.subTest(words=words), self.assertRaises(RouterOSBinaryError) as error:
+                parse_reply([b"!re", *words])
+            self.assertEqual(error.exception.failure_kind, "invalid_response")
+            self.assertNotIn("PRIVATE_SECRET_SENTINEL", str(error.exception))
+
     def test_incremental_reader_handles_split_words_and_sentences(self) -> None:
         payload = encode_sentence(["!re", "=.id=*1", "=name=alice"]) + encode_sentence(["!done"])
         reader = SentenceReader()
@@ -62,8 +74,8 @@ class RouterOSBinaryCodecTests(unittest.TestCase):
     def test_parse_reply_rejects_too_many_words_without_copying_all_input(self) -> None:
         def words():
             yield b"!re"
-            for _ in range(4_097):
-                yield b"=name=value"
+            for index in range(4_097):
+                yield f"=field{index}=value".encode()
 
         with self.assertRaisesRegex(RouterOSBinaryError, "word limit"):
             parse_reply(words())
@@ -392,6 +404,44 @@ class RouterOSBinaryCodecTests(unittest.TestCase):
                 self.assertTrue(replies[0].dead)
                 self.assertTrue(replies[0].extra_fields_observed)
                 self.assertNotIn("PRIVATE_SECRET_SENTINEL", repr(replies))
+
+    def test_print_and_listen_reject_duplicate_properties_and_close_connection(self) -> None:
+        class FakeSocket:
+            def __init__(self, words: list[str]) -> None:
+                self.response = encode_sentence(words)
+                self.closed = False
+
+            def sendall(self, _payload: bytes) -> None:
+                pass
+
+            def recv(self, size: int) -> bytes:
+                result, self.response = self.response[:size], self.response[size:]
+                return result
+
+            def close(self) -> None:
+                self.closed = True
+
+        duplicate_records = (
+            ["!re", ".tag=1", "=.id=*1", "=.id=*2"],
+            ["!re", ".tag=1", ".tag=1", "=.id=*1"],
+            ["!re", ".tag=1", "=.id=*1", "=.dead=yes", "=.dead=no"],
+            ["!re", ".tag=1", "=.id=*1", "=name=x", "=name=PRIVATE_SECRET_SENTINEL"],
+        )
+        for live in (False, True):
+            for record in duplicate_records:
+                with self.subTest(live=live, field=record[-1].split("=")[1]):
+                    connection = RouterOSBinaryConnection("router.example")
+                    fake = FakeSocket(record)
+                    connection._socket = fake  # noqa: SLF001 - exercise wire-reply rejection
+                    with self.assertRaises(RouterOSBinaryError) as error:
+                        if live:
+                            list(connection.listen("/ppp/active", query=(".proplist=.id,name",)))
+                        else:
+                            connection.execute("/ppp/active/print", query=(".proplist=.id,name",))
+                    self.assertEqual(error.exception.failure_kind, "invalid_response")
+                    self.assertNotIn("PRIVATE_SECRET_SENTINEL", str(error.exception))
+                    self.assertTrue(fake.closed)
+                    self.assertIsNone(connection._socket)  # noqa: SLF001
 
     def test_server_trap_text_does_not_escape_print_or_listen(self) -> None:
         class FakeSocket:
