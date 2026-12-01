@@ -134,6 +134,7 @@ class ReadinessRoutingTests(unittest.TestCase):
                 check=True, capture_output=True, timeout=30,
             )
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(certificate, key)
             with local_server(Target, tls=context) as target, local_server(Proxy) as proxy:
                 url = f"https://localhost:{target.server_port}/readyz"
