@@ -6,10 +6,14 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import Mock
 import unittest
 
 from scripts.release_security_assurance import (
     SecurityAssuranceError,
+    load_security_assurance_comments,
     verify_promotion_security_assurance,
     verify_security_assurance_comments,
 )
@@ -80,6 +84,118 @@ def assurance_comments(
             "user": {"login": "aivanov2-godaddy", "type": "User"},
         },
     ]
+
+
+def projected_comments(count: int) -> list[dict[str, object]]:
+    return [
+        {"id": index + 1, "created_at": NOW.isoformat(), "updated_at": NOW.isoformat(),
+         "body_type": "string"}
+        for index in range(count)
+    ]
+
+
+def project_assurance(row: dict[str, object], assurance: dict[str, object]) -> dict[str, object]:
+    return {**assurance, "id": row["id"], "body_type": "string"}
+
+
+def fake_github(rows: list[dict[str, object]]):
+    def run(arguments, **_kwargs):
+        endpoint = arguments[2]
+        if "/comments?" not in endpoint:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(len(rows)))
+        page = int(parse_qs(urlsplit(endpoint).query)["page"][0])
+        return SimpleNamespace(returncode=0, stdout=json.dumps(rows[(page - 1) * 100:page * 100]))
+    return Mock(side_effect=run)
+
+
+class SecurityAssurancePaginationTests(unittest.TestCase):
+    def test_scans_all_pages_and_finds_later_candidate_records(self) -> None:
+        rows = projected_comments(255)
+        review, owner = assurance_comments()
+        rows[101] = project_assurance(rows[101], review)
+        rows[254] = project_assurance(rows[254], owner)
+        runner = fake_github(rows)
+        comments = load_security_assurance_comments(runner=runner)
+        self.assertEqual(len(comments), 2)
+        self.assertEqual(verify_security_assurance_comments(
+            comments, candidate_digest=CANDIDATE_DIGEST, now=NOW)["candidate_digest"], CANDIDATE_DIGEST)
+        endpoints = [call.args[0][2] for call in runner.call_args_list]
+        self.assertEqual(sum("page=3" in endpoint for endpoint in endpoints), 2)
+
+    def test_later_duplicate_review_is_not_silently_ignored(self) -> None:
+        rows = projected_comments(201)
+        review, owner = assurance_comments()
+        rows[0] = project_assurance(rows[0], review)
+        rows[99] = project_assurance(rows[99], owner)
+        rows[200] = project_assurance(rows[200], review)
+        comments = load_security_assurance_comments(runner=fake_github(rows))
+        with self.assertRaisesRegex(SecurityAssuranceError, "exactly one current"):
+            verify_security_assurance_comments(comments, candidate_digest=CANDIDATE_DIGEST, now=NOW)
+
+    def test_rejects_short_page_and_duplicate_ids(self) -> None:
+        for duplicate in (False, True):
+            with self.subTest(duplicate=duplicate):
+                rows = projected_comments(101)
+                base = fake_github(rows)
+                def run(arguments, **kwargs):
+                    result = base(arguments, **kwargs)
+                    if "page=2" in arguments[2]:
+                        result.stdout = json.dumps([rows[0]] if duplicate else [])
+                    return result
+                with self.assertRaises(SecurityAssuranceError):
+                    load_security_assurance_comments(runner=run)
+
+    def test_rejects_hidden_next_page_when_count_is_exactly_full(self) -> None:
+        rows = projected_comments(101)
+        runner = fake_github(rows)
+        def run(arguments, **kwargs):
+            if "/comments?" not in arguments[2]:
+                return SimpleNamespace(returncode=0, stdout="100")
+            return runner(arguments, **kwargs)
+        with self.assertRaisesRegex(SecurityAssuranceError, "pagination is inconsistent"):
+            load_security_assurance_comments(runner=run)
+
+    def test_rejects_same_count_edit_between_scans(self) -> None:
+        rows = projected_comments(101)
+        runner = fake_github(rows)
+        calls = 0
+        def run(arguments, **kwargs):
+            nonlocal calls
+            if "page=1" in arguments[2]:
+                calls += 1
+                if calls == 2:
+                    rows[0]["updated_at"] = (NOW + timedelta(seconds=1)).isoformat()
+            return runner(arguments, **kwargs)
+        with self.assertRaisesRegex(SecurityAssuranceError, "changed during"):
+            load_security_assurance_comments(runner=run)
+
+    def test_rejects_count_change_and_scan_limit(self) -> None:
+        rows = projected_comments(2)
+        runner = fake_github(rows)
+        counts = 0
+        def run(arguments, **kwargs):
+            nonlocal counts
+            if "/comments?" not in arguments[2]:
+                counts += 1
+                if counts == 2:
+                    return SimpleNamespace(returncode=0, stdout="3")
+            return runner(arguments, **kwargs)
+        with self.assertRaisesRegex(SecurityAssuranceError, "changed during"):
+            load_security_assurance_comments(runner=run)
+        with self.assertRaisesRegex(SecurityAssuranceError, "scan limit"):
+            load_security_assurance_comments(runner=fake_github(projected_comments(1001)))
+
+    def test_rejects_api_failure_invalid_json_and_missing_body(self) -> None:
+        for result in (SimpleNamespace(returncode=1, stdout="private sentinel"),
+                       SimpleNamespace(returncode=0, stdout="not JSON")):
+            with self.subTest(result=result.stdout):
+                with self.assertRaises(SecurityAssuranceError) as caught:
+                    load_security_assurance_comments(runner=Mock(return_value=result))
+                self.assertNotIn("private sentinel", str(caught.exception))
+        rows = projected_comments(1)
+        rows[0]["body_type"] = "null"
+        with self.assertRaisesRegex(SecurityAssuranceError, "body is unavailable"):
+            load_security_assurance_comments(runner=fake_github(rows))
 
 
 class SecurityAssuranceTests(unittest.TestCase):
@@ -210,7 +326,7 @@ class SecurityAssuranceTests(unittest.TestCase):
         document = document_path.read_text(encoding="utf-8")
         compact = " ".join(document.split())
         self.assertIn(
-            "Duplicate candidate-bound records in the sampled comments are treated as ambiguous and block promotion.",
+            "Duplicate candidate-bound records in the scanned comments are treated as ambiguous and block promotion.",
             compact,
         )
         self.assertNotIn(

@@ -1,8 +1,8 @@
 # Candidate-bound security promotion evidence
 
 The production promotion controller has a second, fail-closed gate after the
-technical canary evidence passes. It reads the latest 100 issue comments and
-retains only marker-bearing records from [#200](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/200)
+technical canary evidence passes. It reads the bounded issue-comment set twice,
+compares the two scans and issue comment counts, and retains only marker-bearing records from [#200](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/200)
 through the authenticated GitHub CLI. It performs this check before resolving
 registry digests or contacting RouterOS. A passing technical `promotion_eligible`
 report alone does not authorize a production promotion.
@@ -69,9 +69,13 @@ rejected, incomplete, or different-digest decision blocks promotion. Both
 comments must be unedited and created within five minutes of their declared
 timestamps. The review must not be expired, and the owner decision must fall
 within the review's validity window. Duplicate candidate-bound records in the
-sampled comments are treated as ambiguous and block promotion. If either record
-falls outside the sampled 100 comments, the gate fails closed for missing
-evidence.
+scanned comments are treated as ambiguous and block promotion. Inconsistent
+pagination, API errors, unavailable comment bodies, scan drift, more than 1,000
+comments, or more than 100 marker-bearing records block promotion. The two scans
+are not an atomic GitHub snapshot or concurrency lock; edits that occur and are
+reverted between observations, or occur after the final observation, may not be
+detected. The operator must prevent concurrent changes to the issue evidence
+during the promotion decision.
 
 The gate verifies authenticated GitHub account identity and record shape. It
 does not independently perform or certify the ASVS review, validate a reviewer
