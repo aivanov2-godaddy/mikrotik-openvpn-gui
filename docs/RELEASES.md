@@ -18,9 +18,15 @@ candidate-bound point samples and aggregate outcomes. Router identity, detailed
 RouterOS configuration, raw time-series telemetry, and session-level details
 remain in private operational records.
 
-The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1035 (`fe322fff22f3600553518b0ac0b1bd75e860d8c1`) is the latest verified published application image source at this checkpoint; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
+The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1042 (`31c4a59daf2e261392da621e516efe9165687d53`) is the latest verified published application image source at this checkpoint; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
 
-## Latest published mainline image — PR #1035 — 2026-12-01
+## Latest published mainline image — PR #1042 — 2026-12-01
+
+PR #1042 merged as `31c4a59daf2e261392da621e516efe9165687d53`. Required PR checks passed; post-merge CI #46715185123, CodeQL #46715185786, and publisher #46715185385 succeeded. The publisher built and scanned both architectures, ran rendered-browser and release-source checks, published both architecture images and the stable manifest, and read the generated manifest back. The GitHub release manifest and an independent read-only GHCR manifest `HEAD` query agree on ARM64 digest `sha256:1d11620667bf4c6b07872570be2cc2925e50091c1caea0f677a18e085d4fc1da` and AMD64 digest `sha256:551d6dfad386fedae77e632883247685fdac7a46aac4c48187e168ed7967aae9`.
+
+The immutable ARM64 reference is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-31c4a59daf2e261392da621e516efe9165687d53-arm64@sha256:1d11620667bf4c6b07872570be2cc2925e50091c1caea0f677a18e085d4fc1da`. The immutable AMD64 reference is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-31c4a59daf2e261392da621e516efe9165687d53-amd64@sha256:551d6dfad386fedae77e632883247685fdac7a46aac4c48187e168ed7967aae9`. This image contains the existing user-creation changes from PRs #1003, #1024 and #1030, plus PR #1042's bounded close behavior for early HTTP rejection with unread request bodies. The PR #1042 fix is not established as the cause of the owner's production report. Publication does not establish canary acceptance, a running digest, authenticated origin readiness, or production deployment. The visible RouterOS point view during this work showed production healthy and canary stopped; it did not provide image-digest evidence. Isolation, trusted backup/recovery, target-bound readiness, security review, candidate-bound acceptance and production promotion gates remain open.
+
+## Previous published mainline image — PR #1035 — 2026-12-01
 
 PR #1035 merged as `fe322fff22f3600553518b0ac0b1bd75e860d8c1` after its required checks passed. Post-merge CI #46686923961, CodeQL #46686923429, and publisher #46686923941 succeeded. The publisher built and scanned both architectures and published and read back the stable manifest. The manifest and independent GHCR tag and pinned-digest queries agree on ARM64 digest `sha256:231ac0a96b60d31589271728ddab6b48d6332ca5cdfc417b790b5a5bd1d64b96` and AMD64 digest `sha256:c6d586a1c34b4b6e72e208b3cfb684e17c28006b1c2d1338895612037088654c`. The ARM64 SBOM lists Alpine `libcrypto3` and `libssl3` at `3.5.9-r2`.
 
