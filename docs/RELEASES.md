@@ -18,9 +18,19 @@ candidate-bound point samples and aggregate outcomes. Router identity, detailed
 RouterOS configuration, raw time-series telemetry, and session-level details
 remain in private operational records.
 
-The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1034 (`a2c79d5319d667641df1a38fe52b565668cff691`) is the latest verified published application image source at this checkpoint; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
+The latest formal versioned release remains **v2.7.0**. The next planned version, v2.8.0, has not been tagged or published. PR #1035 (`fe322fff22f3600553518b0ac0b1bd75e860d8c1`) is the latest verified published application image source at this checkpoint; publication does not change the formal version. Its immutable architecture digests are recorded below. The image is not verified as staged or deployed on RouterOS.
 
-## Latest published mainline image — PR #1034 — 2026-12-01
+## Latest published mainline image — PR #1035 — 2026-12-01
+
+PR #1035 merged as `fe322fff22f3600553518b0ac0b1bd75e860d8c1` after its required checks passed. Post-merge CI #46686923961, CodeQL #46686923429, and publisher #46686923941 succeeded. The publisher built and scanned both architectures and published and read back the stable manifest. The manifest and independent GHCR tag and pinned-digest queries agree on ARM64 digest `sha256:231ac0a96b60d31589271728ddab6b48d6332ca5cdfc417b790b5a5bd1d64b96` and AMD64 digest `sha256:c6d586a1c34b4b6e72e208b3cfb684e17c28006b1c2d1338895612037088654c`. The ARM64 SBOM lists Alpine `libcrypto3` and `libssl3` at `3.5.9-r2`.
+
+The immutable ARM64 reference is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-fe322fff22f3600553518b0ac0b1bd75e860d8c1-arm64@sha256:231ac0a96b60d31589271728ddab6b48d6332ca5cdfc417b790b5a5bd1d64b96`. The immutable AMD64 reference is `ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-fe322fff22f3600553518b0ac0b1bd75e860d8c1-amd64@sha256:c6d586a1c34b4b6e72e208b3cfb684e17c28006b1c2d1338895612037088654c`. PR #1035 adds a read-only isolation diagnostic to repository tooling; its results do not prove isolation or authorize a write. The image includes the earlier Binary API projection correction from #1037. Limited live reads using the corrected client returned the requested resource and minimal container projections without extra fields; the full listener timed out, so end-to-end live updates remain unverified. Publication does not establish staging, canary acceptance, a running digest, or production deployment; isolation, trusted backup, target-bound readiness, security, and acceptance gates remain open.
+
+## Previous published mainline image — PR #1037 — 2026-12-01
+
+PR #1037 merged as `f915ccc38740ef034d3520967764dfca330cc094`; publisher #46681047868, CI #46681047913, and CodeQL #46681046898 passed. The stable manifest and independent GHCR tag and pinned-digest queries agreed on ARM64 digest `sha256:02b6726eb5e8c4a160dc7ccf44e8b8b25536b8ebe732313789e05315b465ae70`. Its ARM64 SBOM listed Alpine `libcrypto3` and `libssl3` at `3.5.9-r2`. This is publication evidence only.
+
+## Previous published mainline image — PR #1034 — 2026-12-01
 
 PR #1034 merged as `a2c79d5319d667641df1a38fe52b565668cff691` after required PR checks passed. Publisher #46671771288 built and scanned both architectures, published the images, verified detached attestations, and published the stable manifest. The stable manifest and independent GHCR tag and digest resolution agree on ARM64 digest `sha256:9e570a73301955bde61ea620672b97d83332826d0aa6be1b966ce84d0ae1b831`. The ARM64 SBOM records Alpine `libcrypto3` and `libssl3` at `3.5.9-r2`. Post-merge CodeQL #46671770655 passed; main CI #46671771378 was cancelled during its browser job, while the publisher's separate browser verification passed.
 
