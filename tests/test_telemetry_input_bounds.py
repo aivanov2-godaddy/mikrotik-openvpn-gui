@@ -69,7 +69,7 @@ class RouterOSBinaryInputBoundsTests(unittest.TestCase):
         self.assertEqual(words[0], b"/ppp/active/print")
         self.assertEqual(
             words[1],
-            b".proplist=.id,name,address,caller-id,uptime,encoding,service,rx-byte,tx-byte,rx-packet,tx-packet",
+            b"=.proplist=.id,name,address,caller-id,uptime,encoding,service,rx-byte,tx-byte,rx-packet,tx-packet",
         )
         self.assertEqual(words[2], b".tag=1")
 
@@ -159,7 +159,7 @@ class RouterOSBinaryInputBoundsTests(unittest.TestCase):
 
                 self.assertEqual(replies[0].attributes[field], expected)
                 sent_words = decode_words(fake.sent)
-                self.assertEqual(sent_words[:2], [path.encode(), proplist.encode()])
+                self.assertEqual(sent_words[:2], [path.encode(), b"=" + proplist.encode()])
 
     def test_updater_inventory_paths_reject_unreviewed_fields(self) -> None:
         connection = RouterOSBinaryConnection("router.example")
