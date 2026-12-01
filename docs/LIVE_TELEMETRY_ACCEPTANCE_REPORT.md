@@ -1,6 +1,32 @@
 # Live telemetry acceptance status
 
-## Current candidate and RouterOS point read-back — 2026-11-14 04:03–04:12 UTC
+## Current candidate and check-only recovery preflight — 2026-12-01 00:17–00:44 UTC
+
+PR #1003 (`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest
+published application image source. Publisher run #46538486102 succeeded and
+published the immutable ARM64 digest
+`sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
+PR #1004 merged documentation only at `ea59ec4ce4ac8703cbe7c8b69300aedb3ff1a197`;
+main CI #46542526595 and CodeQL #46542525110 passed. Publication is not
+RouterOS deployment evidence.
+
+A TLS-verified RouterOS snapshot at 00:17 UTC found the canary still configured
+with the older PR #894 digest-pinned image and unhealthy lifecycle. Production
+was reported healthy with a good healthcheck, but neither running image digest
+was verified. At 00:44 UTC, a read-only check-only recovery preflight resolved
+the production configured tag to revision
+`8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` and registry digest
+`sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`;
+this did not verify the running digest. The preflight stopped at
+`baseline / canary_not_explicitly_unhealthy` because the required matching
+explicit unhealthy state was not established. Direct private `/healthz` and
+`/readyz` probes returned no HTTP status from the collector host
+(`URLError`). The check-only path made no RouterOS writes, staged no image, and
+did not change production. The #1003 image is not verified as running on
+RouterOS; #927 remains open. These point observations neither identify the
+healthcheck fault nor satisfy canary acceptance.
+
+## Previous candidate and RouterOS point read-back — 2026-11-14 04:03–04:12 UTC
 
 PR #981 (`47dc999e84a33540451ad85e1e217c7c2a89cd03`) is the latest published
 image source. Publisher run #43547973327 passed and published the immutable

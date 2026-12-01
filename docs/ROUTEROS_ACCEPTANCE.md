@@ -15,13 +15,28 @@ do not repeat origin values in reports.
 ## Scope and prerequisites
 
 Compatibility claims are evidence-scoped. CI image build/runtime smoke does not
-prove RouterOS compatibility. PR #981
-(`47dc999e84a33540451ad85e1e217c7c2a89cd03`) is the latest published image.
-Its ARM64 manifest is
-`sha256:89827c2b8a0c9177ca4588890376f136c5789cda787519a13e4a991fed510b6b`.
-Publisher run #43547973327 passed. That registry evidence does not prove
-RouterOS acceptance or that the candidate is running on RouterOS.
-See [`RELEASES.md`](RELEASES.md) for immutable tags and digests.
+prove RouterOS compatibility. PR #1003
+(`1016d3e908d51068ff1feff42235b95e93b3ffaa`) is the latest published
+application image source. Its ARM64 manifest is
+`sha256:63a9379650c5fa325ed2c5a4006a8b35b5d01b6e150bd1281bd4f57fabdb83f2`.
+Publisher run #46538486102 passed. That registry evidence does not prove
+RouterOS acceptance or that the candidate is running on RouterOS. See
+[`RELEASES.md`](RELEASES.md) for immutable tags and digests.
+
+## Latest check-only recovery preflight — 2026-12-01 00:44 UTC
+
+A TLS-verified read-only check resolved the production configured tag to
+revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` and registry manifest
+`sha256:bd787421bfcc6e356ca9b2b05d98ce07f69493c5eefcaef3cdfc20c2c8fcaa5c`;
+this is not a running-digest verification. The canary recovery procedure
+stopped at `baseline / canary_not_explicitly_unhealthy` because its required
+matching explicit unhealthy state was not established. Direct private
+`/healthz` and `/readyz` probes from the collector host returned no HTTP status
+(`URLError`). The check-only path made no RouterOS writes and staged no image.
+The latest published PR #1003 image remains unverified on RouterOS. Keep the
+canary and production deployment gates closed until all existing acceptance
+criteria pass. This point read does not identify the healthcheck fault or
+establish canary acceptance.
 
 ## REST response-shape note
 
