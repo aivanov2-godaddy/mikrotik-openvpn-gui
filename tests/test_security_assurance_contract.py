@@ -674,7 +674,7 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             roadmap,
         )
         self.assertIn(
-            "## Latest published mainline image — PR #1035",
+            "## Latest published mainline image — PR #1042",
             releases,
         )
         self.assertIn(
