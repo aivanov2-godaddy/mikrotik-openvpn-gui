@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr
+from dataclasses import replace
 import io
 import unittest
 from unittest.mock import patch
@@ -244,6 +245,114 @@ class CanaryRecoveryTests(unittest.TestCase):
         )
         self.assertTrue(all(call[1] != "*2" for call in router.calls))
 
+    def test_stopped_canary_passes_check_only_without_writes(self) -> None:
+        router = FakeRouterOS(canary_status="stopped", canary_healthcheck="")
+
+        result = self.run_recovery(router, check_only=True)
+
+        self.assertTrue(result["preflight_passed"])
+        self.assertFalse(result["writes_may_have_started"])
+        self.assertTrue(result["new_backup_receipt_required_before_staging"])
+        self.assertEqual(router.calls, [])
+        self.assertEqual(self.backup_mock.call_count, 2)
+
+    def test_stopped_canary_recovery_skips_stop_and_changes_only_canary(self) -> None:
+        router = FakeRouterOS(canary_status="stopped", canary_healthcheck="")
+        production_before = dict(router.records["*2"])
+
+        result = self.run_recovery(router)
+
+        self.assertTrue(result["recovered"])
+        self.assertTrue(result["production_unchanged_verified"])
+        self.assertEqual(router.records["*1"]["remote-image"], CANDIDATE_IMAGE.removeprefix("ghcr.io/"))
+        self.assertEqual(router.records["*2"], production_before)
+        self.assertEqual(
+            router.calls,
+            [
+                ("patch", "*1", {"remote-image": CANDIDATE_IMAGE.removeprefix("ghcr.io/")}),
+                ("command", "update", "*1"),
+                ("command", "start", "*1"),
+            ],
+        )
+        self.assertTrue(all(call[1] != "*2" for call in router.calls))
+
+    def test_stopped_canary_with_any_healthcheck_result_other_than_unavailable_blocks(self) -> None:
+        for healthcheck in ("good", "failed: prior fault", "unclassified text"):
+            with self.subTest(healthcheck=healthcheck):
+                self.backup_mock.reset_mock()
+                router = FakeRouterOS(canary_status="stopped", canary_healthcheck=healthcheck)
+
+                with self.assertRaises(CanaryRecoveryFailure) as caught:
+                    self.run_recovery(router, check_only=True)
+
+                self.assertEqual(caught.exception.diagnostic.code, "canary_baseline_not_recoverable")
+                self.assertEqual(router.calls, [])
+                self.backup_mock.assert_not_called()
+
+    def test_unhealthy_canary_still_requires_failed_healthcheck_category(self) -> None:
+        router = FakeRouterOS(canary_healthcheck="")
+
+        with self.assertRaises(CanaryRecoveryFailure) as caught:
+            self.run_recovery(router, check_only=True)
+
+        self.assertEqual(caught.exception.diagnostic.code, "canary_baseline_not_recoverable")
+        self.assertEqual(router.calls, [])
+        self.backup_mock.assert_not_called()
+
+    def test_rest_binary_lifecycle_disagreement_blocks_stopped_canary_before_backup(self) -> None:
+        router = FakeRouterOS(canary_status="stopped", canary_healthcheck="")
+        reader = fake_runtime_reader(router)
+
+        def running_binary_view(_settings: CanaryRecoverySettings):
+            records = reader(_settings)
+            records[CANARY_CONTAINER] = replace(records[CANARY_CONTAINER], lifecycle="running")
+            return records
+
+        with self.assertRaises(CanaryRecoveryFailure) as caught:
+            self.run_recovery(router, runtime_reader=running_binary_view, check_only=True)
+
+        self.assertEqual(caught.exception.diagnostic.code, "canary_baseline_not_recoverable")
+        self.assertEqual(router.calls, [])
+        self.backup_mock.assert_not_called()
+
+    def test_rest_binary_healthcheck_disagreement_blocks_stopped_canary_before_backup(self) -> None:
+        router = FakeRouterOS(canary_status="stopped", canary_healthcheck="")
+        reader = fake_runtime_reader(router)
+
+        def non_unavailable_binary_view(_settings: CanaryRecoverySettings):
+            records = reader(_settings)
+            records[CANARY_CONTAINER] = replace(
+                records[CANARY_CONTAINER], healthcheck_categories=("other",)
+            )
+            return records
+
+        with self.assertRaises(CanaryRecoveryFailure) as caught:
+            self.run_recovery(router, runtime_reader=non_unavailable_binary_view, check_only=True)
+
+        self.assertEqual(caught.exception.diagnostic.code, "canary_baseline_not_recoverable")
+        self.assertEqual(router.calls, [])
+        self.backup_mock.assert_not_called()
+
+    def test_stopped_canary_that_changes_state_before_write_blocks_apply(self) -> None:
+        router = FakeRouterOS(canary_status="stopped", canary_healthcheck="")
+        read_count = 0
+
+        def running_before_write(_settings: CanaryRecoverySettings):
+            nonlocal read_count
+            read_count += 1
+            if read_count == 2:
+                router.records["*1"].update(
+                    {"status": "running", "healthy": "true", "healthcheck-status": "good"}
+                )
+            return fake_runtime_reader(router)(_settings)
+
+        with self.assertRaises(CanaryRecoveryFailure) as caught:
+            self.run_recovery(router, runtime_reader=running_before_write)
+
+        self.assertEqual(caught.exception.diagnostic.code, "canary_baseline_not_recoverable")
+        self.assertEqual(router.calls, [])
+        self.assertEqual(self.backup_mock.call_count, 1)
+
     def test_production_healthcheck_missing_or_failed_blocks_before_backup_or_writes(self) -> None:
         router = FakeRouterOS(production_healthcheck="failed: old check")
 
@@ -272,7 +381,7 @@ class CanaryRecoveryTests(unittest.TestCase):
         with self.assertRaises(CanaryRecoveryFailure) as caught:
             self.run_recovery(router)
 
-        self.assertEqual(caught.exception.diagnostic.code, "canary_not_explicitly_unhealthy")
+        self.assertEqual(caught.exception.diagnostic.code, "canary_baseline_not_recoverable")
         self.assertEqual(router.calls, [])
         self.backup_mock.assert_not_called()
 
@@ -292,7 +401,7 @@ class CanaryRecoveryTests(unittest.TestCase):
         with self.assertRaises(CanaryRecoveryFailure) as caught:
             self.run_recovery(router, runtime_reader=healthy_before_write)
 
-        self.assertEqual(caught.exception.diagnostic.code, "canary_not_explicitly_unhealthy")
+        self.assertEqual(caught.exception.diagnostic.code, "canary_baseline_not_recoverable")
         self.assertEqual(router.calls, [])
         self.assertEqual(self.backup_mock.call_count, 1)
 
@@ -349,7 +458,11 @@ class CanaryRecoveryTests(unittest.TestCase):
         self.assertEqual(router.calls, [])
 
     def test_failed_candidate_healthcheck_requires_manual_recovery_without_rollback(self) -> None:
-        router = FakeRouterOS(canary_fails_after_start=True)
+        router = FakeRouterOS(
+            canary_status="stopped",
+            canary_healthcheck="",
+            canary_fails_after_start=True,
+        )
 
         with self.assertRaises(CanaryRecoveryFailure) as caught:
             self.run_recovery(router)
@@ -363,7 +476,6 @@ class CanaryRecoveryTests(unittest.TestCase):
         self.assertEqual(
             [(call[0], call[1], call[2]) for call in router.calls],
             [
-                ("command", "stop", "*1"),
                 ("patch", "*1", {"remote-image": CANDIDATE_IMAGE.removeprefix("ghcr.io/")}),
                 ("command", "update", "*1"),
                 ("command", "start", "*1"),

@@ -143,10 +143,10 @@ to stage the candidate. A preflight failure makes zero RouterOS writes. Do not
 use this controller to repair an unhealthy canary: restore and verify a known
 healthy rollback baseline first.
 
-### Recovering an unhealthy canary baseline
+### Recovering an unhealthy or stopped canary baseline
 
 `scripts.recover_routeros_canary_baseline` is a separate, fixed-target recovery
-controller for an unhealthy canary. It never invokes the general deployer's
+controller for an unhealthy or stopped canary. It never invokes the general deployer's
 automatic rollback, because that rollback could restore the known-unhealthy
 canary image. Its required mode is either `--check-only` or `--apply`; there is
 no implicit write mode. Check-only verifies that the healthy production
@@ -157,9 +157,10 @@ repeats the critical reads immediately before a possible write. It does not
 change RouterOS.
 
 The apply mode repeats those preconditions and targets only the fixed canary
-container. It stops that container, sets its image to the exact production
-candidate digest, updates it, and starts it. It requires RouterOS to report an
-explicitly good healthcheck from both REST and the Binary API, verifies the
+container. If the canary is already stopped, it leaves it stopped until the
+candidate is set; otherwise, it stops the canary first. It then sets the image
+to the exact production candidate digest, updates it, and starts it. It requires
+RouterOS to report an explicitly good healthcheck from both REST and the Binary API, verifies the
 canary `/readyz` revision, and confirms production stayed unchanged. Production
 is never a write target. A post-write failure returns
 `result=recovery_unverified`; it does not roll back to the unhealthy image.
@@ -167,11 +168,13 @@ Stop and investigate before retrying. After a successful recovery, create and
 verify a fresh encrypted backup receipt for the now-healthy canary before
 running the normal stage controller.
 
-Recovery is refused unless both REST and Binary API independently classify the
-canary as unhealthy and both report a failed healthcheck before the first
-write. A healthy, stopped, or unknown canary is not an eligible recovery
-target. The unhealthy state is checked again immediately before the write to
-catch a concurrent recovery or operator change.
+Recovery is refused unless REST and Binary API agree before the first write on
+one of two baselines: both classify the canary as unhealthy and both report a
+failed healthcheck, or both classify it as stopped and both report only an
+unavailable healthcheck. Mixed lifecycle states, other stopped healthcheck
+categories, and unknown or healthy baselines are rejected. The eligible state
+is checked again immediately before the write to catch a concurrent recovery
+or operator change.
 
 This recovery does not diagnose or override a RouterOS healthcheck command, and
 it does not satisfy candidate soak, rollback rehearsal, security review, or
@@ -194,7 +197,8 @@ Only after reviewing the successful check-only result and confirming the
 preconditions above, use the same command with `--apply` instead of
 `--check-only`. The failure diagnostic uses schema
 `mikrotik-canary-baseline-recovery-diagnostic-v1` and contains only allowlisted
-phase/code values plus write and production-verification state.
+phase/code values (including `canary_baseline_not_recoverable`) plus write and
+production-verification state.
 
 Failures exit with code 2 and write one allowlisted JSON diagnostic to stderr
 using schema `mikrotik-canary-stage-diagnostic-v1`. Its `phase` and `code`
