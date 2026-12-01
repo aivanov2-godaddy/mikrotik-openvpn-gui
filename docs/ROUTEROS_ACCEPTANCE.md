@@ -44,6 +44,22 @@ canary acceptance.
 
 A paired read-only REST and Binary API classification at 02:08 UTC found the canary stopped, with healthcheck status unavailable in both views. Production was running with a good healthcheck in both. The check-only recovery block therefore reflects a stopped canary, not an explicit unhealthy healthcheck signal. The cause of the stop remains unknown; no RouterOS settings were changed.
 
+## Recovery controller update — 2026-12-01 03:09 UTC
+
+PR #1007 merged as `aeced8293534074b652dfcdc4609eac2ad3d4074` after all required
+PR checks passed. The baseline recovery controller now accepts a stopped
+canary only when REST and Binary API both report `stopped` and an unavailable
+healthcheck, and it repeats that test before any write. Unhealthy recovery
+still requires both APIs to report unhealthy with a failed healthcheck. The
+controller remains fixed to canary and retains its exact candidate digest,
+production health/readiness and identity, encrypted backup, drift, and
+post-write verification gates. No RouterOS change or image publication
+occurred in this merge. Post-merge CodeQL #46566482873 passed; main CI
+#46566483471 was still running when recorded. There was no live RouterOS
+read after 02:08 UTC, so the paired state above is historical and has not been
+reconfirmed. Issue #927 remains open; this code merge does not pass canary
+acceptance or authorize production promotion by itself.
+
 ## REST response-shape note
 
 A live TLS-verified read found `/rest/system/resource` returned one JSON object,
