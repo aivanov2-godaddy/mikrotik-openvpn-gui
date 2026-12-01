@@ -1,6 +1,16 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 
+// The shared mock server can retain older sessions with the same RouterOS ID.
+// Keep this visual comparison independent of other tests and the server clock.
+const screenshotConnection = {
+  id: 1, session_id: '*A1', vpn_user: 'user-two', source_address: '198.51.100.40',
+  vpn_address: '198.18.0.48', encoding: 'AES-256-GCM/[user-two-digest]',
+  connected_at: Date.parse('2026-11-11T05:35:00Z') / 1000,
+  last_seen_at: Date.parse('2026-11-11T05:36:00Z') / 1000,
+  disconnected_at: null, rx_bytes: 69988, tx_bytes: 192156,
+};
+
 const views = [
   { name: 'Dashboard', heading: 'VPN at a glance', target: 'overview' },
   { name: 'VPN Users', heading: 'VPN Users', target: 'vpn-users' },
@@ -65,12 +75,28 @@ test.beforeEach(async ({ page }, testInfo) => {
     contentType: 'application/json',
     body: JSON.stringify({ transport: 'sse', socketio_enabled: false }),
   }));
+  if (testInfo.title === 'Connections renders consistently') {
+    await page.route('**/api/status', async (route) => {
+      const response = await route.fetch();
+      const payload = await response.json();
+      payload.connections = [screenshotConnection];
+      await route.fulfill({ response, json: payload });
+    });
+  }
   await page.goto('/login');
   await page.getByLabel('Login').fill('admin');
   await page.getByLabel('Password').fill('routerpass');
   await page.getByRole('button', { name: 'Connect' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'VPN at a glance' })).toBeVisible();
+});
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.title === 'Connections renders consistently') {
+    // Let in-flight status interception finish before Playwright closes the
+    // page and disposes its responses; do not hide errors from the handler.
+    await page.unrouteAll({ behavior: 'wait' });
+  }
 });
 
 for (const view of views) {
@@ -81,6 +107,10 @@ for (const view of views) {
 
     await expect(page.getByRole('heading', { name: view.heading, exact: true })).toBeVisible();
     await expect(page.locator(`[data-view="${view.target}"]`)).toBeVisible();
+    if (view.target === 'live-sessions') {
+      await page.evaluate((connection) => renderConnectionHistory([connection]), screenshotConnection);
+      await expect(page.locator('[data-connection-row]')).toHaveCount(1);
+    }
     if (view.target === 'overview') {
       const logo = page.getByRole('img', { name: 'OpenVPN', exact: true });
       await expect(logo).toBeVisible();

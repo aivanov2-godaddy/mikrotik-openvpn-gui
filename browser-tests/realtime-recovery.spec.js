@@ -115,15 +115,32 @@ test('a failed status poll does not mark a recent Socket.IO snapshot as delayed'
   ))).toBe(true);
   await expect.poll(() => statusPolls).toBeGreaterThan(0);
 
+  // A RouterOS session ID may reappear after an earlier connection ended.
+  // Only the current row should receive the transient syncing marker.
+  await page.evaluate(() => renderConnectionHistory([
+    { id: 1, session_id: '*A1', vpn_user: 'user-two', connected_at: 1700000000,
+      last_seen_at: 1700000060, disconnected_at: 1700000060 },
+    { id: 2, session_id: '*A1', vpn_user: 'user-two', connected_at: 1700000100,
+      last_seen_at: 1700000160, disconnected_at: null },
+  ]));
+  const historyRows = page.locator('[data-connection-row][data-router-session-id="*A1"]');
+  const previousHistoryRow = page.locator('[data-connection-row][data-router-session-id="*A1"][data-connected-at="1700000000"]');
+  const previousEndedAt = await previousHistoryRow.locator('td:nth-child(2) small').textContent();
+  await expect(historyRows).toHaveCount(2);
+  await expect(page.locator('[data-connection-row][data-router-session-id="*A1"][data-history-live="true"]')).toHaveCount(1);
   await page.evaluate(() => window.__liveTestSocket.handlers.get('telemetry.snapshot')({
     payload: { sessions: [] },
   }));
   const indicators = liveIndicatorLabels(page);
   await expect(indicators).toHaveText(['Live · SOCKETIO', 'Live · SOCKETIO']);
   await page.getByRole('link', { name: 'Connections', exact: true }).click();
-  const staleHistoryRow = page.locator('[data-router-session-id="*A1"]');
+  const staleHistoryRow = page.locator('[data-connection-row][data-router-session-id="*A1"][data-connected-at="1700000100"]');
+  await expect(staleHistoryRow).toHaveCount(1);
   await expect(staleHistoryRow.locator('.history-status')).toHaveText('Ended');
   await expect(staleHistoryRow.locator('td:nth-child(2) small')).toHaveText('Ended · syncing history');
+  await expect(historyRows).toHaveCount(2);
+  await expect(previousHistoryRow.locator('.history-status')).toHaveText('Ended');
+  await expect(previousHistoryRow.locator('td:nth-child(2) small')).toHaveText(previousEndedAt);
 
   await expect.poll(() => statusPolls, { timeout: 8000 }).toBeGreaterThan(1);
   await expect(indicators).toHaveText(['Live · SOCKETIO', 'Live · SOCKETIO']);
