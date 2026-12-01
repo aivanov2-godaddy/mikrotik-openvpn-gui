@@ -113,8 +113,24 @@ def settings() -> PromotionSettings:
     )
 
 
+class PromotionIsolationGateTests(unittest.TestCase):
+    def test_check_only_and_apply_block_unverified_isolation_without_writes(self) -> None:
+        for check_only in (False, True):
+            with self.subTest(check_only=check_only):
+                router = FakeRouterOS()
+                router.records["*2"]["interface"] = "different-interface"
+                with self.assertRaisesRegex(DeploymentError, "isolation_unverified"):
+                    promote({}, settings(), client=router, ready_probe=lambda *_: True,
+                            clock=lambda: NOW, check_only=check_only)
+                self.assertEqual(router.calls, [])
+
+
 class PromotionTests(unittest.TestCase):
     def setUp(self) -> None:
+        isolation = patch("scripts.promote_routeros_release._assert_isolation_verified")
+        isolation.start()
+        self.addCleanup(isolation.stop)
+
         def resolve(image: str, *, timeout: float) -> str | None:
             self.assertGreater(timeout, 0)
             if image in (PRIOR_IMAGE, PRIOR_IMAGE.removeprefix("ghcr.io/")):

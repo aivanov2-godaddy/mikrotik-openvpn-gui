@@ -107,15 +107,27 @@ change.
 
 ### Guarded single-router canary staging
 
-Use `scripts/stage_routeros_canary.py` for a candidate on the fixed
-`vpn-dashboard-canary` container. It refuses staging unless the canary and
-production are both healthy and report the expected `/readyz` revision, the
-canary rollback image is already digest-pinned, and a recent encrypted backup
-receipt matches that exact image and backup file. The controller rechecks both
-containers immediately before staging, verifies the candidate readiness, and
-restores the exact prior canary image if candidate readiness fails. It never
-targets the production container; production remains governed by the separate
-acceptance-gated promotion procedure.
+**Staging, canary baseline recovery, and production promotion are temporarily disabled**, including
+`--check-only` and apply. These modes fail
+before any RouterOS write with `isolation_unverified`: the controller cannot yet
+verify the canary's interface, storage, and referenced configuration against
+production. [#1019](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1019)
+tracks the missing isolation evidence. Readiness is tracked separately in
+[#1017](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1017). Do not bypass the guard or interpret it
+as a successful preflight.
+
+When a reviewed isolation proof is implemented, staging must also require
+healthy, ready baselines, an exact pinned rollback image, a valid backup receipt,
+and candidate readiness. An unchanged container ID, image, and health signal
+alone do not prove isolation or exclude configuration races.
+
+The generic `deploy_routeros_release.py` CLI also refuses write operations for
+`vpn-dashboard-canary` and `vpn-dashboard-production`; its read-only
+`--current-image` remains available. This is an operator safeguard for these
+exact names, not an authorization boundary: renamed containers, direct API
+access, and internal callers can bypass it. Promotion retains separate acceptance and rollback gates, but its isolation
+dependencies are also unverified. RouterOS scripts and direct API access are
+not blocked by these local controller gates.
 
 **Do not run** `scripts/routeros/backup-before-update.rsc.example` while
 [#1016](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1016)
@@ -141,8 +153,8 @@ identity used for staging must be authorized for container lifecycle updates
 and local receipt reads. Supply `ROUTEROS_REST_CA_PEM` and
 `ROUTEROS_READY_CA_PEM` as PEM text when the local trust store does not already
 trust the relevant certificates. Readiness URLs must end in `/readyz`; plain
-HTTP is allowed only for RFC1918 IPv4 on port 8080. Check the gates without
-changing RouterOS first:
+HTTP is allowed only for RFC1918 IPv4 on port 8080. Once the isolation gate is resolved and the controller updated, check the gates
+without changing RouterOS first:
 
 ```powershell
 python -m scripts.stage_routeros_canary --image ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:sha-<40-character-commit>-arm64@sha256:<64-hex-digest> --check-only
@@ -154,6 +166,8 @@ use this controller to repair an unhealthy canary: restore and verify a known
 healthy rollback baseline first.
 
 ### Recovering an unhealthy or stopped canary baseline
+
+The isolation gate above currently blocks both recovery modes.
 
 `scripts.recover_routeros_canary_baseline` is a separate, fixed-target recovery
 controller for an unhealthy or stopped canary. It never invokes the general deployer's
