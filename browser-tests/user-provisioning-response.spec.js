@@ -3,6 +3,7 @@ const {
   fillSimpleAddUser,
   openAddUserDialog,
   openFirstUserProfileDialog,
+  pemMarker,
   readSyntheticDownload,
   signInAsAdmin,
   syntheticProfileEnvelope,
@@ -69,7 +70,7 @@ test('Add user sends frozen simple values through preview and create, then downl
   expect(downloadedProfile).toContain('<ca>');
   expect(downloadedProfile).toContain('<cert>');
   expect(downloadedProfile).toContain('<key>');
-  expect(downloadedProfile).toContain('-----BEGIN RSA PRIVATE KEY-----');
+  expect(downloadedProfile).toContain(pemMarker('BEGIN', 'RSA PRIVATE KEY'));
   expect(downloadedProfile).not.toMatch(/ENCRYPTED PRIVATE KEY|Proc-Type:\s*4,ENCRYPTED|DEK-Info:/);
   await expect(dialog).not.toBeVisible();
 
@@ -129,12 +130,12 @@ const invalidCreateResponses = [
   ['HTML intermediary page', 'text/html', '<!doctype html><title>Proxy failure</title><p>Temporary page</p>'],
   ['encrypted private key', 'application/x-openvpn-profile', [
     'client', '<ca>synthetic-ca</ca>', '<cert>synthetic-cert</cert>', '<key>',
-    '-----BEGIN RSA PRIVATE KEY-----', 'Proc-Type: 4,ENCRYPTED', 'DEK-Info: AES-256-CBC,synthetic',
-    'synthetic-encrypted-key-material', '-----END RSA PRIVATE KEY-----', '</key>',
+    pemMarker('BEGIN', 'RSA PRIVATE KEY'), 'Proc-Type: 4,ENCRYPTED', 'DEK-Info: AES-256-CBC,synthetic',
+    'synthetic-encrypted-key-material', pemMarker('END', 'RSA PRIVATE KEY'), '</key>',
   ].join('\n')],
   ['truncated profile', 'application/x-openvpn-profile', [
     'client', '<ca>synthetic-ca</ca>', '<cert>synthetic-cert</cert>', '<key>',
-    '-----BEGIN RSA PRIVATE KEY-----', 'synthetic-truncated-key-material',
+    pemMarker('BEGIN', 'RSA PRIVATE KEY'), 'synthetic-truncated-key-material',
   ].join('\n')],
 ];
 

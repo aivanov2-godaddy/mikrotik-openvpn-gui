@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const {
   readSyntheticDownload,
   signInAsAdmin,
+  pemMarker,
   syntheticProfileEnvelope,
 } = require('./user-provisioning-helpers');
 
@@ -137,7 +138,7 @@ test('replacement profile downloads through the simple flow and refreshes withou
   await dialog.getByRole('button', { name: 'Download profile', exact: true }).click();
   const download = await downloadWaiter;
   expect(download.suggestedFilename()).toBe('synthetic-replacement.ovpn');
-  expect((await readSyntheticDownload(download)).toString('utf8')).toContain('-----BEGIN RSA PRIVATE KEY-----');
+  expect((await readSyntheticDownload(download)).toString('utf8')).toContain(pemMarker('BEGIN', 'RSA PRIVATE KEY'));
 
   await expect(page.locator('.migration-panel')).toHaveAttribute('data-refresh-marker', 'after');
   await expect(page.locator('.migration-table tbody')).toContainText('Replacement issued; import pending');

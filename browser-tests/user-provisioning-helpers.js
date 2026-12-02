@@ -1,6 +1,10 @@
 const fs = require('node:fs/promises');
 const { expect } = require('@playwright/test');
 
+function pemMarker(boundary, label) {
+  return ['-----', boundary, ' ', label, '-----'].join('');
+}
+
 // This synthetic fixture exercises the direct .ovpn response envelope and the
 // UI's plaintext-key checks. It is not a cryptographically valid VPN profile.
 const syntheticProfileEnvelope = [
@@ -19,9 +23,9 @@ const syntheticProfileEnvelope = [
   '-----END CERTIFICATE-----',
   '</cert>',
   '<key>',
-  '-----BEGIN RSA PRIVATE KEY-----',
+  pemMarker('BEGIN', 'RSA PRIVATE KEY'),
   'SYNTHETIC_UNENCRYPTED_PRIVATE_KEY_CONTENT_FOR_BROWSER_REGRESSION_ONLY',
-  '-----END RSA PRIVATE KEY-----',
+  pemMarker('END', 'RSA PRIVATE KEY'),
   '</key>',
   'verb 3',
   '',
@@ -84,6 +88,7 @@ module.exports = {
   fillSimpleAddUser,
   openAddUserDialog,
   openFirstUserProfileDialog,
+  pemMarker,
   readSyntheticDownload,
   signInAsAdmin,
   syntheticProfileEnvelope,

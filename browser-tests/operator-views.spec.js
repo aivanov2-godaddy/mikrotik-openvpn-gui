@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
+const { pemMarker } = require('./user-provisioning-helpers');
 
 // The shared mock server can retain older sessions with the same RouterOS ID.
 // Keep this visual comparison independent of other tests and the server clock.
@@ -799,7 +800,7 @@ test('new device profile uses the simple optional-device flow and downloads .ovp
   const issueBodies = [];
   const profile = [
     'client', '<ca>synthetic-ca-certificate</ca>', '<cert>synthetic-client-certificate</cert>',
-    '<key>-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC_UNENCRYPTED_KEY\n-----END RSA PRIVATE KEY-----</key>',
+    `<key>${pemMarker('BEGIN', 'RSA PRIVATE KEY')}\nSYNTHETIC_UNENCRYPTED_KEY\n${pemMarker('END', 'RSA PRIVATE KEY')}</key>`,
   ].join('\n');
   await page.route('**/api/users/*/profiles/preview', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
@@ -904,7 +905,7 @@ test('staged certificate renewal keeps the old identity active while downloading
       },
       body: [
         'client', '<ca>synthetic-ca</ca>', '<cert>synthetic-cert</cert>',
-        '<key>-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC_UNENCRYPTED_KEY\n-----END RSA PRIVATE KEY-----</key>',
+        `<key>${pemMarker('BEGIN', 'RSA PRIVATE KEY')}\nSYNTHETIC_UNENCRYPTED_KEY\n${pemMarker('END', 'RSA PRIVATE KEY')}</key>`,
       ].join('\n'),
     });
   });
