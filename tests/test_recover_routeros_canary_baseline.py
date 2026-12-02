@@ -81,6 +81,7 @@ class FakeRouterOS:
         production_healthcheck: str = "good",
         canary_fails_after_start: bool = False,
         production_drifts_after_start: bool = False,
+        canary_identity_replaced_after_stop: bool = False,
     ) -> None:
         self.records: dict[str, dict[str, object]] = {
             "*1": {
@@ -103,12 +104,14 @@ class FakeRouterOS:
         self.calls: list[tuple[str, str, object]] = []
         self.canary_fails_after_start = canary_fails_after_start
         self.production_drifts_after_start = production_drifts_after_start
+        self.canary_identity_replaced_after_stop = canary_identity_replaced_after_stop
+        self.replaced_ids: dict[str, str] = {}
 
     def containers(self) -> list[dict[str, object]]:
         return [dict(record) for record in self.records.values()]
 
     def container(self, container_id: str) -> dict[str, object]:
-        return dict(self.records[container_id])
+        return dict(self.records[self.replaced_ids.get(container_id, container_id)])
 
     def patch_container(self, container_id: str, values: dict[str, object]) -> None:
         self.calls.append(("patch", container_id, dict(values)))
@@ -119,6 +122,12 @@ class FakeRouterOS:
         record = self.records[container_id]
         if command == "stop":
             record.update({"status": "stopped", "healthy": "false"})
+            if container_id == "*1" and self.canary_identity_replaced_after_stop:
+                replacement = dict(record)
+                replacement[".id"] = "*replacement"
+                del self.records[container_id]
+                self.records["*replacement"] = replacement
+                self.replaced_ids[container_id] = "*replacement"
         elif command == "start":
             if self.canary_fails_after_start:
                 record.update(
@@ -328,6 +337,20 @@ class CanaryRecoveryTests(unittest.TestCase):
                 ("command", "start", "*1"),
             ],
         )
+        self.assertTrue(all(call[1] != "*2" for call in router.calls))
+
+    def test_canary_identity_replacement_after_stop_blocks_candidate_writes(self) -> None:
+        router = FakeRouterOS(canary_identity_replaced_after_stop=True)
+
+        with self.assertRaises(CanaryRecoveryFailure) as caught:
+            self.run_recovery(router)
+
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.result, "recovery_unverified")
+        self.assertEqual(diagnostic.code, "candidate_update_failed")
+        self.assertTrue(diagnostic.router_writes_may_have_started)
+        self.assertTrue(diagnostic.manual_recovery_required)
+        self.assertEqual(router.calls, [("command", "stop", "*1")])
         self.assertTrue(all(call[1] != "*2" for call in router.calls))
 
     def test_stopped_canary_passes_check_only_without_writes(self) -> None:

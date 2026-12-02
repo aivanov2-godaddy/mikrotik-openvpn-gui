@@ -17,6 +17,7 @@ from scripts.deploy_routeros_release import (
     RouterOSRest,
     _wait_for,
     _status,
+    _deploy,
     current_image,
     deploy,
     main,
@@ -33,6 +34,14 @@ NEW_RELATIVE_IMAGE = NEW_IMAGE.removeprefix("ghcr.io/")
 
 
 class ManagedContainerCLITests(unittest.TestCase):
+    def test_generic_deploy_api_rejects_managed_container_names_before_router_access(self) -> None:
+        for name in ("vpn-dashboard-canary", "vpn-dashboard-production"):
+            with self.subTest(name=name):
+                router = FakeRouterOS()
+                with self.assertRaisesRegex(DeploymentError, "guarded stage/recovery or promotion controller"):
+                    deploy(replace(settings(), container_name=name), router)
+                self.assertEqual(router.calls, [])
+
     def test_generic_cli_rejects_managed_container_writes(self) -> None:
         for name in ("vpn-dashboard-canary", "vpn-dashboard-production"):
             with self.subTest(name=name):
@@ -155,6 +164,55 @@ class TargetIdentityTests(unittest.TestCase):
                     with self.assertRaises(DeploymentError):
                         deploy(settings(), router)
                 self.assertEqual(router.calls, [])
+
+    def test_target_replacement_after_stop_blocks_the_next_mutation(self) -> None:
+        class ReplacedAfterStop(FakeRouterOS):
+            def command(self, command: str, container_id: str) -> None:
+                super().command(command, container_id)
+                if command == "stop":
+                    self.record[".id"] = "*2"
+
+        router = ReplacedAfterStop()
+        with self.assertRaisesRegex(DeploymentError, "target changed before mutation"):
+            deploy(settings(), router, auto_rollback=False)
+        self.assertEqual(router.calls, [("command", "stop", "*1")])
+
+    def test_managed_controller_rechecks_isolation_before_every_container_mutation(self) -> None:
+        router = FakeRouterOS()
+        router.record["name"] = "vpn-dashboard-canary"
+        isolation_guard = Mock()
+
+        _deploy(
+            replace(settings(), container_name="vpn-dashboard-canary"),
+            router,
+            expected_container_id="*1",
+            managed_controller=True,
+            isolation_guard=isolation_guard,
+            auto_rollback=False,
+        )
+
+        self.assertEqual(isolation_guard.call_count, 4)
+        self.assertEqual(
+            [entry[1] for entry in router.calls if entry[0] == "command"],
+            ["stop", "update", "start"],
+        )
+
+    def test_managed_controller_stops_mutating_after_isolation_recheck_fails(self) -> None:
+        router = FakeRouterOS()
+        router.record["name"] = "vpn-dashboard-canary"
+        isolation_guard = Mock(side_effect=[None, DeploymentError("isolation unverified")])
+
+        with self.assertRaisesRegex(DeploymentError, "isolation unverified"):
+            _deploy(
+                replace(settings(), container_name="vpn-dashboard-canary"),
+                router,
+                expected_container_id="*1",
+                managed_controller=True,
+                isolation_guard=isolation_guard,
+                auto_rollback=False,
+            )
+
+        self.assertEqual(router.calls, [("command", "stop", "*1")])
 
 
 class EmptyStopRouterOS(FakeRouterOS):

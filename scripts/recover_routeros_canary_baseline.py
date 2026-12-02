@@ -29,6 +29,7 @@ if __package__ in {None, ""}:
         DeploymentError,
         DeploymentSettings,
         _assert_isolation_verified,
+        _assert_target_state,
         RouterOSRest,
         _find_target,
         _image,
@@ -52,6 +53,7 @@ else:
         DeploymentError,
         DeploymentSettings,
         _assert_isolation_verified,
+        _assert_target_state,
         RouterOSRest,
         _find_target,
         _image,
@@ -608,17 +610,52 @@ def recover_canary_baseline(
         writes_may_have_started = True
         production_unchanged_verified = None
         if _status(canary_prewrite) != "stopped":
+            _assert_target_state(
+                client,
+                container_name=CANARY_CONTAINER,
+                expected_container_id=canary_id,
+                expected_image=canary_image,
+                expected_status=_status(canary_prewrite),
+                isolation_guard=_assert_isolation_verified,
+            )
             client.command("stop", canary_id)
             _wait_stopped_after_command(client, canary_id, settings)
 
         code = "candidate_update_failed"
+        _assert_target_state(
+            client,
+            container_name=CANARY_CONTAINER,
+            expected_container_id=canary_id,
+            expected_image=canary_image,
+            expected_status="stopped",
+            isolation_guard=_assert_isolation_verified,
+            allow_confirmed_empty_stop=True,
+        )
         client.patch_container(canary_id, {"remote-image": candidate})
+        _assert_target_state(
+            client,
+            container_name=CANARY_CONTAINER,
+            expected_container_id=canary_id,
+            expected_image=candidate,
+            expected_status="stopped",
+            isolation_guard=_assert_isolation_verified,
+            allow_confirmed_empty_stop=True,
+        )
         client.command("update", canary_id)
         _wait_stopped_after_command(client, canary_id, settings)
         updated = client.container(canary_id)
         if _registry_relative_image(_image(updated)) != candidate:
             raise DeploymentError("RouterOS did not configure the exact immutable candidate")
 
+        _assert_target_state(
+            client,
+            container_name=CANARY_CONTAINER,
+            expected_container_id=canary_id,
+            expected_image=candidate,
+            expected_status="stopped",
+            isolation_guard=_assert_isolation_verified,
+            allow_confirmed_empty_stop=True,
+        )
         client.command("start", canary_id)
         code = "candidate_healthcheck_failed"
         ready_record = _wait_candidate_healthy(

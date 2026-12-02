@@ -156,6 +156,40 @@ class PromotionTests(unittest.TestCase):
             repr(replace(settings(), external_review_report="C:/private-report-location/review.pdf")),
         )
 
+    def test_promotion_rejects_noncanonical_container_names_before_evidence_or_router_access(self) -> None:
+        router = FakeRouterOS()
+        with patch("scripts.promote_routeros_release.evaluate") as evaluator:
+            with self.assertRaisesRegex(DeploymentError, "fixed RouterOS canary and production targets"):
+                promote(
+                    {},
+                    replace(settings(), production_container="vpn-dashboard-production-copy"),
+                    client=router,
+                    ready_probe=lambda *_: True,
+                    clock=lambda: NOW,
+                )
+        evaluator.assert_not_called()
+        self.assertEqual(router.calls, [])
+
+    def test_promotion_binds_deployment_to_the_checked_production_id(self) -> None:
+        router = FakeRouterOS()
+        with (
+            patch("scripts.promote_routeros_release.evaluate", return_value=(0, deepcopy(REPORT))),
+            patch("scripts.promote_routeros_release._verify_staged_record"),
+            patch("scripts.promote_routeros_release._write_last_good"),
+            patch("scripts.promote_routeros_release._deploy", return_value="b" * 40) as deploy_candidate,
+        ):
+            revision = promote(
+                {"private": "evidence"},
+                settings(),
+                client=router,
+                ready_probe=lambda *_: True,
+                clock=lambda: NOW,
+            )
+
+        self.assertEqual(revision, "b" * 40)
+        self.assertEqual(deploy_candidate.call_args.kwargs["expected_container_id"], "*2")
+        self.assertIs(deploy_candidate.call_args.kwargs["managed_controller"], True)
+
     def test_passing_fresh_evidence_and_matching_router_promotes_candidate(self) -> None:
         router = FakeRouterOS()
         with (
