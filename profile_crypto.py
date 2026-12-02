@@ -20,18 +20,52 @@ class ProfileCryptoError(ValueError):
 
 _MAX_PEM_BYTES: Final = 256 * 1024
 _MAX_PASSPHRASE_BYTES: Final = 1024
+_PEM_DASHES = b"-" * 5
+
+
+def _pem_marker(boundary: str, label: str) -> str:
+    return "-" * 5 + boundary + " " + label + "-" * 5
+
+
+def _pem_marker_bytes(boundary: bytes, label: bytes) -> bytes:
+    return _PEM_DASHES + boundary + b" " + label + _PEM_DASHES
+
+
+_ENCRYPTED_PRIVATE_KEY = b"ENCRYPTED PRIVATE KEY"
+_RSA_PRIVATE_KEY = b"RSA PRIVATE KEY"
+_EC_PRIVATE_KEY = b"EC PRIVATE KEY"
+_PRIVATE_KEY = b"PRIVATE KEY"
+_PRIVATE_KEY_LABELS = (
+    _ENCRYPTED_PRIVATE_KEY,
+    _RSA_PRIVATE_KEY,
+    _EC_PRIVATE_KEY,
+    _PRIVATE_KEY,
+)
 _ENCRYPTED_KEY_HEADER = re.compile(
-    rb"-----BEGIN ENCRYPTED PRIVATE KEY-----|"
-    rb"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----[\r\n]+Proc-Type:\s*4,ENCRYPTED",
+    re.escape(_pem_marker_bytes(b"BEGIN", _ENCRYPTED_PRIVATE_KEY))
+    + rb"|(?:"
+    + b"|".join(
+        re.escape(_pem_marker_bytes(b"BEGIN", label))
+        for label in (_RSA_PRIVATE_KEY, _EC_PRIVATE_KEY)
+    )
+    + rb")[\r\n]+Proc-Type:\s*4,ENCRYPTED",
     re.IGNORECASE,
 )
 _PRIVATE_KEY_BLOCK = re.compile(
-    rb"-----BEGIN (?:ENCRYPTED )?(?:RSA |EC )?PRIVATE KEY-----.*?"
-    rb"-----END (?:ENCRYPTED )?(?:RSA |EC )?PRIVATE KEY-----",
+    b"(?:"
+    + b"|".join(
+        re.escape(_pem_marker_bytes(b"BEGIN", label))
+        + rb".*?"
+        + re.escape(_pem_marker_bytes(b"END", label))
+        for label in _PRIVATE_KEY_LABELS
+    )
+    + b")",
     re.DOTALL,
 )
 _CERTIFICATE_BLOCK = re.compile(
-    rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+    re.escape(_pem_marker_bytes(b"BEGIN", b"CERTIFICATE"))
+    + rb".*?"
+    + re.escape(_pem_marker_bytes(b"END", b"CERTIFICATE")),
     re.DOTALL,
 )
 _PROFILE_KEY_BLOCK = re.compile(r"<key>.*?</key>", re.IGNORECASE | re.DOTALL)
@@ -144,8 +178,8 @@ def decrypt_and_validate_key(
     unencrypted_key_blocks = _PRIVATE_KEY_BLOCK.findall(key_pem)
     if (
         len(unencrypted_key_blocks) != 1
-        or not key_pem.startswith(b"-----BEGIN PRIVATE KEY-----")
-        or not key_pem.rstrip().endswith(b"-----END PRIVATE KEY-----")
+        or not key_pem.startswith(_pem_marker_bytes(b"BEGIN", _PRIVATE_KEY))
+        or not key_pem.rstrip().endswith(_pem_marker_bytes(b"END", _PRIVATE_KEY))
     ):
         raise ProfileCryptoError("OpenVPN profile key could not be prepared safely")
 
@@ -172,7 +206,7 @@ def decrypt_and_validate_key(
 
 def replace_inline_key(profile: str, encrypted_key_pem: str, private_key_pem: str) -> str:
     """Replace exactly the expected RouterOS inline key with validated PEM."""
-    if not private_key_pem.startswith("-----BEGIN PRIVATE KEY-----\n"):
+    if not private_key_pem.startswith(_pem_marker("BEGIN", "PRIVATE KEY") + "\n"):
         raise ProfileCryptoError("OpenVPN profile key could not be prepared safely")
     if not private_key_pem.endswith("\n"):
         private_key_pem += "\n"

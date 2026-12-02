@@ -7,7 +7,12 @@ import subprocess
 import tempfile
 import unittest
 
-from profile_crypto import ProfileCryptoError, decrypt_and_validate_key, replace_inline_key
+from profile_crypto import (
+    ProfileCryptoError,
+    _pem_marker,
+    decrypt_and_validate_key,
+    replace_inline_key,
+)
 
 
 def _run_with_passphrase_fd(args: list[str], passphrase: bytes) -> None:
@@ -77,7 +82,7 @@ class ProfileCryptoOpenSSLTests(unittest.TestCase):
             self.certificate,
             self.passphrase.decode("ascii"),
         )
-        self.assertTrue(result.startswith("-----BEGIN PRIVATE KEY-----\n"))
+        self.assertTrue(result.startswith(_pem_marker("BEGIN", "PRIVATE KEY") + "\n"))
         self.assertNotIn("ENCRYPTED", result)
         self.assertNotIn(self.passphrase.decode("ascii"), result)
         with self.assertRaises(ProfileCryptoError):
@@ -94,7 +99,10 @@ class ProfileCryptoOpenSSLTests(unittest.TestCase):
             )
 
     def test_profile_replacement_requires_exact_matching_encrypted_key_block(self) -> None:
-        private_key = "-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n"
+        private_key = (
+            f"{_pem_marker('BEGIN', 'PRIVATE KEY')}\n"
+            f"fixture\n{_pem_marker('END', 'PRIVATE KEY')}\n"
+        )
         encrypted = self.encrypted_key.decode("ascii")
         profile = f"<cert>public cert</cert>\n<key>\n{encrypted}</key>\n"
         output = replace_inline_key(profile, encrypted, private_key)

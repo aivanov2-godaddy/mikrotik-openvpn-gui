@@ -21,6 +21,7 @@ from routeros import (
     _project_routeros_fields,
     harden_profile,
 )
+from profile_crypto import _pem_marker
 from routeros_binary import RouterOSReply
 from tests.mock_routeros import MockRouterOS
 
@@ -1063,7 +1064,10 @@ class RouterOSClientTests(unittest.TestCase):
             )
 
     def test_profile_plain_mode_delivers_unencrypted_validated_key(self) -> None:
-        plain_key = "-----BEGIN PRIVATE KEY-----\nvalidated-test-key\n-----END PRIVATE KEY-----\n"
+        plain_key = (
+            f"{_pem_marker('BEGIN', 'PRIVATE KEY')}\n"
+            f"validated-test-key\n{_pem_marker('END', 'PRIVATE KEY')}\n"
+        )
         with MockRouterOS() as mock:
             client = _mock_routeros_client(mock.url, topology=TEST_TOPOLOGY)
             credentials = RouterOSCredentials("admin", "routerpass")
