@@ -3249,6 +3249,7 @@ class ASGIContractTests(unittest.TestCase):
     def test_http_adapter_accepts_body_at_exact_limit(self) -> None:
         application = DashboardHTTPASGI(object())
         fake_client, fake_handler_socket = socket.socketpair()
+        handler_requests: list[bytes] = []
         receive_calls = 0
         body_messages = 0
 
@@ -3275,9 +3276,12 @@ class ASGIContractTests(unittest.TestCase):
             "headers": [(b"content-length", str(MAX_REQUEST_BODY_BYTES).encode("ascii"))],
         }
         async def run_application() -> None:
+            def receive_request(connection, _address, _server) -> None:
+                handler_requests.append(connection.recv(7))
+
             with (
                 mock.patch("asgi.socket.socketpair", return_value=(fake_client, fake_handler_socket)),
-                mock.patch("asgi.DashboardHandler"),
+                mock.patch("asgi.DashboardHandler", side_effect=receive_request),
                 mock.patch.object(
                     DashboardHTTPASGI, "_request_bytes", return_value=b"request"
                 ) as request_bytes,
@@ -3294,9 +3298,9 @@ class ASGIContractTests(unittest.TestCase):
             # receive before the response has completed.
             self.assertEqual(body_messages, 1)
             self.assertIn(receive_calls, (1, 2))
-            fake_handler_socket.settimeout(1)
-            self.assertEqual(fake_handler_socket.recv(7), b"request")
+            self.assertEqual(handler_requests, [b"request"])
             self.assertEqual(fake_client.fileno(), -1)
+            self.assertEqual(fake_handler_socket.fileno(), -1)
         finally:
             fake_handler_socket.close()
 

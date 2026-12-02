@@ -249,16 +249,27 @@ class DashboardHTTPASGI:
             return await self._send_authorized_live_message(session_id, message, send)
 
         client, handler_socket = socket.socketpair()
+
+        def serve_handler() -> None:
+            try:
+                DashboardHandler(handler_socket, self._client_address(scope), self.server)
+            finally:
+                # Direct construction bypasses socketserver's request cleanup.
+                # In particular, a completed SSE handler must produce EOF so
+                # its ASGI stream ends and the browser can reconnect.
+                handler_socket.close()
+
         thread = threading.Thread(
-            target=DashboardHandler,
-            args=(handler_socket, self._client_address(scope), self.server),
+            target=serve_handler,
             daemon=True,
         )
         thread.start()
-        disconnect_task = asyncio.create_task(self._close_on_disconnect(receive, client))
-        try:
-            client.sendall(request)
+
+        async def transfer_response() -> None:
+            client.setblocking(False)
+            await asyncio.get_running_loop().sock_sendall(client, request)
             client.shutdown(socket.SHUT_WR)
+            client.setblocking(True)
             response = await asyncio.to_thread(
                 self._stream_response,
                 client,
@@ -268,10 +279,32 @@ class DashboardHTTPASGI:
             )
             if response is not None:
                 await response
+
+        response_task = asyncio.create_task(transfer_response())
+        disconnect_task = asyncio.create_task(self._wait_for_disconnect(receive))
+        try:
+            done, _ = await asyncio.wait(
+                (response_task, disconnect_task), return_when=asyncio.FIRST_COMPLETED
+            )
+            if response_task in done:
+                await response_task
+            else:
+                await disconnect_task
         finally:
+            response_task.cancel()
             disconnect_task.cancel()
+            # Unregister async socket operations before closing their handle.
+            await asyncio.gather(response_task, disconnect_task, return_exceptions=True)
+            # A cancelled to_thread future does not stop its blocking recv.
+            # Shutdown wakes it before closing this request's socket.
+            try:
+                client.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             client.close()
-            thread.join(timeout=2)
+            deadline = asyncio.get_running_loop().time() + 2.0
+            while thread.is_alive() and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.01)
 
     @staticmethod
     def _request_bytes(scope: Mapping[str, Any], body: bytes) -> bytes:
@@ -404,9 +437,19 @@ class DashboardHTTPASGI:
             if content_length is not None:
                 await send_terminal_body()
                 return
+            # An idle live stream can wait indefinitely. Keeping its recv in
+            # the shared executor consumes a worker for every open stream and
+            # can prevent ordinary response headers (including health probes)
+            # from being read. The blocking header reader has finished before
+            # this coroutine starts; only this task now reads the client end.
+            try:
+                client.setblocking(False)
+            except (OSError, ValueError):
+                return
+            loop = asyncio.get_running_loop()
             while True:
                 try:
-                    chunk = await asyncio.to_thread(client.recv, 65536)
+                    chunk = await loop.sock_recv(client, 65536)
                 except (OSError, ValueError):
                     # A concurrent http.disconnect may close the socket
                     # while this read is in flight.
@@ -554,15 +597,11 @@ class DashboardHTTPASGI:
             pass
 
     @staticmethod
-    async def _close_on_disconnect(receive: Receive, client: socket.socket) -> None:
-        try:
-            while True:
-                message = await receive()
-                if message.get("type") == "http.disconnect":
-                    client.close()
-                    return
-        except asyncio.CancelledError:
-            return
+    async def _wait_for_disconnect(receive: Receive) -> None:
+        while True:
+            message = await receive()
+            if message.get("type") == "http.disconnect":
+                return
 
 
 class SocketIOLiveSendASGI:

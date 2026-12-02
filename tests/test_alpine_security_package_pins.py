@@ -12,6 +12,7 @@ PACKAGES = {
     'ssl_client': ('1.37.0-r32', 'ssl_client_sha'),
     'libcrypto3': ('3.5.10-r0', 'crypto_sha'),
     'libssl3': ('3.5.10-r0', 'ssl_sha'),
+    'openssl': ('3.5.10-r0', 'openssl_sha'),
 }
 ARCHITECTURES = ('aarch64', 'x86_64')
 

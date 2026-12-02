@@ -21,6 +21,7 @@ from routeros import (
     _project_routeros_fields,
     harden_profile,
 )
+from profile_crypto import _pem_marker
 from routeros_binary import RouterOSReply
 from tests.mock_routeros import MockRouterOS
 
@@ -1061,6 +1062,55 @@ class RouterOSClientTests(unittest.TestCase):
                 ["vpn-ca.crt"],
                 "temporary certificate/key/profile files must be removed",
             )
+
+    def test_profile_plain_mode_delivers_unencrypted_validated_key(self) -> None:
+        plain_key = (
+            f"{_pem_marker('BEGIN', 'PRIVATE KEY')}\n"
+            f"validated-test-key\n{_pem_marker('END', 'PRIVATE KEY')}\n"
+        )
+        with MockRouterOS() as mock:
+            client = _mock_routeros_client(mock.url, topology=TEST_TOPOLOGY)
+            credentials = RouterOSCredentials("admin", "routerpass")
+            with patch("routeros.decrypt_and_validate_key", return_value=plain_key) as decrypt:
+                profile = client.provision_profile(
+                    credentials,
+                    vpn_user="user-one",
+                    device_name="Plain profile test",
+                    key_passphrase="transient-export-passphrase",
+                    profile_protection="plain",
+                )
+
+            text = profile.profile.decode("utf-8")
+            self.assertIn("<key>\n" + plain_key + "</key>", text)
+            self.assertNotIn(_pem_marker("BEGIN", "ENCRYPTED PRIVATE KEY")[5:-5], text)
+            self.assertNotIn("transient-export-passphrase", text)
+            decrypt.assert_called_once()
+            args = decrypt.call_args.args
+            self.assertIn(_pem_marker("BEGIN", "ENCRYPTED PRIVATE KEY")[5:-5], args[0])
+            self.assertIn("BEGIN CERTIFICATE", args[1])
+            self.assertEqual(args[2], "transient-export-passphrase")
+            self.assertEqual(sorted(mock.state.files), ["vpn-ca.crt"])
+
+    def test_profile_protection_mode_is_validated_before_router_writes(self) -> None:
+        with MockRouterOS() as mock:
+            client = _mock_routeros_client(mock.url, topology=TEST_TOPOLOGY)
+            credentials = RouterOSCredentials("admin", "routerpass")
+            for options, message in (
+                ({"profile_protection": "unknown"}, "Unsupported OpenVPN profile key protection mode"),
+                ({"key_passphrase": ""}, "non-empty OpenVPN export passphrase"),
+            ):
+                with self.subTest(options=options), self.assertRaisesRegex(RouterOSError, message):
+                    arguments = {
+                        "key_passphrase": "transient-export-passphrase",
+                        **options,
+                    }
+                    client.provision_profile(
+                        credentials,
+                        vpn_user="user-one",
+                        device_name="Invalid mode test",
+                        **arguments,
+                    )
+                self.assertEqual(mock.state.mutation_requests, [])
 
     def test_profile_export_files_are_cleaned_when_ca_export_fails(self) -> None:
         with MockRouterOS() as mock:

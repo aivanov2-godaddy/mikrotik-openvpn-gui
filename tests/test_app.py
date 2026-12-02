@@ -1472,6 +1472,15 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200, payload.decode("utf-8"))
         return json.loads(payload)
 
+    def preview_simple_profile(self, user_id: str) -> dict[str, Any]:
+        status, _, payload = self.json_request(
+            "POST",
+            f"/api/users/{urllib.parse.quote(user_id, safe='*')}/profiles/preview",
+            {"workflow": "simple"},
+        )
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        return json.loads(payload)
+
     def preview_user_provision(
         self, data: dict[str, Any], *, source_id: str = "",
     ) -> dict[str, Any]:
@@ -6924,6 +6933,200 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertEqual(self.mock.state.mutation_requests, before_mutations)
         self.assertEqual(set(self.mock.state.certificates), before_certificates)
         self.assertNotIn(b"review-race-password", payload)
+
+    def test_simple_user_creation_needs_only_vpn_password_and_uses_plain_profile_contract(self) -> None:
+        self.login()
+        intent = {"workflow": "simple", "username": "simple-add"}
+        before_mutations = list(self.mock.state.mutation_requests)
+        before_certificates = set(self.mock.state.certificates)
+        preview = self.preview_user_provision(intent)
+
+        self.assertEqual(preview["workflow"], "simple")
+        self.assertEqual(preview["email"], "")
+        self.assertEqual(preview["device"], "Primary device")
+        self.assertEqual(preview["delivery"], "ovpn")
+        self.assertEqual(preview["reason"], "Operator requested VPN access")
+        self.assertFalse(preview["secrets_included"])
+        self.assertEqual(self.mock.state.mutation_requests, before_mutations)
+        self.assertEqual(set(self.mock.state.certificates), before_certificates)
+
+        advanced_replay = {
+            **intent,
+            "workflow": "advanced",
+            "email": "simple-add@example.test",
+            "device_name": "Primary device",
+            "delivery": "ovpn",
+            "reason": preview["reason"],
+            "password": "simple-add-vpn-password",
+            "key_passphrase": "simple-add-key-passphrase",
+            "review_token": preview["review_token"],
+        }
+        status, _, payload = self.json_request("POST", "/api/users", advanced_replay)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(payload)["code"], "routeros.review_stale")
+        self.assertEqual(self.mock.state.mutation_requests, before_mutations)
+        self.assertEqual(set(self.mock.state.certificates), before_certificates)
+
+        preview = self.preview_user_provision(intent)
+        provision_profile = self.server.context.router.provision_profile
+        captured: list[dict[str, Any]] = []
+
+        def capture_profile(credentials: Any, *args: Any, **kwargs: Any) -> Any:
+            captured.append(dict(kwargs))
+            # The profile-protection kwarg is added by the RouterOS adapter
+            # change in the paired profile worker; strip it for this base-commit
+            # test double while retaining the adapter's other behavior.
+            kwargs.pop("profile_protection", None)
+            return provision_profile(credentials, *args, **kwargs)
+
+        request = {
+            **intent,
+            "password": "simple-add-vpn-password",
+            "review_token": preview["review_token"],
+        }
+        with mock.patch.object(
+            self.server.context.router, "provision_profile", side_effect=capture_profile,
+        ):
+            status, headers, profile = self.json_request("POST", "/api/users", request)
+
+        self.assertEqual(status, 200, profile.decode("utf-8"))
+        self.assertEqual(headers["content-type"], "application/x-openvpn-profile")
+        self.assertIn(b"<ca>", profile)
+        self.assertIn(b"<key>", profile)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0]["profile_protection"], "plain")
+        self.assertEqual(captured[0]["device_name"], "Primary device")
+        self.assertNotEqual(captured[0]["key_passphrase"], request["password"])
+        self.assertGreaterEqual(len(captured[0]["key_passphrase"]), 40)
+        self.assertNotIn(captured[0]["key_passphrase"].encode(), profile)
+        self.assertNotIn(request["password"].encode(), profile)
+        self.assertNotIn("simple-add", self.server.context.store.user_emails())
+        self.assertEqual(
+            self.server.context.store.devices_for_user("simple-add")[0]["device_name"],
+            "Primary device",
+        )
+        audit_text = json.dumps(self.server.context.store.recent_audit())
+        self.assertNotIn(captured[0]["key_passphrase"], audit_text)
+        self.assertNotIn(request["password"], audit_text)
+
+    def test_simple_profile_download_is_workflow_bound_and_keeps_existing_profiles(self) -> None:
+        self.login()
+        user = next(
+            item for item in self.server.context.router.list_ovpn_users(
+                RouterOSCredentials("admin", "routerpass"),
+            ) if item["name"] == "user-two"
+        )
+        path = f"/api/users/{urllib.parse.quote(user['id'], safe='*')}/profiles"
+        before_certificates = {
+            key: value.get("revoked") for key, value in self.mock.state.certificates.items()
+        }
+        before_devices = self.server.context.store.devices_for_user("user-two")
+        preview = self.preview_simple_profile(user["id"])
+
+        self.assertEqual(preview["workflow"], "simple")
+        self.assertEqual(preview["device"], "Primary device")
+        self.assertEqual(preview["reason"], "Operator requested profile issuance")
+        self.assertEqual(preview["delivery"], "ovpn")
+
+        advanced_replay = {
+            "workflow": "advanced",
+            "device_name": "Primary device",
+            "reason": preview["reason"],
+            "key_passphrase": "simple-profile-key-passphrase",
+            "delivery": "ovpn",
+            "review_token": preview["review_token"],
+        }
+        before_mutations = list(self.mock.state.mutation_requests)
+        status, _, payload = self.json_request("POST", path, advanced_replay)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(payload)["code"], "routeros.review_stale")
+        self.assertEqual(self.mock.state.mutation_requests, before_mutations)
+
+        preview = self.preview_simple_profile(user["id"])
+        provision_profile = self.server.context.router.provision_profile
+        captured: list[dict[str, Any]] = []
+
+        def capture_profile(credentials: Any, *args: Any, **kwargs: Any) -> Any:
+            captured.append(dict(kwargs))
+            kwargs.pop("profile_protection", None)
+            return provision_profile(credentials, *args, **kwargs)
+
+        with mock.patch.object(
+            self.server.context.router, "provision_profile", side_effect=capture_profile,
+        ):
+            status, headers, profile = self.json_request(
+                "POST", path, {"workflow": "simple", "review_token": preview["review_token"]},
+            )
+
+        self.assertEqual(status, 200, profile.decode("utf-8"))
+        self.assertEqual(headers["content-type"], "application/x-openvpn-profile")
+        self.assertIn(b"<ca>", profile)
+        self.assertIn(b"<key>", profile)
+        self.assertEqual(captured[0]["profile_protection"], "plain")
+        self.assertEqual(captured[0]["device_name"], "Primary device")
+        self.assertGreaterEqual(len(captured[0]["key_passphrase"]), 40)
+        self.assertEqual(
+            {key: value.get("revoked") for key, value in self.mock.state.certificates.items() if key in before_certificates},
+            before_certificates,
+        )
+        self.assertEqual(len(self.server.context.store.devices_for_user("user-two")), len(before_devices) + 1)
+        self.assertTrue(all(item.get("revoked_at") is None for item in before_devices))
+        audit_text = json.dumps(self.server.context.store.recent_audit())
+        self.assertNotIn(captured[0]["key_passphrase"], audit_text)
+
+    def test_simple_user_delete_defaults_rationale_but_requires_exact_confirmation(self) -> None:
+        self.login()
+        path = "/api/users/%2A1"
+        preview_path = path + "/delete/preview"
+        before_mutations = list(self.mock.state.mutation_requests)
+        status, _, payload = self.json_request(
+            "POST", preview_path, {"workflow": "simple"},
+        )
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        preview = json.loads(payload)
+        self.assertEqual(preview["workflow"], "simple")
+        self.assertEqual(preview["reason"], "Operator requested VPN access removal")
+        self.assertEqual(preview["confirmation"], "user-one")
+        self.assertEqual(self.mock.state.mutation_requests, before_mutations)
+
+        advanced_replay = {
+            "workflow": "advanced",
+            "reason": preview["reason"],
+            "confirmation": "user-one",
+            "review_token": preview["review_token"],
+        }
+        status, _, payload = self.json_request("DELETE", path, advanced_replay)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(payload)["code"], "routeros.review_stale")
+        self.assertEqual(self.mock.state.mutation_requests, before_mutations)
+        self.assertIn("*1", self.mock.state.users)
+
+        status, _, payload = self.json_request("POST", preview_path, {"workflow": "simple"})
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        preview = json.loads(payload)
+        wrong_confirmation = {
+            "workflow": "simple",
+            "reason": preview["reason"],
+            "confirmation": "another-user",
+            "review_token": preview["review_token"],
+        }
+        status, _, payload = self.json_request("DELETE", path, wrong_confirmation)
+        self.assertEqual(status, 400)
+        self.assertIn("exact target name", json.loads(payload)["error"])
+        self.assertEqual(self.mock.state.mutation_requests, before_mutations)
+        self.assertIn("*1", self.mock.state.users)
+
+        status, _, payload = self.json_request("POST", preview_path, {"workflow": "simple"})
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        preview = json.loads(payload)
+        status, _, payload = self.json_request("DELETE", path, {
+            "workflow": "simple",
+            "confirmation": "user-one",
+            "review_token": preview["review_token"],
+        })
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        self.assertTrue(json.loads(payload)["verified"])
+        self.assertNotIn("*1", self.mock.state.users)
 
     def test_user_provisioning_lock_loss_skips_compensating_account_delete(self) -> None:
         self.login()

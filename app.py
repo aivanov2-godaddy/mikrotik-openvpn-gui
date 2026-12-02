@@ -1621,6 +1621,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return value
 
     @staticmethod
+    def _review_workflow(data: dict[str, Any]) -> str:
+        workflow = str(data.get("workflow", "advanced") or "advanced").strip().lower()
+        if workflow not in {"simple", "advanced"}:
+            raise ValueError("Choose a valid workflow")
+        return workflow
+
+    @staticmethod
+    def _review_rationale(data: dict[str, Any], workflow: str, simple_default: str) -> str:
+        rationale = str(data.get("reason") or "").strip()
+        if not rationale and workflow == "simple":
+            rationale = simple_default
+        if not 12 <= len(rationale) <= 240 or any(ord(character) < 32 for character in rationale):
+            raise ValueError("Provide a reason between 12 and 240 printable characters")
+        return rationale
+
+    @staticmethod
     def _validate_secret(value: str, label: str) -> str:
         if not 8 <= len(value) <= 256:
             raise ValueError(f"{label} must be between 8 and 256 characters")
@@ -5114,17 +5130,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
         mutation_attempted = False
         coordination_lost = False
         rationale = str(data.get("_review_rationale", ""))
+        workflow = str(data.get("_review_workflow", "advanced"))
+        simple_workflow = workflow == "simple"
         try:
             username = self._validate_username(str(data.get("username", "")))
             password = self._validate_secret(str(data.get("password", "")), "VPN password")
-            # Keep VPN authentication and private-key protection independent.
-            # The fallback preserves compatibility for older API clients that
-            # did not send the newly-separated field yet.
-            key_passphrase = self._validate_secret(
-                str(data.get("key_passphrase") or password), "Private-key passphrase"
-            )
+            key_passphrase = ""
+            if not simple_workflow:
+                # Keep VPN authentication and private-key protection independent.
+                # The fallback preserves compatibility for older API clients that
+                # did not send the newly-separated field yet.
+                key_passphrase = self._validate_secret(
+                    str(data.get("key_passphrase") or password), "Private-key passphrase"
+                )
             device_name = self._validate_device(str(data.get("device_name", "")))
-            email = self._validate_email(str(data.get("email", "")))
+            email_value = str(data.get("email") or "")
+            email = (
+                self._validate_email(email_value)
+                if email_value.strip() or not simple_workflow else ""
+            )
             delivery = str(data.get("delivery", "ovpn"))
             if delivery not in {"ovpn", "zip", "qr"}:
                 raise ValueError("Choose a valid profile delivery method")
@@ -5180,11 +5204,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # fails. A create response alone is not sufficient evidence.
             user_id = str(verified_users[0]["id"])
             self.server.review_receipts.assert_lock_owned(review_lock)
-            self.server.context.store.set_user_email(username, email)
+            if email:
+                self.server.context.store.set_user_email(username, email)
             self.server.review_receipts.assert_lock_owned(review_lock)
             self.server.context.store.set_user_controls(username, **controls)
             self.server.review_receipts.assert_lock_owned(review_lock)
             mutation_attempted = True
+            profile_options: dict[str, Any] = {}
+            if simple_workflow:
+                # This transient key only protects the profile while RouterOS
+                # assembles it; plain delivery avoids asking the user for a
+                # second password and the key is never persisted or returned.
+                key_passphrase = secrets.token_urlsafe(32)
+                profile_options["profile_protection"] = "plain"
             profile = self.server.context.router.provision_profile(
                 credentials,
                 vpn_user=username,
@@ -5193,6 +5225,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 policy=controls["policy"],
                 dns_mode=controls["dns_mode"],
                 before_mutation=lambda: self.server.review_receipts.assert_lock_owned(review_lock),
+                **profile_options,
             )
             self.server.review_receipts.assert_lock_owned(review_lock)
             self._record_profile(
@@ -5376,6 +5409,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
         credentials = self._credentials(session)
         enriched = dict(data)
+        workflow = self._review_workflow(enriched)
+        simple_workflow = workflow == "simple"
         source: dict[str, Any] | None = None
         if source_id:
             source = self._find_user(credentials, source_id)
@@ -5393,11 +5428,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         key_passphrase = ""
         if validate_secrets:
             password = self._validate_secret(str(enriched.get("password", "")), "VPN password")
-            key_passphrase = self._validate_secret(
-                str(enriched.get("key_passphrase") or password), "Private-key passphrase",
-            )
-        email = self._validate_email(str(enriched.get("email", "")))
-        device_name = self._validate_device(str(enriched.get("device_name", "")))
+            if not simple_workflow:
+                key_passphrase = self._validate_secret(
+                    str(enriched.get("key_passphrase") or password), "Private-key passphrase",
+                )
+        email_value = str(enriched.get("email") or "")
+        email = (
+            self._validate_email(email_value)
+            if email_value.strip() or not simple_workflow else ""
+        )
+        device_value = str(enriched.get("device_name") or "")
+        if simple_workflow and not device_value.strip():
+            device_value = "Primary device"
+        device_name = self._validate_device(device_value)
         delivery = str(enriched.get("delivery", "ovpn"))
         if delivery not in {"ovpn", "zip", "qr"}:
             raise ValueError("Choose a valid profile delivery method")
@@ -5405,6 +5448,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         enriched.update({
             "username": username, "password": password, "key_passphrase": key_passphrase,
             "email": email, "device_name": device_name, "delivery": delivery, "comment": comment,
+            "workflow": workflow, "_review_workflow": workflow,
         })
         if validate_secrets:
             enriched["password"] = password
@@ -5414,9 +5458,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.server.context.config.topology.require_profile_generation(
             policy=controls["policy"], dns_mode=controls["dns_mode"],
         )
-        rationale = str(enriched.get("reason", "")).strip()
-        if not 12 <= len(rationale) <= 240 or any(ord(character) < 32 for character in rationale):
-            raise ValueError("Provide a reason between 12 and 240 printable characters")
+        rationale = self._review_rationale(
+            enriched, workflow, "Operator requested VPN access",
+        )
         enriched["_review_rationale"] = rationale
         rate_profile_state = (
             self.server.context.router.rate_profile_snapshot(credentials, username=username)
@@ -5433,6 +5477,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "source_id": source_id,
             "source_name": str(source.get("name", "")) if source else "",
             "username": username,
+            "workflow": workflow,
             "email": email,
             "device_name": device_name,
             "delivery": delivery,
@@ -5459,6 +5504,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             token = self.server.review_receipts.issue(session.session_id, digest)
             self._json({
                 "username": enriched["username"],
+                "workflow": enriched["workflow"],
                 "email": enriched["email"],
                 "device": enriched["device_name"],
                 "delivery": enriched["delivery"],
@@ -5575,11 +5621,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _profile_review_context(
         self, session: Session, credentials: RouterOSCredentials,
         user_id: str, data: dict[str, Any],
-    ) -> tuple[dict[str, Any], str, str, str, dict[str, Any], list[dict[str, Any]], str]:
-        reason = str(data.get("reason", "")).strip()
-        if not 12 <= len(reason) <= 240 or any(ord(character) < 32 for character in reason):
-            raise ValueError("Provide a reason between 12 and 240 printable characters")
-        device_name = self._validate_device(str(data.get("device_name", "")))
+    ) -> tuple[dict[str, Any], str, str, str, dict[str, Any], list[dict[str, Any]], str, str, str]:
+        workflow = self._review_workflow(data)
+        reason = self._review_rationale(
+            data, workflow, "Operator requested profile issuance",
+        )
+        device_value = str(data.get("device_name") or "")
+        if workflow == "simple" and not device_value.strip():
+            device_value = "Primary device"
+        device_name = self._validate_device(device_value)
         delivery = str(data.get("delivery", "ovpn"))
         if delivery not in {"ovpn", "zip", "qr"}:
             raise ValueError("Choose a valid profile delivery method")
@@ -5634,6 +5684,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         receipt = {
             "user_id": str(user.get("id", "")),
             "username": str(user.get("name", "")),
+            "workflow": workflow,
             "disabled": bool(user.get("disabled")),
             "device_name": device_name,
             "reason": reason,
@@ -5652,7 +5703,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         intent_digest = hashlib.sha256(
             json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
-        return user, device_name, delivery, legacy_certificate_name, controls, certificates, intent_digest
+        return (
+            user, device_name, delivery, legacy_certificate_name, controls,
+            certificates, intent_digest, workflow, reason,
+        )
 
     def _confirm_profile_migration_step(self, legacy_certificate_name: str, step: str) -> None:
         session = self._require_session(api=True)
@@ -5767,7 +5821,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         try:
             data = self._read_json()
-            user, device_name, delivery, legacy_name, controls, certificates, intent_digest = self._profile_review_context(
+            user, device_name, delivery, legacy_name, controls, certificates, intent_digest, workflow, reason = self._profile_review_context(
                 session, self._credentials(session), user_id, data,
             )
             source_certificate = next(
@@ -5786,8 +5840,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             self._json({
                 "user": str(user["name"]),
+                "workflow": workflow,
                 "device": device_name,
-                "reason": str(data.get("reason", "")).strip(),
+                "reason": reason,
                 "policy": str(controls.get("policy", "full-tunnel")),
                 "dns_mode": str(controls.get("dns_mode", "router")),
                 "delivery": delivery,
@@ -5831,11 +5886,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         _mutation_state=mutation_state,
                     )
                 return
-            reason = str(data.get("reason", "")).strip()
-            passphrase = self._validate_secret(
-                str(data.get("key_passphrase", "")), "Private-key passphrase"
-            )
-            user, device_name, delivery, legacy_certificate_name, controls, certificates, intent_digest = (
+            workflow = self._review_workflow(data)
+            passphrase = ""
+            if workflow != "simple":
+                passphrase = self._validate_secret(
+                    str(data.get("key_passphrase", "")), "Private-key passphrase"
+                )
+            user, device_name, delivery, legacy_certificate_name, controls, certificates, intent_digest, workflow, reason = (
                 self._profile_review_context(session, credentials, user_id, data)
             )
             source_certificate = next(
@@ -5873,6 +5930,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.server.review_receipts.assert_lock_owned(_profile_lock)
                 mutation_state["attempted"] = True
 
+            profile_options: dict[str, Any] = {}
+            if workflow == "simple":
+                # The ephemeral key is not part of the review, response, audit,
+                # or local metadata. It is only an internal provisioning input.
+                passphrase = secrets.token_urlsafe(32)
+                profile_options["profile_protection"] = "plain"
             profile = self.server.context.router.provision_profile(
                 credentials,
                 vpn_user=str(user["name"]),
@@ -5881,6 +5944,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 policy=str(controls.get("policy", "full-tunnel")),
                 dns_mode=str(controls.get("dns_mode", "router")),
                 before_mutation=before_routeros_mutation,
+                **profile_options,
             )
             self.server.review_receipts.assert_lock_owned(_profile_lock)
             try:
@@ -7584,7 +7648,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json({"error": str(error)}, status=HTTPStatus.BAD_REQUEST)
 
     def _user_delete_review_context(
-        self, credentials: RouterOSCredentials, user_id: str, reason: str,
+        self, credentials: RouterOSCredentials, user_id: str, reason: str, workflow: str,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], int, str]:
         user = self._find_user(credentials, user_id)
         username = str(user["name"])
@@ -7636,6 +7700,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "devices": sorted(reviewed_devices, key=lambda item: item["device_id"]),
                 "active_sessions": active_session_count,
                 "local_metadata": local_metadata,
+                "workflow": workflow,
                 "reason": reason,
             },
             sort_keys=True, separators=(",", ":"),
@@ -7659,9 +7724,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         credentials = self._credentials(session)
         try:
             data = _data if _data is not None else self._read_json()
-            reason = str(data.get("reason", "")).strip()
-            if not 12 <= len(reason) <= 240 or any(ord(character) < 32 for character in reason):
-                raise ValueError("Provide a reason between 12 and 240 printable characters")
+            workflow = self._review_workflow(data)
+            reason = self._review_rationale(
+                data, workflow, "Operator requested VPN access removal",
+            )
             resource_key = f"vpn-user:{user_id}"
             if not preview and not _lock_held:
                 mutation_state = {"attempted": False}
@@ -7685,7 +7751,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                 return
             user, devices, active_session_count, intent_digest = self._user_delete_review_context(
-                credentials, user_id, reason,
+                credentials, user_id, reason, workflow,
             )
             username = str(user["name"])
             if (
@@ -7703,6 +7769,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "managed_devices": len(devices),
                     "active_sessions": active_session_count,
                     "confirmation": username,
+                    "workflow": workflow,
                     "reason": reason,
                     "review_token": self.server.review_receipts.issue(
                         session.session_id, intent_digest, resource_key=resource_key,
