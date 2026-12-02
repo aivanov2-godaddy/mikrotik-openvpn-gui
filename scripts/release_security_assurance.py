@@ -22,6 +22,7 @@ REPOSITORY = "aivanov2-godaddy/mikrotik-openvpn-gui"
 ASSURANCE_ISSUE = 200
 REPOSITORY_OWNER = "aivanov2-godaddy"
 ASVS_REQUIREMENT_COUNT = 43
+ASVS_MATRIX_SHA256 = "sha256:af815925222a85e6b7fd015078cdf4f208ec04060474c10525d6c803488fa37b"
 MAX_COMMENT_BODY_CHARS = 8192
 MAX_GH_OUTPUT_BYTES = 1_048_576
 COMMENT_PAGE_SIZE = 100
@@ -32,7 +33,9 @@ MAX_REVIEW_AGE = timedelta(days=90)
 COMMENT_QUERY = (
     "[.[] | if ((.body | type == \"string\") and "
     "((.body | contains(\"<!-- vpn-gui-external-asvs-review:v1 -->\")) or "
-    "(.body | contains(\"<!-- vpn-gui-owner-risk-decision:v1 -->\")))) "
+    "(.body | contains(\"<!-- vpn-gui-owner-risk-decision:v1 -->\")) or "
+    "(.body | contains(\"<!-- vpn-gui-external-asvs-review:v2 -->\")) or "
+    "(.body | contains(\"<!-- vpn-gui-owner-risk-decision:v2 -->\")))) "
     "then {id, body: .body[0:8193], body_length: (.body | length), created_at, updated_at, "
     "author_association, user: {login: .user.login, type: .user.type}, body_type: (.body | type)} "
     "else {id, created_at, updated_at, body_type: (.body | type)} end]"
@@ -44,16 +47,16 @@ _FINDING_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _EXTERNAL_ASSOCIATIONS = {
     "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "NONE"
 }
-_REVIEW_MARKER = "<!-- vpn-gui-external-asvs-review:v1 -->"
-_OWNER_MARKER = "<!-- vpn-gui-owner-risk-decision:v1 -->"
+_REVIEW_MARKER = "<!-- vpn-gui-external-asvs-review:v2 -->"
+_OWNER_MARKER = "<!-- vpn-gui-owner-risk-decision:v2 -->"
 _REVIEW_KEYS = {
     "schema", "candidate_digest", "asvs_version", "scope", "review_status",
     "independent", "reviewed_requirement_count", "reviewed_at", "expires_at",
-    "report_sha256", "report_reference", "unresolved_findings",
+    "assurance_matrix_sha256", "report_sha256", "report_reference", "unresolved_findings",
 }
 _OWNER_KEYS = {
     "schema", "candidate_digest", "decision", "decided_at", "rationale",
-    "accepted_finding_ids",
+    "assurance_matrix_sha256", "accepted_finding_ids",
 }
 
 
@@ -138,7 +141,7 @@ def _validate_reviewer(comment: dict[str, Any], record: dict[str, Any]) -> str:
     if set(record) != _REVIEW_KEYS:
         raise SecurityAssuranceError("external review record is incomplete or has unknown fields")
     if (
-        record.get("schema") != "vpn-gui-external-asvs-review-v1"
+        record.get("schema") != "vpn-gui-external-asvs-review-v2"
         or record.get("asvs_version") != "5.0"
         or record.get("scope") != "mikrotik-openvpn-gui-single-router"
         or record.get("review_status") != "complete"
@@ -148,6 +151,11 @@ def _validate_reviewer(comment: dict[str, Any], record: dict[str, Any]) -> str:
         raise SecurityAssuranceError("external ASVS review is incomplete")
     if not isinstance(record.get("candidate_digest"), str) or not _DIGEST.fullmatch(record["candidate_digest"]):
         raise SecurityAssuranceError("external review candidate digest is invalid")
+    matrix_digest = record.get("assurance_matrix_sha256")
+    if not isinstance(matrix_digest, str) or not _DIGEST.fullmatch(matrix_digest):
+        raise SecurityAssuranceError("external review assurance matrix hash is invalid")
+    if matrix_digest != ASVS_MATRIX_SHA256:
+        raise SecurityAssuranceError("external review is for a different assurance matrix")
     if not isinstance(record.get("report_sha256"), str) or not _DIGEST.fullmatch(record["report_sha256"]):
         raise SecurityAssuranceError("external review report hash is invalid")
     reference = record.get("report_reference")
@@ -187,7 +195,12 @@ def _validate_reviewer(comment: dict[str, Any], record: dict[str, Any]) -> str:
     return login
 
 
-def _validate_owner(comment: dict[str, Any], record: dict[str, Any], expected_ids: set[str]) -> str:
+def _validate_owner(
+    comment: dict[str, Any],
+    record: dict[str, Any],
+    expected_ids: set[str],
+    expected_matrix_sha256: str,
+) -> str:
     user = comment.get("user")
     login = user.get("login") if isinstance(user, dict) else None
     if (
@@ -200,11 +213,16 @@ def _validate_owner(comment: dict[str, Any], record: dict[str, Any], expected_id
     if set(record) != _OWNER_KEYS:
         raise SecurityAssuranceError("owner risk decision is incomplete or has unknown fields")
     if (
-        record.get("schema") != "vpn-gui-owner-risk-decision-v1"
+        record.get("schema") != "vpn-gui-owner-risk-decision-v2"
         or record.get("candidate_digest") is None
         or record.get("decision") != "accept"
     ):
         raise SecurityAssuranceError("owner risk decision does not accept this candidate")
+    matrix_digest = record.get("assurance_matrix_sha256")
+    if not isinstance(matrix_digest, str) or not _DIGEST.fullmatch(matrix_digest):
+        raise SecurityAssuranceError("owner decision assurance matrix hash is invalid")
+    if matrix_digest != expected_matrix_sha256:
+        raise SecurityAssuranceError("owner decision is for a different assurance matrix")
     accepted = record.get("accepted_finding_ids")
     if (
         not isinstance(accepted, list)
@@ -239,7 +257,9 @@ def verify_security_assurance_comments(
     reviewer_login = _validate_reviewer(review_comment, review)
     findings = review["unresolved_findings"]
     finding_ids = {finding["id"] for finding in findings}
-    risk_owner_login = _validate_owner(owner_comment, owner, finding_ids)
+    risk_owner_login = _validate_owner(
+        owner_comment, owner, finding_ids, ASVS_MATRIX_SHA256
+    )
     if owner.get("candidate_digest") != candidate_digest:
         raise SecurityAssuranceError("owner risk decision does not match the candidate digest")
     reviewed_at = _timestamp(review.get("reviewed_at"), "review time")
@@ -257,6 +277,7 @@ def verify_security_assurance_comments(
         raise SecurityAssuranceError("owner risk decision is outside the external review validity window")
     return {
         "candidate_digest": candidate_digest,
+        "assurance_matrix_sha256": ASVS_MATRIX_SHA256,
         "reviewer_login": reviewer_login,
         "risk_owner_login": risk_owner_login,
         "unresolved_finding_ids": sorted(finding_ids),
