@@ -670,13 +670,24 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             roadmap,
         )
         self.assertIn(
-            "The latest published candidate is the PR #1053 image built from `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`, with ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`",
+            "**Current production point recovery — 2026-12-02 19:44 UTC.** Authenticated Add User creation and encrypted profile download passed at 19:20 UTC",
             roadmap,
         )
+        self.assertIn("The timeout root cause remains unknown; these are point checks, not a reliability soak or formal canary acceptance", roadmap)
+        self.assertIn("The production image's strict running-manifest proof remains incomplete", roadmap)
         self.assertIn(
-            "## Latest published mainline image — PR #1053",
+            "## Current published image and operational recovery — PR #1057",
             releases,
         )
+        self.assertIn(
+            "## Previous published mainline image — PR #1053",
+            releases,
+        )
+        self.assertIn(
+            "not an independent ASVS assessment or owner residual-risk decision",
+            assurance,
+        )
+        self.assertIn("The timeout's root cause remains unknown", assurance)
         self.assertIn(
             "## Previous published candidate and RouterOS gates — 2026-12-01 05:35–05:47 UTC",
             assurance,

@@ -70,6 +70,22 @@ reported trust, positive remaining validity, and no revocation timestamp. All
 remain local; account identifiers, certificate fingerprints, credentials, router
 addresses, and configuration paths are excluded from this public record.
 
+## Health timeout and restart — 19:35–19:44 UTC
+
+At 19:35 UTC, a fresh dual-API check classified production as unhealthy after a
+timeout. At 19:39 UTC, in-container localhost health and readiness probes also
+timed out. A SQLite quick-check passed before a controlled restart. The same
+configured immutable production reference was restarted after an independent
+read confirmed the stopped state.
+
+At 19:43–19:44 UTC, direct in-container health and readiness returned HTTP 200;
+readiness was `ready` at the expected revision. Fresh TLS REST and Binary API
+reads then agreed that production was healthy. The strict running-manifest
+collector still returned `runtime_manifest_digest_verified=false`. The restart
+restored point health checks but did not identify the timeout's root cause or
+establish sustained reliability. The successful 19:20 Add User browser and
+profile verification remains valid as historical functional evidence.
+
 ## Remaining acceptance
 
 The strict running-manifest collector still returns

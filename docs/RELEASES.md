@@ -1,6 +1,6 @@
 # Releases
 
-## Current published image and production recovery — PR #1057
+## Current published image and operational recovery — PR #1057
 
 The latest published mainline image is built from
 `ed0925e589bb328842bbcc94962e6601430d3d67`, with ARM64 digest
@@ -9,9 +9,11 @@ Publisher #46935273897 succeeded; the exact ARM64 provenance and SPDX attestatio
 were verified. Production was configured to this immutable ARM64 reference during
 the separately authorized emergency Add User repair; application bytes and revision
 matched. Authenticated create/download and profile
-verification passed at 19:20 UTC on 2026-12-02. Full running-manifest proof and
-formal canary/release acceptance remain incomplete. The formal version remains
-v2.7.0. See the [source, architecture references, checks and evidence limits](PRODUCTION_RECOVERY_2026-12-02.md).
+verification passed at 19:20 UTC on 2026-12-02. After a later production timeout,
+a controlled restart restored direct health/readiness and dual-API health parity
+at 19:43–19:44 UTC; the timeout's root cause remains unknown. Full running-manifest
+proof and formal canary/release acceptance remain incomplete. The formal version
+remains v2.7.0. See the [source, architecture references, checks and evidence limits](PRODUCTION_RECOVERY_2026-12-02.md).
 
 ## Versioning
 
