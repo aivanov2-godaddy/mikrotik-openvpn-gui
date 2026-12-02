@@ -1950,6 +1950,9 @@ function prepareProfileDialog({ userId, userName, delivery = 'ovpn', legacyCerti
     migrationNote.hidden = true;
   }
   openDialog('profile-dialog');
+  if (!simpleProfileIssuanceReady) {
+    setStatus(form, 'Profile download is still loading. Reconnect to the dashboard if it does not become available.', true);
+  }
 }
 
 let qrAccessCodeTimer = 0;
@@ -1990,7 +1993,7 @@ function validCreatedUserQr(payload) {
 }
 
 function ambiguousUserCreationResponse(detail = 'the reviewed profile response was invalid') {
-  const error = new Error(`RouterOS may already contain the account, but ${detail}. Check VPN Users, Device Profiles, and Change History before retrying.`);
+  const error = new Error(`RouterOS may already contain the account, but ${detail}. Close this dialog and check VPN Users. If the user exists, choose Download profile.`);
   error.userCreationOutcomeUnknown = true;
   return error;
 }
