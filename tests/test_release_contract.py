@@ -357,7 +357,8 @@ class ReleaseContractTests(unittest.TestCase):
         installation = (ROOT / "docs/INSTALLATION.md").read_text(encoding="utf-8")
         security_assurance = (ROOT / "docs/SECURITY_ASSURANCE.md").read_text(encoding="utf-8")
 
-        self.assertIn("## Current published image and operational recovery — PR #1057", release_record)
+        self.assertIn("## Published image and production recovery checkpoint — PR #1057", release_record)
+        self.assertIn("## Newer merged package source — PR #1063", release_record)
         self.assertIn("`ed0925e589bb328842bbcc94962e6601430d3d67`", release_record)
         self.assertIn("sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3", release_record)
         self.assertIn("## Previous published mainline image — PR #1053", release_record)

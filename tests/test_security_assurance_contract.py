@@ -676,7 +676,7 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
         self.assertIn("The timeout root cause remains unknown; these are point checks, not a reliability soak or formal canary acceptance", roadmap)
         self.assertIn("The production image's strict running-manifest proof remains incomplete", roadmap)
         self.assertIn(
-            "## Current published image and operational recovery — PR #1057",
+            "## Published image and production recovery checkpoint — PR #1057",
             releases,
         )
         self.assertIn(

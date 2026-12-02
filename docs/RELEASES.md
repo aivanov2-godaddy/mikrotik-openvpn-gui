@@ -1,8 +1,18 @@
 # Releases
 
-## Current published image and operational recovery — PR #1057
+## Newer merged package source — PR #1063 — 2026-12-02 20:23 UTC
 
-The latest published mainline image is built from
+PR #1063 merged as `52ac6ebe8af765b7779122d19f407e90371c700a` after all required
+checks passed, including ARM64/AMD64 package verification and vulnerability scans.
+It pins fixed Alpine security packages. At this checkpoint, publisher
+[#46962711622](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/46962711622)
+was running; a new published image and SBOM were not yet verified. Production
+remained configured to the PR #1057 reference below. Check the stable release
+manifest for later publication, and require candidate acceptance before deployment.
+
+## Published image and production recovery checkpoint — PR #1057
+
+At the 2026-12-02 19:44 UTC checkpoint, the verified published image was built from
 `ed0925e589bb328842bbcc94962e6601430d3d67`, with ARM64 digest
 `sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`.
 Publisher #46935273897 succeeded; the exact ARM64 provenance and SPDX attestations
