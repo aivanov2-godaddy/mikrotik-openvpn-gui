@@ -11,6 +11,11 @@ const screenshotConnection = {
   last_seen_at: Date.parse('2026-11-11T05:36:00Z') / 1000,
   disconnected_at: null, rx_bytes: 69988, tx_bytes: 192156,
 };
+const screenshotSession = {
+  id: '*A1', name: 'user-two', source_address: '198.51.100.40',
+  vpn_address: '198.18.0.48', encoding: 'AES-256-GCM/[user-two-digest]',
+  uptime: '1m', rx_bytes: 69988, tx_bytes: 192156, rx_packets: 700, tx_packets: 1900,
+};
 
 const views = [
   { name: 'Dashboard', heading: 'VPN at a glance', target: 'overview' },
@@ -80,6 +85,10 @@ test.beforeEach(async ({ page }, testInfo) => {
     await page.route('**/api/status', async (route) => {
       const response = await route.fetch();
       const payload = await response.json();
+      // Pin the live-session card as well as connection history. Otherwise a
+      // startup/poll response can replace this test's session card with a
+      // nondeterministic adapter fixture while the history row stays pinned.
+      payload.sessions = [screenshotSession];
       payload.connections = [screenshotConnection];
       await route.fulfill({ response, json: payload });
     });
