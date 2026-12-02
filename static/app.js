@@ -29,6 +29,7 @@ let socketIoEngine = 'polling';
 let socketIoHealth = null;
 let latestTelemetryStatus = {};
 let pageReloadScheduled = false;
+let pageSyncPending = false;
 let terminationAttempt = null;
 let sessionReauthentication = null;
 let stepUpCompletion = null;
@@ -85,6 +86,7 @@ function setStatus(form, text, error = false) {
 function setBusy(form, busy) {
   $$('button, input', form).forEach((control) => { control.disabled = busy; });
   form.setAttribute('aria-busy', String(busy));
+  if (!busy && pageSyncPending) scheduleAutomaticPageSync();
 }
 
 function openDialog(id) {
@@ -1090,11 +1092,23 @@ function restoreOperatorViewState() {
 }
 
 function scheduleAutomaticPageSync() {
-  if (pageReloadScheduled) return;
+  pageSyncPending = true;
+  // RouterOS exposes a new user before certificate issuance and the profile
+  // download finish. A reload here would abort that still-running mutation.
+  // Preserve every open review/QR dialog and keep status updates flowing.
+  if (pageReloadScheduled || $('dialog[open], form[aria-busy="true"]')) return;
   pageReloadScheduled = true;
   rememberOperatorViewState();
-  setTimeout(() => location.reload(), 0);
+  setTimeout(() => {
+    pageReloadScheduled = false;
+    if ($('dialog[open], form[aria-busy="true"]')) return;
+    location.reload();
+  }, 0);
 }
+
+document.addEventListener('close', (event) => {
+  if (event.target.matches?.('dialog') && pageSyncPending) scheduleAutomaticPageSync();
+}, true);
 
 function updateDashboard(payload, liveVersionAtRequest = liveSnapshotVersion) {
   // Only the rendered user cards participate in this comparison. Other views
@@ -1107,10 +1121,9 @@ function updateDashboard(payload, liveVersionAtRequest = liveSnapshotVersion) {
   const incomingNames = payload.users.map((user) => user.name).sort();
   const currentNames = cards.map((card) => card.dataset.userName).sort();
   if (incomingNames.join('|') !== currentNames.join('|')) {
-    // User creation/deletion changes the action menu and device markup. Reload
-    // automatically so the streamed state is applied without a manual banner.
+    // Apply changed action menus after the current workflow closes. The
+    // existing cards, counters, sessions and graphs still update below.
     scheduleAutomaticPageSync();
-    return;
   }
 
   // A poll can have been in flight when a newer SSE/Socket.IO snapshot arrived.
