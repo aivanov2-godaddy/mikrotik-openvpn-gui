@@ -122,7 +122,12 @@ run `python -m scripts.inspect_routeros_isolation` with the existing
 `ROUTEROS_INVENTORY_PASSWORD` supplied through the approved private runtime
 environment. `ROUTEROS_INVENTORY_CA_FILE` and `ROUTEROS_INVENTORY_PORT` are
 optional; the default Binary API TLS port is 8729. The diagnostic uses verified
-TLS and read-only, narrow property projections. It does not query environment
+TLS and read-only, narrow property projections. Its VETH snapshot includes the
+configured container addresses, gateways, DHCP mode, current lease address and
+MAC identity; it flags overlapping assigned subnet prefixes and same-object
+projection drift. IPv6 Router Advertisement and SLAAC state is not observed,
+so `ipv6_neighbor_discovery_unassessed` and `veth_addressing_unassessed` remain
+true even when the static and DHCP properties parse successfully. It does not query environment
 groups, keys or values and reports only fixed categories, never raw IDs, paths, or
 credentials. Its per-operation socket timeout is not a total run deadline.
 On failure, a fixed stage category identifies where collection stopped; it
@@ -133,10 +138,10 @@ path, layer and interface overlap, including with other visible containers.
 A negative finding means only that no conflict was observed in those
 projections. Missing fields, hidden records, direct mounts, path aliases,
 duplicate protocol fields, service dependencies and changes between reads
-remain unproven; environment groups, values and network policy are not examined. It
-does not identify the readiness endpoint, establish target isolation or backup
-safety, or authorize a release. The existing isolation and backup guards remain
-in force for check-only and apply.
+remain unproven; environment groups, values, effective routes, full firewall
+policy and target readiness are not examined. It does not establish target
+isolation or backup safety, or authorize a release. The existing isolation and
+backup guards remain in force for check-only and apply.
 
 When staging is eventually enabled, its baseline checks carry the observed
 canary and production record IDs through the prewrite check, deploy, readback,

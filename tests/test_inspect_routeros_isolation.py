@@ -28,9 +28,17 @@ def fixture() -> dict[str, list[dict[str, str]]]:
             {".id": "*5", "list": "p", "src": "disk/p/data", "dst": "/data", "mode": "rw", "disabled": "false"},
             {".id": "*6", "list": "o", "src": "disk/o/data", "dst": "/data", "mode": "ro", "disabled": "false"},
         ],
-        "veth": [{".id": "*A", "name": "veth-c", "disabled": "false"},
-                 {".id": "*B", "name": "veth-p", "disabled": "false"},
-                 {".id": "*C", "name": "veth-o", "disabled": "false"}],
+        "veth": [
+            {".id": "*A", "name": "veth-c", "disabled": "false", "address": "10.1.1.2/24",
+             "gateway": "10.1.1.1", "gateway6": "", "dhcp": "false", "dhcp-address": "",
+             "mac-address": "02:00:00:00:00:01", "container-mac-address": "02:00:00:00:10:01"},
+            {".id": "*B", "name": "veth-p", "disabled": "false", "address": "10.2.2.2/24",
+             "gateway": "10.2.2.1", "gateway6": "", "dhcp": "false", "dhcp-address": "",
+             "mac-address": "02:00:00:00:00:02", "container-mac-address": "02:00:00:00:10:02"},
+            {".id": "*C", "name": "veth-o", "disabled": "false", "address": "10.3.3.2/24",
+             "gateway": "10.3.3.1", "gateway6": "", "dhcp": "false", "dhcp-address": "",
+             "mac-address": "02:00:00:00:00:03", "container-mac-address": "02:00:00:00:10:03"},
+        ],
         "bridge_ports": [{".id": "*D", "interface": "veth-c", "bridge": "bridge-c", "disabled": "false"},
                          {".id": "*E", "interface": "veth-p", "bridge": "bridge-p", "disabled": "false"},
                          {".id": "*F", "interface": "veth-o", "bridge": "bridge-o", "disabled": "false"}],
@@ -79,7 +87,11 @@ class IsolationObservationTests(unittest.TestCase):
             self.assertTrue(result[field], field)
         self.assertTrue(result["forward_policy_projection_observed"])
         self.assertFalse(result["forward_policy_projection_drift"])
-        self.assertLessEqual(len(json.dumps(result, separators=(",", ":")).encode()), 1024)
+        self.assertFalse(result["potential_shared_veth_subnet"])
+        self.assertFalse(result["potential_other_container_veth_subnet"])
+        self.assertTrue(result["ipv6_neighbor_discovery_unassessed"])
+        self.assertTrue(result["veth_addressing_unassessed"])
+        self.assertLessEqual(len(json.dumps(result, separators=(",", ":")).encode()), diagnostic.MAX_REPORT_BYTES)
         expected = [("/system/resource/print", (".proplist=version",))]
         expected += [(path, (".proplist=" + ",".join(fields),)) for path, fields in diagnostic.MENUS.values()] * 2
         expected += [("/system/resource/print", (".proplist=version",))]
@@ -109,6 +121,58 @@ class IsolationObservationTests(unittest.TestCase):
         after["mounts"][0]["src"] = "disk/changed"
         result = diagnostic.collect(FakeConnection(before, after))
         self.assertEqual(result["observed_drift"], ["mounts"])
+        self.assertTrue(result["isolation_unverified"])
+
+    def test_same_id_veth_address_and_gateway_drift_is_detected(self):
+        before, after = fixture(), fixture()
+        after["veth"][0]["address"] = "10.1.1.2/23"
+        after["veth"][0]["gateway"] = "10.1.1.254"
+        result = diagnostic.collect(FakeConnection(before, after))
+        self.assertEqual(result["observed_drift"], ["veth"])
+        self.assertTrue(result["ipv6_neighbor_discovery_unassessed"])
+        self.assertTrue(result["veth_addressing_unassessed"])
+        self.assertTrue(result["isolation_unverified"])
+
+    def test_overlapping_veth_subnet_is_reported_without_claiming_isolation(self):
+        data = fixture()
+        data["veth"][1]["address"] = "10.1.1.3/24"
+        result = diagnostic.collect(FakeConnection(data))
+        self.assertTrue(result["potential_shared_veth_subnet"])
+        self.assertFalse(result["potential_other_container_veth_subnet"])
+        self.assertTrue(result["isolation_unverified"])
+        encoded = json.dumps(result)
+        self.assertNotIn("10.1.1", encoded)
+        self.assertNotIn("02:00:00:00", encoded)
+
+    def test_overlapping_ipv6_veth_prefix_is_reported(self):
+        data = fixture()
+        data["veth"][0]["address"] = "10.1.1.2/24,fd00:1::2/64"
+        data["veth"][1]["address"] = "10.2.2.2/24,fd00:1::3/64"
+        result = diagnostic.collect(FakeConnection(data))
+        self.assertTrue(result["potential_shared_veth_subnet"])
+        self.assertTrue(result["isolation_unverified"])
+
+    def test_missing_veth_gateway_or_zero_mac_keeps_addressing_unassessed(self):
+        for mutation in ("missing_gateway", "zero_mac"):
+            with self.subTest(mutation=mutation):
+                data = fixture()
+                if mutation == "missing_gateway":
+                    data["veth"][0].pop("gateway")
+                else:
+                    data["veth"][0]["container-mac-address"] = "00:00:00:00:00:00"
+                result = diagnostic.collect(FakeConnection(data))
+                self.assertTrue(result["veth_addressing_unassessed"])
+                self.assertIsNone(result["potential_shared_veth_subnet"])
+                self.assertTrue(result["isolation_unverified"])
+
+    def test_dhcp_veth_without_a_readable_lease_remains_unassessed(self):
+        data = fixture()
+        data["veth"][0]["address"] = ""
+        data["veth"][0]["dhcp"] = "true"
+        result = diagnostic.collect(FakeConnection(data))
+        self.assertTrue(result["collected"])
+        self.assertTrue(result["veth_addressing_unassessed"])
+        self.assertIsNone(result["potential_shared_veth_subnet"])
         self.assertTrue(result["isolation_unverified"])
 
     def test_filter_rule_changes_and_reordering_are_detected_without_reporting_rules(self):
@@ -338,7 +402,7 @@ class IsolationObservationTests(unittest.TestCase):
                      redirect_stdout(output):
                     self.assertEqual(diagnostic.main(), 2)
                 self.assertNotIn("PRIVATE_", output.getvalue())
-                self.assertLessEqual(len(output.getvalue().encode()), 1024)
+                self.assertLessEqual(len(output.getvalue().encode()), diagnostic.MAX_REPORT_BYTES)
 
     def test_each_projection_crosses_the_real_binary_send_boundary(self):
         class FakeSocket:
