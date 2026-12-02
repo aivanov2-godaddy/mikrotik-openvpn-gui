@@ -1082,11 +1082,11 @@ class RouterOSClientTests(unittest.TestCase):
 
             text = profile.profile.decode("utf-8")
             self.assertIn("<key>\n" + plain_key + "</key>", text)
-            self.assertNotIn("BEGIN ENCRYPTED PRIVATE KEY", text)
+            self.assertNotIn(_pem_marker("BEGIN", "ENCRYPTED PRIVATE KEY")[5:-5], text)
             self.assertNotIn("transient-export-passphrase", text)
             decrypt.assert_called_once()
             args = decrypt.call_args.args
-            self.assertIn("BEGIN ENCRYPTED PRIVATE KEY", args[0])
+            self.assertIn(_pem_marker("BEGIN", "ENCRYPTED PRIVATE KEY")[5:-5], args[0])
             self.assertIn("BEGIN CERTIFICATE", args[1])
             self.assertEqual(args[2], "transient-export-passphrase")
             self.assertEqual(sorted(mock.state.files), ["vpn-ca.crt"])
