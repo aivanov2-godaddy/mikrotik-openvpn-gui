@@ -355,7 +355,7 @@ class ReleaseContractTests(unittest.TestCase):
         installation = (ROOT / "docs/INSTALLATION.md").read_text(encoding="utf-8")
         security_assurance = (ROOT / "docs/SECURITY_ASSURANCE.md").read_text(encoding="utf-8")
 
-        self.assertIn("## Latest published mainline image — PR #1046", release_record)
+        self.assertIn("## Latest published mainline image — PR #1053", release_record)
         self.assertIn("This historical checkpoint was prepared from `main` at PR #1012 commit `b36fe7e927def18b40cfaded7da5558fd5c835f9`", release_compact)
         self.assertIn("## Previous published mainline image — PR #981", release_record)
         self.assertIn("## Previous published mainline image — PR #971", release_record)
