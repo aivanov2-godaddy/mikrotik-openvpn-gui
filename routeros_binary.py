@@ -375,7 +375,12 @@ class RouterOSBinaryConnection:
             ),
             "/container/layers/print": frozenset({"name", "type", "containers"}),
             "/container/mounts/print": frozenset({".id", "list", "src", "dst", "mode", "disabled"}),
-            "/interface/veth/print": frozenset({".id", "name", "disabled"}),
+            "/interface/veth/print": frozenset(
+                {
+                    ".id", "name", "disabled", "address", "gateway", "gateway6", "dhcp",
+                    "dhcp-address", "mac-address", "container-mac-address",
+                }
+            ),
             "/interface/bridge/port/print": frozenset({".id", "interface", "bridge", "disabled"}),
             "/ip/firewall/filter/print": frozenset(
                 {

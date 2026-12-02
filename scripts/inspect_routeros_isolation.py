@@ -8,6 +8,7 @@ concurrent-writer exclusion, application isolation or target-bound readiness.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -21,16 +22,23 @@ if __package__ in {None, ""}:
 from routeros_binary import RouterOSBinaryConnection, RouterOSReply
 
 
-FORMAT = "vpn-dashboard-isolation-observations-v1"
+FORMAT = "vpn-dashboard-isolation-observations-v2"
 MAX_RECORDS = 1024
 MAX_FIELD_CHARS = 4096
-MAX_REPORT_BYTES = 1024
+MAX_REPORT_BYTES = 1536
 ID = re.compile(r"^\*[0-9A-Fa-f]{1,32}$")
+MAC = re.compile(r"^(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 VERSION = frozenset({"7.25.2", "7.25.2 (stable)"})
 MENUS = {
     "container": ("/container/print", (".id", "name", "interface", "root-dir", "layer-dir", "mountlists", "mount")),
     "mounts": ("/container/mounts/print", (".id", "list", "src", "dst", "mode", "disabled")),
-    "veth": ("/interface/veth/print", (".id", "name", "disabled")),
+    "veth": (
+        "/interface/veth/print",
+        (
+            ".id", "name", "disabled", "address", "gateway", "gateway6", "dhcp",
+            "dhcp-address", "mac-address", "container-mac-address",
+        ),
+    ),
     "bridge_ports": ("/interface/bridge/port/print", (".id", "interface", "bridge", "disabled")),
     # This bounded projection is compared in RouterOS reply order so policy
     # reordering is visible. It does not cover every matcher or prove isolation.
@@ -88,6 +96,13 @@ def _report() -> dict[str, Any]:
         "potential_other_container_interface": None,
         "potential_shared_bridge": None,
         "potential_other_container_bridge": None,
+        "potential_shared_veth_subnet": None,
+        "potential_other_container_veth_subnet": None,
+        # IPv6 Router Advertisements/SLAAC are not part of this bounded
+        # projection, so configured IPv4 and DHCP fields cannot account for
+        # every address a container may receive on its bridge.
+        "ipv6_neighbor_discovery_unassessed": True,
+        "veth_addressing_unassessed": True,
         "failure_category": None,
         "failure_stage": None,
         "failure_reason": None,
@@ -153,6 +168,68 @@ def _enabled(value: Any) -> bool | None:
     return None
 
 
+def _boolean(value: Any) -> bool | None:
+    if value in {"false", "no"}:
+        return False
+    if value in {"true", "yes"}:
+        return True
+    return None
+
+
+def _address_networks(value: Any) -> set[Any] | None:
+    """Parse RouterOS VETH address properties without retaining raw values."""
+    if not isinstance(value, str) or len(value) > MAX_FIELD_CHARS:
+        return None
+    if not value:
+        return set()
+    networks: set[Any] = set()
+    for raw in value.split(","):
+        if not raw or raw != raw.strip() or not raw.isprintable():
+            return None
+        try:
+            networks.add(ipaddress.ip_interface(raw).network)
+        except ValueError:
+            return None
+    return networks
+
+
+def _veth_networks(row: dict[str, str]) -> set[Any] | None:
+    """Return assigned container-side networks only when address mode is known."""
+    required = {
+        ".id", "name", "disabled", "address", "gateway", "gateway6", "dhcp",
+        "dhcp-address", "mac-address", "container-mac-address",
+    }
+    if not required.issubset(row):
+        return None
+    if _enabled(row["disabled"]) is not True:
+        return None
+    for field in ("mac-address", "container-mac-address"):
+        mac = row[field]
+        if not MAC.fullmatch(mac) or mac.casefold() == "00:00:00:00:00:00":
+            return None
+    for field, version in (("gateway", 4), ("gateway6", 6)):
+        if not row[field]:
+            continue
+        try:
+            if ipaddress.ip_address(row[field].split("%", 1)[0]).version != version:
+                return None
+        except ValueError:
+            return None
+    static = _address_networks(row["address"])
+    leased = _address_networks(row["dhcp-address"])
+    dhcp = _boolean(row["dhcp"])
+    if static is None or leased is None or dhcp is None:
+        return None
+    networks = static | leased
+    if not networks or (dhcp and not leased):
+        return None
+    return networks
+
+
+def _networks_overlap(first: set[Any], second: set[Any]) -> bool:
+    return any(a.version == b.version and a.overlaps(b) for a in first for b in second)
+
+
 def _overlap(first: tuple[str, ...], second: tuple[str, ...]) -> bool:
     return first[:len(second)] == second or second[:len(first)] == first
 
@@ -209,6 +286,7 @@ def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dic
         paths: dict[str, list[tuple[str, ...]]] = {}
         layers: dict[str, tuple[str, ...] | None] = {}
         bridges: dict[str, str | None] = {}
+        veth_networks: dict[str, set[Any] | None] = {}
         for container in containers:
             identifier = container[".id"]
             values: list[tuple[str, ...]] = []
@@ -260,6 +338,12 @@ def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dic
                     result["unknown_fields"] = True
                 else:
                     bridges[identifier] = ports[0]["bridge"]
+                if len(matches) == 1:
+                    veth_networks[identifier] = _veth_networks(matches[0])
+                    if veth_networks[identifier] is None:
+                        result["veth_addressing_unassessed"] = True
+            if not isinstance(interface, str) or not interface or len([row for row in after["veth"] if row.get("name") == interface]) != 1:
+                veth_networks[identifier] = None
             paths[identifier] = values
         canary, production = selected
         cid, pid = canary[".id"], production[".id"]
@@ -282,6 +366,19 @@ def observe(read: Callable[[str, tuple[str, ...]], list[dict[str, str]]]) -> dic
         result["potential_other_container_bridge"] = bridges[cid] is not None and any(
             bridges[cid] == bridges[row[".id"]] for row in others
         )
+        canary_networks = veth_networks.get(cid)
+        production_networks = veth_networks.get(pid)
+        if canary_networks is not None and production_networks is not None:
+            result["potential_shared_veth_subnet"] = _networks_overlap(canary_networks, production_networks)
+        other_networks = [veth_networks.get(row[".id"]) for row in others]
+        if canary_networks is not None and all(networks is not None for networks in other_networks):
+            result["potential_other_container_veth_subnet"] = any(
+                _networks_overlap(canary_networks, networks) for networks in other_networks if networks is not None
+            )
+        # Keep this unknown even when all static/DHCP fields parse: bridge
+        # Router Advertisement and SLAAC state are not observed here.
+        result["ipv6_neighbor_discovery_unassessed"] = True
+        result["veth_addressing_unassessed"] = True
         result["collected"] = True
     except Exception as error:
         result = _report()
