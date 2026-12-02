@@ -30,6 +30,9 @@ let socketIoHealth = null;
 let latestTelemetryStatus = {};
 let pageReloadScheduled = false;
 let pageSyncPending = false;
+let simpleUserCreationReady = false;
+let simpleProfileIssuanceReady = false;
+let simpleUserDeletionReady = false;
 let terminationAttempt = null;
 let sessionReauthentication = null;
 let stepUpCompletion = null;
@@ -1930,6 +1933,7 @@ function prepareProfileDialog({ userId, userName, delivery = 'ovpn', legacyCerti
   $('[data-profile-title]', form).textContent = 'Download profile';
   $('[data-profile-description]', form).textContent = 'Create a ready-to-import OpenVPN file for this user.';
   $('[data-profile-submit]', form).textContent = 'Download profile';
+  $('[data-profile-submit]', form).disabled = !simpleProfileIssuanceReady;
   setStatus(form, '');
   $('[data-profile-review]', form).hidden = true;
   const migrationNote = $('[data-migration-note]', form);
@@ -2039,6 +2043,7 @@ $$('[data-open-add]').forEach((button) => button.addEventListener('click', () =>
   form.reset();
   delete form.dataset.createOutcomeUnknown;
   setBusy(form, false);
+  $('button[type="submit"]', form).disabled = !simpleUserCreationReady;
   $('[data-create-review]', form).hidden = true;
   setStatus(form, '');
   openDialog('add-dialog');
@@ -2759,6 +2764,7 @@ $('#add-form')?.addEventListener('submit', async (event) => {
 // Native method=dialog submission stays disabled until the handler is ready.
 const initializedAddForm = $('#add-form');
 if (initializedAddForm) {
+  simpleUserCreationReady = true;
   $('button[type="submit"]', initializedAddForm).disabled = false;
   $('[data-add-init-status]', initializedAddForm).hidden = true;
 }
@@ -2808,6 +2814,7 @@ $('#profile-form')?.addEventListener('submit', async (event) => {
     $('[data-profile-submit]', form).disabled = Boolean(form.dataset.profileOutcomeUnknown);
   }
 });
+simpleProfileIssuanceReady = Boolean($('#profile-form'));
 
 $('#duplicate-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -3208,6 +3215,10 @@ $('[data-suspend-review]')?.addEventListener('click', async (event) => {
 });
 
 async function loadSimpleDeleteReview(form) {
+  if (!simpleUserDeletionReady) {
+    setStatus(form, 'User deletion is still loading. Reconnect to the dashboard if it does not become available.', true);
+    return;
+  }
   const userId = form.elements.user_id.value;
   const username = form.dataset.deleteUsername;
   const attempt = {};
@@ -3262,6 +3273,7 @@ $('#delete-form')?.addEventListener('submit', async (event) => {
     $('button[type="submit"]', form).disabled = true;
   }
 });
+simpleUserDeletionReady = Boolean($('#delete-form'));
 
 async function runSetupPreflight() {
   const list = $('[data-setup-checks]');
