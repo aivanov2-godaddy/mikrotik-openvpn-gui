@@ -1621,3 +1621,11 @@ body { font-size: 14px; line-height: 1.45; }
 .optional-user-details > summary { cursor: pointer; color: var(--muted); }
 .optional-user-details .dialog-fields { margin-top: 1rem; }
 .profile-help { font-size: .88rem; line-height: 1.6; color: var(--muted); }
+@media (min-width: 761px) and (max-width: 960px) {
+  .user-table-head { display: none; }
+  .user-card-header { grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+  .user-card-header > .identity { grid-column: 1; }
+  .user-card-header > .connection-badge { grid-column: 1; margin-left: 70px; }
+  .user-card-header > .profile-count { grid-column: 1; margin-left: 70px; }
+  .user-card-header > .action-menu { grid-column: 2; grid-row: 1 / 4; }
+}
