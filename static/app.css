@@ -1614,3 +1614,10 @@ body { font-size: 14px; line-height: 1.45; }
   .action-popover button { min-height: 40px; }
   .action-popover button span { font-size: 14px; }
 }
+
+/* Everyday user management stays visible on each card. */
+.user-core-actions { display: flex; flex-wrap: wrap; gap: .6rem; padding: 0 1.25rem 1rem; }
+.optional-user-details { margin: 1rem 0; }
+.optional-user-details > summary { cursor: pointer; color: var(--muted); }
+.optional-user-details .dialog-fields { margin-top: 1rem; }
+.profile-help { font-size: .88rem; line-height: 1.6; color: var(--muted); }

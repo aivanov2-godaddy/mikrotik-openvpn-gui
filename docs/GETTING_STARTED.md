@@ -52,3 +52,30 @@ Have these ready:
   administrator device. Public plaintext HTTP is not supported.
 
 Continue with the complete [step-by-step installation playbook](INSTALLATION_PLAYBOOK.md).
+
+## Add, connect, and delete VPN users
+
+Once the dashboard is connected to your configured router:
+
+1. Open **VPN Users**, select **Add VPN user**, and enter a username and VPN
+   password. Email, device name, and a note are optional.
+2. Select **Add user**. The dashboard checks the username, creates the user and
+   client certificate on RouterOS, and downloads one `.ovpn` file.
+3. Import that file into OpenVPN Connect and connect with the VPN username and
+   password. The basic profile has no second private-key password. Keep the
+   file private because it contains the client key.
+
+For an existing user, **Download profile** issues a fresh device profile without
+changing the VPN password or revoking earlier profiles. This also supplies a
+fresh profile when an older encrypted key cannot be imported. Delete an unused
+device certificate separately after the replacement connects.
+
+To remove access, select **Delete user** on that user's card. Check the displayed
+username and impact, then confirm **Delete user**. The dashboard disables access,
+disconnects active sessions, revokes managed certificates, and verifies removal
+on RouterOS. Closing the confirmation leaves the user unchanged.
+
+If creation or a download is interrupted, the dashboard reports an uncertain
+outcome instead of repeating the request. Check the user list and use
+**Download profile** for an existing user. A downloaded file or dashboard health
+check alone does not establish a successful VPN connection.

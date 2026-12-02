@@ -1918,19 +1918,19 @@ function updateRevokeApplyAvailability(form) {
     || confirmation !== target;
 }
 
-function prepareProfileDialog({ userId, userName, delivery = 'zip', legacyCertificate = '', legacyDevice = '', replacementType = '' }) {
+function prepareProfileDialog({ userId, userName, delivery = 'ovpn', legacyCertificate = '', legacyDevice = '', replacementType = '' }) {
   const form = $('#profile-form');
   form.reset();
   form.user_id.value = userId;
-  form.delivery.value = delivery;
+  form.delivery.value = 'ovpn';
   form.legacy_certificate.value = legacyCertificate;
   $('[data-profile-user]', form).textContent = userName;
-  $('[data-profile-title]', form).textContent = delivery === 'qr' ? 'Issue profile by QR' : 'Issue new profile';
-  $('[data-profile-description]', form).textContent = delivery === 'qr'
-    ? 'Create a new device certificate and short-lived protected download link. This cannot re-download an earlier profile.'
-    : 'Create a new device certificate and protected ZIP. This cannot re-download an earlier profile.';
-  $('[data-profile-submit]', form).textContent = 'Review profile request';
-  $('[data-profile-submit]', form).disabled = true;
+  delete form.dataset.profileOutcomeUnknown;
+  setBusy(form, false);
+  $('[data-profile-title]', form).textContent = 'Download profile';
+  $('[data-profile-description]', form).textContent = 'Create a ready-to-import OpenVPN file for this user.';
+  $('[data-profile-submit]', form).textContent = 'Download profile';
+  setStatus(form, '');
   $('[data-profile-review]', form).hidden = true;
   const migrationNote = $('[data-migration-note]', form);
   if (legacyCertificate) {
@@ -2007,10 +2007,10 @@ window.addEventListener('resize', () => {
 $$('dialog').forEach((modal) => {
   $$('[data-close]', modal).forEach((button) => button.addEventListener('click', () => modal.close()));
   modal.addEventListener('click', (event) => {
-    if (event.target === modal && !(modal.id === 'add-dialog' && $('#add-form')?.getAttribute('aria-busy') === 'true')) modal.close();
+    if (event.target === modal && !$('form[aria-busy=\"true\"]', modal)) modal.close();
   });
   modal.addEventListener('cancel', (event) => {
-    if (modal.id === 'add-dialog' && $('#add-form')?.getAttribute('aria-busy') === 'true') event.preventDefault();
+    if ($('form[aria-busy=\"true\"]', modal)) event.preventDefault();
   });
   if (modal.id === 'qr-dialog') {
     modal.addEventListener('close', () => {
@@ -2033,31 +2033,14 @@ $$('dialog').forEach((modal) => {
   }
 });
 
-$('[data-open-add]')?.addEventListener('click', () => {
+$$('[data-open-add]').forEach((button) => button.addEventListener('click', () => {
   const form = $('#add-form');
-  if (form.dataset.createOutcomeUnknown) {
-    delete form.dataset.createOutcomeUnknown;
-    setBusy(form, false);
-  }
+  if (form.getAttribute('aria-busy') === 'true') return;
   form.reset();
-  delete form.dataset.reviewDelivery;
+  delete form.dataset.createOutcomeUnknown;
+  setBusy(form, false);
   $('[data-create-review]', form).hidden = true;
-  $('[data-delivery="qr"]', form).textContent = 'Review QR';
-  $('[data-delivery="zip"]', form).textContent = 'Review ZIP';
-  openDialog('add-dialog');
-});
-
-$$('[data-open-add]').slice(1).forEach((button) => button.addEventListener('click', () => {
-  const form = $('#add-form');
-  if (form.dataset.createOutcomeUnknown) {
-    delete form.dataset.createOutcomeUnknown;
-    setBusy(form, false);
-  }
-  form.reset();
-  delete form.dataset.reviewDelivery;
-  $('[data-create-review]', form).hidden = true;
-  $('[data-delivery="qr"]', form).textContent = 'Review QR';
-  $('[data-delivery="zip"]', form).textContent = 'Review ZIP';
+  setStatus(form, '');
   openDialog('add-dialog');
 }));
 
@@ -2461,7 +2444,7 @@ document.addEventListener('click', async (event) => {
     prepareProfileDialog({
       userId,
       userName,
-      delivery: button.matches('[data-qr-profile]') ? 'qr' : 'zip',
+      delivery: 'ovpn',
       legacyCertificate: button.dataset.legacyCertificate || '',
       legacyDevice: button.dataset.legacyDevice || '',
       replacementType: button.dataset.replacementType || '',
@@ -2637,17 +2620,14 @@ document.addEventListener('click', async (event) => {
     }
   } else if (button.matches('[data-delete]') && row) {
     const form = $('#delete-form');
+    if (form.getAttribute('aria-busy') === 'true') return;
     form.reset();
-    form.user_id.value = row.dataset.userId;
-    form.review_token.value = '';
-    $('[data-delete-user]', form).textContent = row.dataset.userName;
-    $('[data-confirm-target]', form).textContent = row.dataset.userName;
+    form.elements.user_id.value = row.dataset.userId;
     form.dataset.deleteUsername = row.dataset.userName;
-    const apply = $('button[type="submit"]', form);
-    apply.disabled = true;
+    $('[data-delete-user]', form).textContent = row.dataset.userName;
+    $('button[type="submit"]', form).disabled = true;
     openDialog('delete-dialog');
-    $('[data-delete-review]', form).disabled = true;
-    setStatus(form, 'Enter a reason, then review the account and managed certificates before removal.');
+    await loadSimpleDeleteReview(form);
   } else if (button.matches('[data-migration-step]')) {
     const step = button.dataset.migrationStep;
     const stepDescription = step === 'tested'
@@ -2701,190 +2681,132 @@ document.addEventListener('click', async (event) => {
   button.closest('details')?.removeAttribute('open');
 });
 
+// Read values directly: FormData omits disabled inputs while a request is busy.
+function simpleIntentUnchanged(form, intent) {
+  return Object.entries(intent).every(([name, value]) => form.elements.namedItem(name)?.value === value);
+}
+
+async function simpleWriteResponse(response) {
+  if (response.ok) return response;
+  const type = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+  // Only an application JSON response can describe a known refusal. A proxy
+  // page or server failure after a write has an unknown outcome; never replay.
+  if (type === 'application/json' && response.status >= 400 && response.status < 500) {
+    await resultOrError(response);
+  }
+  throw ambiguousUserCreationResponse('the operation response could not be confirmed');
+}
+
+async function downloadSimpleProfile(response, fallback) {
+  const type = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+  if (type !== 'application/x-openvpn-profile') throw ambiguousUserCreationResponse('the profile response was invalid');
+  const blob = await response.blob();
+  if (blob.size < 100 || blob.size > 2 * 1024 * 1024) throw ambiguousUserCreationResponse('the profile was incomplete');
+  const text = await blob.text();
+  if (!['ca', 'cert', 'key'].every((tag) => new RegExp(`<${tag}>[\\s\\S]+?</${tag}>`).test(text))
+      || !/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(text)
+      || /ENCRYPTED PRIVATE KEY|Proc-Type:\s*4,ENCRYPTED/.test(text)) {
+    throw ambiguousUserCreationResponse('the profile was incomplete or still required a key password');
+  }
+  await downloadResponse(response, fallback, blob);
+}
+
 $('#add-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const data = new FormData(form);
-  const delivery = event.submitter?.dataset.delivery || 'zip';
+  if (form.getAttribute('aria-busy') === 'true' || form.dataset.createOutcomeUnknown) return;
+  const values = Object.fromEntries(new FormData(form));
+  const intent = { ...values };
+  delete intent.password;
+  delete intent.review_token;
   setBusy(form, true);
   const controller = new AbortController();
-  const requestDeadline = setTimeout(() => controller.abort(), 120000);
+  const deadline = setTimeout(() => controller.abort(), 120000);
+  let writing = false;
   try {
-    const values = Object.fromEntries(data);
-    values.delivery = delivery;
-    if (!data.get('review_token') || form.dataset.reviewDelivery !== delivery) {
-      const previewValues = { ...values };
-      delete previewValues.password;
-      delete previewValues.key_passphrase;
-      delete previewValues.review_token;
-      setStatus(form, 'Checking username availability and reviewing requested access…');
-      const previewResponse = await api('/api/users/preview', { method: 'POST', body: previewValues, signal: controller.signal, preserveSessionOnUnauthorized: true });
-      if (previewResponse.status === 401) throw new Error('Your session expired. Close this dialog and sign in again.');
-      await resultOrError(previewResponse);
-      const preview = await previewResponse.json();
-      form.elements.review_token.value = preview.review_token || '';
-      form.dataset.reviewDelivery = delivery;
-      $('[data-create-review]', form).textContent = `Reviewed: ${preview.username} · ${preview.email} · ${preview.device} · ${preview.delivery} · ${preview.policy} · ${preview.dns_mode} DNS · ${preview.max_sessions} device limit · ${preview.rate_limit_kbps || 'unlimited'} Kbit/s · ${preview.quota_mb || 'no'} MB quota · ${preview.schedule || 'anytime'} · notifications ${preview.notifications ? 'on' : 'off'} · reason: ${preview.reason} · ${preview.comment || 'no comment'}. Passwords and private-key passphrase are not included in the review.`;
-      $('[data-create-review]', form).hidden = false;
-      $('[data-delivery="qr"]', form).textContent = delivery === 'qr' ? 'Create QR' : 'Review QR';
-      $('[data-delivery="zip"]', form).textContent = delivery === 'zip' ? 'Create and download' : 'Review ZIP';
-      setStatus(form, 'Review the details above, then choose the delivery action to create access.');
-      setBusy(form, false);
-      return;
+    setStatus(form, 'Checking the username…');
+    const previewResponse = await resultOrError(await api('/api/users/preview', {
+      method: 'POST', body: intent, signal: controller.signal,
+      preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true,
+    }));
+    const preview = await previewResponse.json();
+    if (!preview.review_token || !simpleIntentUnchanged(form, values)) {
+      throw new Error('The details changed. Check them and select Add user again.');
     }
-    values.review_token = data.get('review_token');
-    setStatus(form, 'Creating RouterOS access and issuing the reviewed profile…');
-    let response;
-    // Never automatically replay a create while session reauthentication is in flight.
-    try { response = await api('/api/users', { method: 'POST', body: values, signal: controller.signal, preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true }); }
-    catch (_) { throw ambiguousUserCreationResponse('the creation request did not complete'); }
-    // An intermediary can replace any error response after an upstream write.
-    if (!response.ok) throw ambiguousUserCreationResponse('the server returned an error');
-    if (delivery === 'qr') {
-      const contentType = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
-      if (contentType !== 'application/json') {
-        throw ambiguousUserCreationResponse();
-      }
-      let payload;
-      try { payload = await response.json(); } catch (_) { throw ambiguousUserCreationResponse(); }
-      if (!validCreatedUserQr(payload)) throw ambiguousUserCreationResponse();
-      try { showQrDialog(payload, data.get('username')); }
-      catch (_) { throw ambiguousUserCreationResponse('the QR profile could not be displayed'); }
-      form.closest('dialog')?.close();
-      setBusy(form, false);
-      toast(`User ${data.get('username')} created. QR code ready.`);
-      return;
-    }
-    const expectedContentType = delivery === 'zip' ? 'application/zip' : 'application/x-openvpn-profile';
-    const contentType = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
-    if (contentType !== expectedContentType) {
-      throw ambiguousUserCreationResponse();
-    }
-    let profileBlob;
-    try {
-      profileBlob = await response.blob();
-      if (delivery === 'zip') {
-        const header = new Uint8Array(await profileBlob.slice(0, 4).arrayBuffer());
-        if (profileBlob.size < 30 || header.length !== 4
-            || header[0] !== 0x50 || header[1] !== 0x4b || header[2] !== 0x03 || header[3] !== 0x04) {
-          throw new Error('invalid ZIP header');
-        }
-      }
-      await downloadResponse(response, `${data.get('username')}.zip`, profileBlob);
-    } catch (_) { throw ambiguousUserCreationResponse('the profile download could not be verified'); }
-    setStatus(form, 'Profile ZIP downloaded successfully.');
-    toast(`User ${data.get('username')} created and profile downloaded.`);
-    setTimeout(() => location.reload(), 700);
-  } catch (error) {
+    setStatus(form, 'Creating VPN access and preparing your profile…');
+    writing = true;
+    const response = await api('/api/users', {
+      method: 'POST', body: { ...values, review_token: preview.review_token }, signal: controller.signal,
+      preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true,
+    });
+    await simpleWriteResponse(response);
+    await downloadSimpleProfile(response, `${values.username}.ovpn`);
+    form.closest('dialog')?.close();
+    toast(`User ${values.username} created. Import the .ovpn file and connect with the VPN username and password.`);
+    scheduleAutomaticPageSync();
+  } catch (caught) {
+    const error = writing && !caught.status && !caught.userCreationOutcomeUnknown
+      ? ambiguousUserCreationResponse('the request or download did not complete') : caught;
+    if (error.userCreationOutcomeUnknown) form.dataset.createOutcomeUnknown = 'true';
     setStatus(form, error.message, true);
-    if (error.status === 409) {
-      form.elements.review_token.value = '';
-      delete form.dataset.reviewDelivery;
-      $('[data-create-review]', form).hidden = true;
-      $('[data-delivery="qr"]', form).textContent = 'Review QR';
-      $('[data-delivery="zip"]', form).textContent = 'Review ZIP';
-    }
-    setBusy(form, false);
-    if (error.userCreationOutcomeUnknown) {
-      form.dataset.createOutcomeUnknown = 'true';
-      $$('button[type="submit"]', form).forEach((button) => { button.disabled = true; });
-    }
   } finally {
-    clearTimeout(requestDeadline);
+    clearTimeout(deadline);
+    setBusy(form, false);
+    $('button[type="submit"]', form).disabled = Boolean(form.dataset.createOutcomeUnknown);
   }
 });
 
-$('#add-form')?.addEventListener('input', (event) => {
-  if (!event.target.name || event.target.name === 'review_token') return;
-  const form = event.currentTarget;
-  form.elements.review_token.value = '';
-  delete form.dataset.reviewDelivery;
-  $('[data-create-review]', form).hidden = true;
-  $('[data-delivery="qr"]', form).textContent = 'Review QR';
-  $('[data-delivery="zip"]', form).textContent = 'Review ZIP';
-});
-
-// Keep native dialog submission disabled until both the review/create and
-// review-invalidation handlers have been installed successfully.
+// Native method=dialog submission stays disabled until the handler is ready.
 const initializedAddForm = $('#add-form');
 if (initializedAddForm) {
-  $$('button[type="submit"]', initializedAddForm).forEach((button) => { button.disabled = false; });
+  $('button[type="submit"]', initializedAddForm).disabled = false;
   $('[data-add-init-status]', initializedAddForm).hidden = true;
 }
 
 $('#profile-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const data = new FormData(form);
+  if (form.getAttribute('aria-busy') === 'true' || form.dataset.profileOutcomeUnknown) return;
+  const values = Object.fromEntries(new FormData(form));
+  const intent = { ...values };
+  delete intent.user_id;
+  delete intent.review_token;
+  const path = `/api/users/${encodeURIComponent(values.user_id)}/profiles`;
   setBusy(form, true);
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 120000);
+  let writing = false;
   try {
-    const delivery = data.get('delivery') || 'zip';
-    const intent = {
-      device_name: data.get('device_name'), delivery,
-      reason: data.get('reason'),
-      legacy_certificate: data.get('legacy_certificate') || '',
-    };
-    if (!data.get('review_token')) {
-      setStatus(form, 'Checking the current user policy and certificate state…');
-      const response = await resultOrError(await api(`/api/users/${encodeURIComponent(data.get('user_id'))}/profiles/preview`, { method: 'POST', body: intent }));
-      const preview = await response.json();
-      form.elements.review_token.value = preview.review_token || '';
-      const migration = preview.replacement_type === 'renewal'
-        ? ' This issues a new certificate under the configured CA without revoking the existing certificate. An expired certificate may already be unusable.'
-        : preview.legacy_migration
-          ? ' The previous profile remains active; this does not revoke or disconnect it.'
-        : '';
-      $('[data-profile-review]', form).textContent = `Reviewed: ${preview.user} · ${preview.device} · ${preview.policy} · ${preview.dns_mode} DNS · ${preview.delivery}. Reason: ${preview.reason}.${migration} Private-key passphrase is not part of the review.`;
-      $('[data-profile-review]', form).hidden = false;
-      $('[data-profile-submit]', form).textContent = delivery === 'qr' ? 'Create and show QR' : 'Create and download .zip';
-      $('[data-profile-submit]', form).disabled = !preview.review_token;
-      setStatus(form, 'Review the details above, then select the button again to issue the profile.');
-      setBusy(form, false);
-      return;
-    }
-    setStatus(form, 'Creating a RouterOS checkpoint and issuing the reviewed profile…');
-    const response = await resultOrError(await api(`/api/users/${encodeURIComponent(data.get('user_id'))}/profiles`, { method: 'POST', body: { ...intent, key_passphrase: data.get('key_passphrase'), review_token: data.get('review_token') } }));
-    if (delivery === 'qr') {
-      const payload = await response.json();
-      const username = $('[data-profile-user]', form).textContent;
-      form.closest('dialog')?.close();
-      toast('QR code ready for the new device.');
-      showQrDialog(payload, username);
-      return;
-    }
-    await downloadResponse(response, 'openvpn-profile.zip');
-    setStatus(form, 'Profile ZIP downloaded successfully.');
-    toast(data.get('legacy_certificate') ? 'Replacement profile generated. Import and test it before revoking the old certificate.' : 'New device profile generated and downloaded.');
-    if (data.get('legacy_certificate')) {
-      form.closest('dialog')?.close();
-      try {
-        await refreshCertificateMigrationPanel();
-      } catch (_) {
-        toast('Replacement profile downloaded, but status could not refresh. Check Device Profiles before retiring the old certificate.', 'error');
-      }
-    } else {
-      setTimeout(() => location.reload(), 700);
-    }
-  } catch (error) {
+    setStatus(form, 'Checking this user and preparing a new profile…');
+    const previewResponse = await resultOrError(await api(`${path}/preview`, {
+      method: 'POST', body: intent, signal: controller.signal,
+      preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true,
+    }));
+    const preview = await previewResponse.json();
+    if (!preview.review_token || !simpleIntentUnchanged(form, values)) throw new Error('The selected user or device changed. Check the details and download again.');
+    writing = true;
+    const response = await api(path, {
+      method: 'POST', body: { ...intent, review_token: preview.review_token }, signal: controller.signal,
+      preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true,
+    });
+    await simpleWriteResponse(response);
+    await downloadSimpleProfile(response, 'openvpn-profile.ovpn');
+    form.closest('dialog')?.close();
+    toast('Profile downloaded. Import the .ovpn file and connect with your VPN username and password.');
+    if (values.legacy_certificate) {
+      try { await refreshCertificateMigrationPanel(); }
+      catch (_) { toast('Profile downloaded. Replacement status could not refresh; keep the existing profile until the new one connects.', 'error'); }
+    } else scheduleAutomaticPageSync();
+  } catch (caught) {
+    const error = writing && !caught.status && !caught.userCreationOutcomeUnknown
+      ? ambiguousUserCreationResponse('the profile request or download did not complete') : caught;
+    if (error.userCreationOutcomeUnknown) form.dataset.profileOutcomeUnknown = 'true';
     setStatus(form, error.message, true);
-    if (error.status === 409) {
-      form.elements.review_token.value = '';
-      $('[data-profile-review]', form).hidden = true;
-      $('[data-profile-submit]', form).textContent = 'Review profile request';
-      $('[data-profile-submit]', form).disabled = form.elements.reason.value.trim().length < 12;
-    }
+  } finally {
+    clearTimeout(deadline);
     setBusy(form, false);
+    $('[data-profile-submit]', form).disabled = Boolean(form.dataset.profileOutcomeUnknown);
   }
-});
-
-$('#profile-form')?.addEventListener('input', (event) => {
-  if (!['device_name', 'reason'].includes(event.target.name)) return;
-  const form = event.currentTarget;
-  form.elements.review_token.value = '';
-  $('[data-profile-review]', form).hidden = true;
-  $('[data-profile-submit]', form).textContent = 'Review profile request';
-  $('[data-profile-submit]', form).disabled = form.elements.reason.value.trim().length < 12
-    || form.elements.reason.value.trim().length > 240;
 });
 
 $('#duplicate-form')?.addEventListener('submit', async (event) => {
@@ -3285,64 +3207,59 @@ $('[data-suspend-review]')?.addEventListener('click', async (event) => {
   }
 });
 
+async function loadSimpleDeleteReview(form) {
+  const userId = form.elements.user_id.value;
+  const username = form.dataset.deleteUsername;
+  const attempt = {};
+  form.deleteReviewAttempt = attempt;
+  form.elements.review_token.value = '';
+  form.elements.confirmation.value = '';
+  $('button[type="submit"]', form).disabled = true;
+  setStatus(form, 'Checking current connections and certificates…');
+  try {
+    const response = await resultOrError(await api(`/api/users/${encodeURIComponent(userId)}/delete/preview`, {
+      method: 'POST', body: { workflow: 'simple' },
+      preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true,
+    }));
+    const review = await response.json();
+    if (form.deleteReviewAttempt !== attempt || !form.closest('dialog').open
+        || form.elements.user_id.value !== userId || review.username !== username) return;
+    if (!review.review_token) throw new Error('The deletion review could not be confirmed.');
+    form.elements.review_token.value = review.review_token;
+    form.elements.confirmation.value = review.username;
+    setStatus(form, `Delete ${review.username}? This will disconnect ${review.active_sessions} active connection(s), revoke ${review.managed_devices} managed certificate(s), and remove VPN access.`);
+    $('button[type="submit"]', form).disabled = false;
+  } catch (error) {
+    if (form.deleteReviewAttempt !== attempt) return;
+    setStatus(form, `${error.message} Close and reopen Delete to check again.`, true);
+  }
+}
+
 $('#delete-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const data = new FormData(form);
-  const userId = data.get('user_id');
+  if (form.getAttribute('aria-busy') === 'true' || !form.elements.review_token.value) return;
+  const values = Object.fromEntries(new FormData(form));
   setBusy(form, true);
-  setStatus(form, 'Removing access and its managed device records…');
+  setStatus(form, 'Disconnecting this user and removing VPN access…');
   try {
-    await resultOrError(await api(`/api/users/${encodeURIComponent(userId)}`, { method: 'DELETE', body: { confirmation: data.get('confirmation'), reason: data.get('reason'), review_token: data.get('review_token') } }));
-    setStatus(form, 'Access removed.');
-    toast('VPN user and managed access removed.');
-    setTimeout(() => location.reload(), 500);
+    const response = await resultOrError(await api(`/api/users/${encodeURIComponent(values.user_id)}`, {
+      method: 'DELETE', body: { workflow: 'simple', confirmation: values.confirmation, review_token: values.review_token },
+      preserveSessionOnUnauthorized: true, preserveSessionOnRedirect: true,
+    }));
+    const type = (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+    if (type !== 'application/json' || (await response.json()).verified !== true) {
+      throw new Error('Deletion could not be verified.');
+    }
+    form.closest('dialog')?.close();
+    toast('VPN user deleted.');
+    scheduleAutomaticPageSync();
   } catch (error) {
-    form.review_token.value = '';
-    $('button[type="submit"]', form).disabled = true;
-    setStatus(form, `${error.message} The review has expired or been consumed; close and reopen the dialog to inspect current state.`, true);
+    setStatus(form, `${error.message} Close and reopen Delete to inspect the current account before trying again.`, true);
+  } finally {
+    form.elements.review_token.value = '';
     setBusy(form, false);
     $('button[type="submit"]', form).disabled = true;
-  }
-});
-
-$('#delete-form')?.addEventListener('input', (event) => {
-  const form = event.currentTarget;
-  if (event.target.matches('[name="reason"]')) form.elements.review_token.value = '';
-  const reasonValid = form.elements.reason.value.trim().length >= 12;
-  const confirmationValid = form.elements.confirmation.value.trim() === form.dataset.deleteUsername;
-  $('[data-delete-review]', form).disabled = !reasonValid;
-  $('button[type="submit"]', form).disabled = !form.elements.review_token.value || !confirmationValid;
-});
-
-$('[data-delete-review]')?.addEventListener('click', async (event) => {
-  const button = event.currentTarget;
-  const form = button.closest('#delete-form');
-  const reason = form.elements.reason.value.trim();
-  if (reason.length < 12 || reason.length > 240) {
-    form.elements.reason.reportValidity();
-    return;
-  }
-  button.disabled = true;
-  form.elements.review_token.value = '';
-  $('button[type="submit"]', form).disabled = true;
-  setStatus(form, 'Checking the account and binding the reason to this deletion review…');
-  try {
-    const response = await resultOrError(await api(`/api/users/${encodeURIComponent(form.elements.user_id.value)}/delete/preview`, {
-      method: 'POST', body: { reason },
-    }));
-    const review = await response.json();
-    if (form.elements.reason.value.trim() !== reason) {
-      setStatus(form, 'The reason changed while the review was loading. Review the current reason again.', true);
-      return;
-    }
-    form.elements.review_token.value = review.review_token || '';
-    setStatus(form, `${review.username}: removal will disable the account, disconnect ${review.active_sessions} active tunnel${review.active_sessions === 1 ? '' : 's'}, revoke ${review.managed_devices} managed device certificate${review.managed_devices === 1 ? '' : 's'}, then remove VPN access. Reason: ${review.reason}.`);
-    $('button[type="submit"]', form).disabled = !review.review_token || form.elements.confirmation.value.trim() !== review.username;
-  } catch (error) {
-    setStatus(form, `${error.message} Deletion is unavailable until the current impact can be reviewed.`, true);
-  } finally {
-    button.disabled = form.elements.reason.value.trim().length < 12;
   }
 });
 

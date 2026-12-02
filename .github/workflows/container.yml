@@ -25,6 +25,7 @@ on:
       - "integrations.py"
       - "exposure_doctor.py"
       - "profile_diagnostics.py"
+      - "profile_crypto.py"
       - "qr.py"
       - "routeros.py"
       - "security.py"

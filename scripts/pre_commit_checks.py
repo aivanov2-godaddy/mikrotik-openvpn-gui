@@ -23,6 +23,7 @@ PYTHON_FILES = [
     "icons.py",
     "install_routeros.py",
     "qr.py",
+    "profile_crypto.py",
     "routeros.py",
     "security.py",
     "store.py",

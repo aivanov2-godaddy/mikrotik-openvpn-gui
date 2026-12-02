@@ -23,7 +23,9 @@ certificates, sessions, and traffic policy.
 
 - Authenticate administrators against RouterOS; no second dashboard-password database.
 - Add, edit, suspend, duplicate, and remove VPN users.
-- Issue separate client certificates and password-protected profile archives per device.
+- Add a VPN user with a username and password, then download a ready-to-import
+  `.ovpn` profile. The basic workflow needs no separate private-key password.
+  Each profile has its own client certificate; keep the downloaded file private.
 - Migrate a CA safely: discover legacy client certificates, issue a replacement
   without disconnecting the device, track the replacement locally, then revoke
   the legacy identity only after the new profile has been tested.
