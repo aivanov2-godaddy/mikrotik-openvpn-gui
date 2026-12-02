@@ -763,12 +763,13 @@ class DashboardIntegrationTests(unittest.TestCase):
         outgoing = dict(headers or {})
         if self.cookie:
             outgoing.setdefault("Cookie", self.cookie)
-        connection.request(method, path, body=body, headers=outgoing)
-        response = connection.getresponse()
-        payload = response.read()
-        result = response.status, {key.lower(): value for key, value in response.getheaders()}, payload
-        connection.close()
-        return result
+        try:
+            connection.request(method, path, body=body, headers=outgoing)
+            response = connection.getresponse()
+            payload = response.read()
+            return response.status, {key.lower(): value for key, value in response.getheaders()}, payload
+        finally:
+            connection.close()
 
     def raw_request(
         self,
@@ -7082,6 +7083,97 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertEqual(audit["status"], "failed")
         self.assertNotIn("readback-test-password", audit["details"])
         self.assertNotIn("readback-test-key-passphrase", audit["details"])
+
+    def test_user_creation_retains_committed_access_when_profile_delivery_disconnects(self) -> None:
+        self.login()
+        router = self.server.context.router
+        for index, (delivery, failure) in enumerate((
+            ("zip", BrokenPipeError("private delivery detail")),
+            ("qr", ConnectionResetError("private delivery detail")),
+            ("ovpn", TimeoutError("private delivery detail")),
+        )):
+            with self.subTest(delivery=delivery):
+                username = f"delivery-disconnect-{index}"
+                intent = {
+                    "username": username, "email": "delivery@example.test",
+                    "device_name": "Test phone", "delivery": delivery,
+                    "reason": "Approved delivery disconnect regression",
+                }
+                review = self.preview_user_provision(intent)
+                request = {
+                    **intent, "password": "delivery-test-password",
+                    "key_passphrase": "delivery-test-key-passphrase",
+                    "review_token": review["review_token"],
+                }
+                with mock.patch.object(DashboardHandler, "_deliver_profile", side_effect=failure) as deliver:
+                    with self.assertRaises(http.client.RemoteDisconnected):
+                        self.json_request("POST", "/api/users", request)
+
+                profile = deliver.call_args.args[0]
+                users = [user for user in router.list_ovpn_users(
+                    RouterOSCredentials("admin", "routerpass")
+                ) if user["name"] == username]
+                self.assertEqual(len(users), 1)
+                self.assertFalse(users[0]["disabled"])
+                certificate = self.mock.state.certificates[profile.certificate_id]
+                self.assertNotEqual(certificate.get("revoked"), "true")
+                device = self.server.context.store.device_by_certificate(profile.certificate_name)
+                self.assertIsNotNone(device)
+                self.assertFalse(device["revoked_at"])
+                self.assertEqual(self.server.context.store.user_emails()[username], intent["email"])
+                audit = [row for row in self.server.context.store.recent_audit() if row["target"] == username]
+                self.assertEqual(
+                    [(row["action"], row["status"]) for row in audit],
+                    [("profile.delivery", "unknown"), ("user.create", "success"), ("profile.create", "success")],
+                )
+                for secret in ("private delivery detail", request["password"], request["key_passphrase"]):
+                    self.assertNotIn(secret, repr(audit))
+                before_retry = list(self.mock.state.mutation_requests)
+                status, _, _ = self.json_request("POST", "/api/users/preview", intent)
+                self.assertEqual(status, 400)
+                self.assertEqual(self.mock.state.mutation_requests, before_retry)
+
+    def test_committed_user_survives_partial_download_and_unavailable_delivery_audit(self) -> None:
+        self.login()
+        intent = {
+            "username": "partial-download", "email": "delivery@example.test",
+            "device_name": "Test phone", "delivery": "zip",
+            "reason": "Approved partial download regression",
+        }
+        review = self.preview_user_provision(intent)
+        audit = self.server.context.store.audit
+
+        def partial_download(handler, *_args):
+            handler._headers(200, "application/zip", 100)
+            handler.wfile.write(b"PK")
+            raise BrokenPipeError("private download detail")
+
+        def unavailable_delivery_audit(**kwargs):
+            if kwargs["action"] == "profile.delivery":
+                raise OSError("private audit detail")
+            return audit(**kwargs)
+
+        logs = io.StringIO()
+        with (
+            mock.patch.object(DashboardHandler, "_deliver_profile", autospec=True, side_effect=partial_download),
+            mock.patch.object(self.server.context.store, "audit", side_effect=unavailable_delivery_audit),
+            contextlib.redirect_stdout(logs),
+        ):
+            with self.assertRaises(http.client.IncompleteRead):
+                self.json_request("POST", "/api/users", {
+                    **intent, "password": "partial-download-password",
+                    "key_passphrase": "partial-download-key-passphrase",
+                    "review_token": review["review_token"],
+                })
+
+        users = [user for user in self.mock.state.users.values() if user["name"] == intent["username"]]
+        self.assertEqual(len(users), 1)
+        self.assertFalse(any(request.startswith("DELETE /ppp/secret/") for request in self.mock.state.mutation_requests))
+        self.assertFalse(any(request.startswith("POST /certificate/revoke") for request in self.mock.state.mutation_requests))
+        self.assertEqual(self.server.context.store.user_emails()[intent["username"]], intent["email"])
+        self.assertIn("delivery audit unavailable", logs.getvalue())
+        self.assertNotIn("private download detail", logs.getvalue())
+        self.assertNotIn("private audit detail", logs.getvalue())
 
     def test_user_creation_does_not_delete_unverified_same_name_account(self) -> None:
         self.login()

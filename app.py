@@ -5213,7 +5213,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 },
             )
             self.server.review_receipts.assert_lock_owned(review_lock)
-            self._deliver_profile(profile, f"{username}-{device_name}.ovpn", delivery)
         except Exception as error:  # noqa: BLE001 - reconcile failures after RouterOS provisioning begins
             coordination_lost = isinstance(error, RedisReviewCoordinationError)
 
@@ -5351,6 +5350,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._json(routeros_error_payload(error), status=HTTPStatus.BAD_GATEWAY)
             else:
                 self._json({"error": str(error)}, status=HTTPStatus.BAD_REQUEST)
+        else:
+            # RouterOS access, device metadata and the successful audit are
+            # committed. A disconnected HTTP recipient cannot undo that state:
+            # the download may already have reached the client. Keep delivery
+            # outside provisioning compensation and never retry its response.
+            try:
+                self._deliver_profile(profile, f"{username}-{device_name}.ovpn", delivery)
+            except Exception as error:  # noqa: BLE001 - delivery cannot roll back committed VPN access
+                self.close_connection = True
+                try:
+                    self.server.context.store.audit(
+                        actor=session.username,
+                        action="profile.delivery",
+                        target=username,
+                        status="unknown",
+                        details={"delivery": delivery, "reason": type(error).__name__},
+                    )
+                except Exception:  # noqa: BLE001 - an unavailable audit must not enter RouterOS cleanup
+                    print("profile delivery outcome unknown; delivery audit unavailable")
 
     def _user_provision_review_context(
         self, session: Session, data: dict[str, Any], *, source_id: str = "",

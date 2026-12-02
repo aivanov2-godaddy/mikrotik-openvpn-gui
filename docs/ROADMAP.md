@@ -1,5 +1,22 @@
 # Public roadmap
 
+**Add User failure reproduced and corrected in source — 2026-12-02.**
+[Issue #1056](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1056)
+tracks the authenticated production failure: account and profile creation
+completed, then a lost download response raised `BrokenPipeError` and caused
+compensating account deletion. A rendered regression also reproduced the
+trigger on current main: the live user-list change reloaded the page while
+the create/download request was still pending. Automatic list synchronization
+now waits for open workflows to finish while live counters, sessions, graphs,
+and router metrics continue updating. Profile delivery runs after the
+provisioning commit boundary; an interrupted response records separate delivery
+uncertainty and preserves the committed account, certificate, and metadata.
+Regressions cover disconnected and partial downloads, unavailable delivery
+auditing, duplicate prevention, and live user discovery during creation. This
+source change is not production deployment or canary acceptance; the immutable
+image, canary, backup, isolation, readiness, security, and rollback gates still
+apply.
+
 **Current Add User production status — 2026-12-02 11:45 UTC.** Main is `7a319398fe42ba8d1bebd1f7547659576cba6dc0` after docs-only PR #1054; application source matches `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`. PRs #1003, #1024 and #1030 are merged. Focused Python server tests passed 2/2; user-provisioning Playwright suites passed 63/63 across desktop, tablet and mobile; JavaScript syntax, repository secret scan and diff checks passed. Successful Publisher run #46836152500 built the ARM64 candidate at `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. This is publication, not deployment. Fresh read-only WinBox showed production healthy but still configured to the older `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` tag; the terminal readiness history reported that same revision, and RouterOS image-id is not an OCI digest. Canary is stopped. Separate canary networking/environment/mount configuration was observed, but this is partial isolation evidence only. No router configuration or VPN account changed. Add User is not live; do not ask the owner to retry. Staging and promotion remain blocked by backup/restore #1049, isolation #1019, readiness #1017, healthcheck #927, security #200, and remaining canary acceptance. The stage controller in this change rechecks backup evidence at the first write boundary; no trusted backup producer or isolated restore proof exists, so the gate stays fail-closed.
 
 **Latest published candidate — PR #1053 — 2026-12-02.** The latest published candidate is the PR #1053 image built from `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`, with ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. Main `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd` passed post-merge CI #46836152410 and CodeQL #46836152409. Publisher #46836152500 succeeded, and the current `routeros-stable` manifest binds that commit to ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. The candidate includes Add User fixes #1003, #1024 and #1030. Publication is not staging, canary acceptance, or production deployment. Production still runs the older tag, the canary remains stopped, and no running OCI digest is verified. Trusted backup and isolated restore (#1049), canary isolation (#1019), target-bound readiness (#1017), canary health/soak/rollback (#927), security and live-session review (#200), and updater staging/rollback (#785) remain release gates. Multi-tenancy remains out of scope.

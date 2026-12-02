@@ -139,6 +139,67 @@ test('create in flight cannot be dismissed and reopened', async ({ page }) => {
   expect(creates).toBe(1);
 });
 
+for (const delivery of ['zip', 'qr']) {
+test(`live user discovery keeps an in-flight ${delivery} creation and its delivery intact`, async ({ page }) => {
+  let release;
+  let requested;
+  let creates = 0;
+  let creating = false;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const requestStarted = new Promise((resolve) => { requested = resolve; });
+  await page.route('**/api/users', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    creates += 1;
+    creating = true;
+    requested();
+    await pending;
+    await route.fulfill(delivery === 'zip'
+      ? { status: 200, contentType: 'application/zip', body: validZip }
+      : { status: 200, contentType: 'application/json', body: JSON.stringify({
+        download_url: qrUrl, access_code: '1234-5678-9012', expires_in: 600, qr_svg: validQrSvg,
+      }) });
+  });
+  await page.route('**/api/status', async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    if (creating) {
+      payload.users.push({ id: '*NEW', name: 'live-create-test', disabled: false, controls: {} });
+      payload.router['cpu-load'] = '31';
+    }
+    await route.fulfill({ response, json: payload });
+  });
+  const dialog = await openAndFillUserDialog(page, 'live-create-test');
+  const previousTotal = Number(await page.locator('[data-user-total]').first().textContent());
+  await dialog.getByRole('button', { name: delivery === 'zip' ? 'Review ZIP' : 'Review QR' }).click();
+  await dialog.getByRole('button', { name: delivery === 'zip' ? 'Create and download' : 'Create QR' }).click();
+  await requestStarted;
+  await page.evaluate(() => { window.__creationPageMarker = 'same-page'; return pollStatus(); });
+  await expect(page.locator('[data-user-total]').first()).toHaveText(String(previousTotal + 1));
+  await expect(page.locator('[data-router-cpu]')).toHaveText('31%');
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => window.__creationPageMarker)).toBe('same-page');
+  if (delivery === 'zip') {
+    const downloaded = page.waitForEvent('download');
+    release();
+    const download = await downloaded;
+    expect(await download.failure()).toBeNull();
+  } else {
+    release();
+    const qrDialog = page.locator('#qr-dialog');
+    await expect(qrDialog).toBeVisible();
+    await page.evaluate(() => pollStatus());
+    await expect(qrDialog).toBeVisible();
+    expect(await page.evaluate(() => window.__creationPageMarker)).toBe('same-page');
+    creating = false;
+    const reloaded = page.waitForEvent('domcontentloaded');
+    await qrDialog.getByRole('button', { name: 'Done' }).click();
+    await reloaded;
+    expect(await page.evaluate(() => window.__creationPageMarker)).toBeUndefined();
+  }
+  expect(creates).toBe(1);
+});
+}
+
 test('create deadline reports an unknown outcome and permits safe inspection', async ({ page }) => {
   let release;
   const pending = new Promise((resolve) => { release = resolve; });
