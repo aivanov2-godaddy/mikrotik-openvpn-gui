@@ -24,7 +24,7 @@ remain in private operational records.
 
 The latest formal versioned release remains **v2.7.0**. The latest published candidate is the December 1 mainline image from `2f96b78d11afb43aa133cf93d6085e71f4ce7605`; publication does not change the formal version. Its immutable architecture references and deployment-gate status are recorded below. It is not verified as staged or deployed on RouterOS.
 
-**Fresh deployment state — 2026-12-02 03:05 UTC.** A read-only WinBox view showed the production container healthy, the canary stopped, and Redis running. The production and canary rows displayed the same root-directory value, so isolation acceptance is still open and the canary remains stopped. Unauthenticated TLS-verified GETs to public `/healthz` and `/readyz` returned HTTP 302 to Cloudflare Access; this does not verify origin health, authenticated readiness, or Add User behavior. No RouterOS setting changed. The image is not verified as staged or deployed on RouterOS.
+**Fresh RouterOS state — 2026-12-02 03:39 UTC.** A read-only WinBox command showed production healthy, canary stopped, and Redis running. Production and canary have distinct configured root-directory values, but this point view does not prove complete storage/network isolation or rule out configuration races. Issue #1019 remains open; the canary stays stopped. Unauthenticated TLS-verified public `/healthz` and `/readyz` requests at 03:05 UTC returned HTTP 302 to Cloudflare Access, which is not application readiness evidence. No RouterOS setting changed. The image is not verified as staged or deployed on RouterOS.
 
 ## Latest published mainline image — PR #1046 — 2026-12-02
 
