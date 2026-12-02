@@ -191,13 +191,12 @@ verify `/readyz`, user counts, and Change History before retiring the checkpoint
 **Do not run**
 [`backup-before-update.rsc.example`](../scripts/routeros/backup-before-update.rsc.example)
 until [#1016](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1016)
-is resolved. The example stores its backup password in router script source
-that a read-capable identity may inspect, and deletes files in the chosen slot
-before replacing them. Its receipt verifies metadata and file size; it does not
-independently prove encryption or successful restore.
-The guard added to the repository example does not alter or disable any copy
-already installed on RouterOS; inspect existing copies separately and do not
-execute them based on the repository guard.
+is resolved. The former executable body stored its backup password in router
+script source and deleted files before replacement. That body has been removed
+from the repository example, which now contains only an immediate error. The
+new file does not disable or alter any copy already installed on RouterOS;
+inspect existing copies separately and do not run them based on the repository
+guard. No safe producer or trusted verifier is implemented yet.
 
 Keep canary recovery and staging blocked until a reviewed safe procedure
 produces the required fresh, exact-baseline encrypted backup receipt and all

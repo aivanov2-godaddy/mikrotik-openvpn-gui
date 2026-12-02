@@ -167,19 +167,20 @@ not blocked by these local controller gates.
 
 **Do not run** `scripts/routeros/backup-before-update.rsc.example` while
 [#1016](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1016)
-remains unresolved. It stores a backup password in router script source that a
-read-capable identity may inspect, and deletes files in its selected rotation
-slot before replacement. The receipt checks declared metadata and file size;
-it does not itself prove encryption or a successful restore, and a RouterOS
-configuration backup does not include dashboard volume or SQLite data.
-The guard added to the repository example does not alter or disable any copy
-already installed on RouterOS; inspect existing copies separately and do not
-execute them based on the repository guard.
+remains unresolved. The former executable body stored a backup password in
+router script source that a read-capable identity may inspect and deleted files
+before replacement. That body has been removed from the repository example;
+the file now contains only an immediate error. This edit does not alter any
+copy already installed on RouterOS. Inspect existing copies separately and do
+not run them based on the repository guard. A RouterOS configuration backup
+does not include dashboard volume or SQLite data.
 
 The legacy v1 receipt verifier is retained only for read-only inspection and
-cannot authorize staging or recovery. Even if the separate isolation gate is
-resolved, once earlier baseline checks pass, both controllers currently fail
-closed with `backup_verification_unavailable` in check-only and apply modes.
+checks declared metadata and file size; it does not prove encryption or
+successful restore and cannot authorize staging or recovery. Even if the
+separate isolation gate is resolved, once earlier baseline checks pass, both
+controllers currently fail closed with `backup_verification_unavailable` in
+check-only and apply modes.
 A trusted backup producer and verifier, artifact verification, recoverable key
 custody and restore proof remain to be designed and reviewed under #1016; no
 replacement receipt format or backup authorization is implemented here. These
