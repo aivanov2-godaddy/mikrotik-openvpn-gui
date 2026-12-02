@@ -12,26 +12,32 @@ WORKDIR /app
 
 COPY scripts/verify_alpine_openssl.py /tmp/verify_alpine_openssl.py
 
-# The pinned Python base currently carries OpenSSL 3.5.9-r0. Alpine's
-# 3.5.9-r2 packages backport the fix for CVE-2026-124709. Pin both the
-# architecture-specific bytes and Alpine's package signatures; do not make
-# a mutable repository upgrade part of the image build.
+# Pin the Alpine security packages needed to replace vulnerable base-image
+# packages. The APKs come from Alpine's signed v3.24/main repositories; pin
+# their per-architecture bytes and let apk verify their signatures against the
+# pinned base image's trusted keyring. Do not use a mutable repository upgrade.
 RUN set -eux; \
     case "$(cat /etc/alpine-release)" in 3.24.*) ;; *) echo 'Unsupported Alpine release' >&2; exit 1 ;; esac; \
     case "$(apk --print-arch)" in \
-      aarch64) crypto_sha=80d6fd375a428a828742f094ef2211adc0fb1d7307fbb70ffb3e8064782bbc6a; ssl_sha=0c9b58b12c5f26c0b59cae1c1d88b2c8357d0c327abf1769647147ab2109a269 ;; \
-      x86_64) crypto_sha=aeefa2c86329553f6303cec6eeff7a36fd4045828ad94116d6a0cbf1e3d1fef5; ssl_sha=d7650314d10804e342c36b73f7258c3420376933689ebe985a65627767666daa ;; \
+      aarch64) busybox_sha=eaeb4010d202044699cf0d58dcf4359bc05091d30cc32f1697daa984a7ec1d00; busybox_binsh_sha=532756e34e7416f67a49a95823a37930657edb122b59c43f4c30488558ad52c5; ssl_client_sha=35ae2327d35ec12592ee3e46718dbcb42cac665ec16a1b0b430c331cd4628a97; crypto_sha=98038bb712e8e3e9c89e892760c509c4ae2f48a8052d5a5d10973b69c0379ee2; ssl_sha=48f49e5943321632c10d331fe6b27e4e5340df1573f5ee3a42fbe37b63311dc4 ;; \
+      x86_64) busybox_sha=5aa726009dd00e4b0f07cc78b8ed7310c02dd628e2cc093cd8d2af577538b88b; busybox_binsh_sha=d07c503fd58968b3246c37a03084f053e58aaa81e7317a89983e603e93c30b8b; ssl_client_sha=4e3079af6bfb7ff406283fca446100744543defdbae4baa61b1787028e4d7739; crypto_sha=4d83ddbbfb98473a7a203abcef0388a1ded210d9e08d9605cc3efb1f5904c817; ssl_sha=f854b75592662f5cf4057386deda2af70b88cf24c688ab516c45bb08039534a4 ;; \
       *) echo 'Unsupported Alpine architecture' >&2; exit 1 ;; \
     esac; \
     arch="$(apk --print-arch)"; \
     base="https://dl-cdn.alpinelinux.org/alpine/v3.24/main/$arch"; \
-    wget -q -O /tmp/libcrypto3.apk "$base/libcrypto3-3.5.9-r2.apk"; \
-    wget -q -O /tmp/libssl3.apk "$base/libssl3-3.5.9-r2.apk"; \
+    wget -q -O /tmp/busybox.apk "$base/busybox-1.37.0-r32.apk"; \
+    wget -q -O /tmp/busybox-binsh.apk "$base/busybox-binsh-1.37.0-r32.apk"; \
+    wget -q -O /tmp/ssl_client.apk "$base/ssl_client-1.37.0-r32.apk"; \
+    wget -q -O /tmp/libcrypto3.apk "$base/libcrypto3-3.5.10-r0.apk"; \
+    wget -q -O /tmp/libssl3.apk "$base/libssl3-3.5.10-r0.apk"; \
+    echo "$busybox_sha  /tmp/busybox.apk" | sha256sum -c -; \
+    echo "$busybox_binsh_sha  /tmp/busybox-binsh.apk" | sha256sum -c -; \
+    echo "$ssl_client_sha  /tmp/ssl_client.apk" | sha256sum -c -; \
     echo "$crypto_sha  /tmp/libcrypto3.apk" | sha256sum -c -; \
     echo "$ssl_sha  /tmp/libssl3.apk" | sha256sum -c -; \
-    apk add --no-cache --no-network /tmp/libcrypto3.apk /tmp/libssl3.apk; \
+    apk add --no-cache --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk; \
     python3 /tmp/verify_alpine_openssl.py; \
-    rm -f /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/verify_alpine_openssl.py
+    rm -f /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/verify_alpine_openssl.py
 
 # Runtime code is part of the immutable image. Production must not mount over /app.
 COPY app.py automation.py config.py certificate_lifecycle.py connection_doctor.py diagnostic_bundle.py error_guidance.py event_safety.py exposure_doctor.py favicon.py icons.py integrations.py profile_diagnostics.py qr.py routeros.py security.py store.py templates.py telemetry_broker.py telemetry_canary.py telemetry_gateway.py telemetry_socketio_polling.py telemetry_runtime.py telemetry_state.py telemetry_supervisor.py routeros_binary.py ./
