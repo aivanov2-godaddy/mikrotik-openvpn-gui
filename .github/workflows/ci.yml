@@ -3,7 +3,9 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # Push-triggered fix checks satisfy rulesets even when PR event delivery
+    # is unavailable; workflow_dispatch checks are diagnostic-only for merges.
+    branches: [main, 'fix/**']
   workflow_dispatch:
 
 permissions:
