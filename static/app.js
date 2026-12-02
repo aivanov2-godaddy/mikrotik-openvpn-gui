@@ -1098,10 +1098,10 @@ function scheduleAutomaticPageSync() {
   // Preserve every open review/QR dialog and keep status updates flowing.
   if (pageReloadScheduled || $('dialog[open], form[aria-busy="true"]')) return;
   pageReloadScheduled = true;
+  rememberOperatorViewState();
   setTimeout(() => {
     pageReloadScheduled = false;
     if ($('dialog[open], form[aria-busy="true"]')) return;
-    rememberOperatorViewState();
     location.reload();
   }, 0);
 }
