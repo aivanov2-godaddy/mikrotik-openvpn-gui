@@ -1,34 +1,42 @@
 const { test, expect } = require('@playwright/test');
+const {
+  readSyntheticDownload,
+  signInAsAdmin,
+  syntheticProfileEnvelope,
+} = require('./user-provisioning-helpers');
 
-// Replacement-profile inputs and the downloaded archive in this test are
-// synthetic. Do not persist traces, screenshots, or video that could capture
-// profile form fields or download data if the regression fails.
+// Test inputs and the downloaded .ovpn response are synthetic. Do not retain
+// traces, screenshots, or videos that could capture the profile form or bytes.
 test.use({ screenshot: 'off', trace: 'off', video: 'off' });
 
-test.beforeEach(async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-10-03T12:00:00.000Z'));
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'EventSource', { configurable: true, value: undefined });
-  });
-  await page.route('**/api/telemetry', (route) => route.fulfill({
-    contentType: 'application/json',
-    body: JSON.stringify({ transport: 'sse', socketio_enabled: false }),
-  }));
-  await page.goto('/login');
-  await page.getByLabel('Login').fill('admin');
-  await page.getByLabel('Password').fill('routerpass');
-  await page.getByRole('button', { name: 'Connect' }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole('heading', { name: 'VPN at a glance' })).toBeVisible();
-});
+test.beforeEach(async ({ page }) => signInAsAdmin(page));
 
-test('replacement profile issuance refreshes its result without recreating the live stream', async ({ page }) => {
+test('replacement profile downloads through the simple flow and refreshes without recreating the live stream', async ({ page }) => {
   await page.getByRole('link', { name: 'Device Profiles', exact: true }).click();
+  const firstUser = page.locator('.user-card').first();
+  const userId = await firstUser.getAttribute('data-user-id');
+  const userName = await firstUser.getAttribute('data-user-name');
+  expect(userId).toBeTruthy();
+  expect(userName).toBeTruthy();
+
+  // The local fixture has no expiring certificate. Add a synthetic action with
+  // the same delegated attributes used by a certificate-replacement record.
+  await page.evaluate(({ id, name }) => {
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.textContent = 'Replace profile';
+    trigger.dataset.migrateProfile = '';
+    trigger.dataset.userId = id;
+    trigger.dataset.userName = name;
+    trigger.dataset.legacyCertificate = 'synthetic-legacy-certificate';
+    trigger.dataset.legacyDevice = 'Synthetic device';
+    document.querySelector('[data-view="profile-security"]').append(trigger);
+  }, { id: userId, name: userName });
+
   const navigations = [];
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) navigations.push(frame.url());
   });
-
   await page.evaluate(() => {
     class MockEventSource extends EventTarget {
       constructor(url, options) {
@@ -56,18 +64,7 @@ test('replacement profile issuance refreshes its result without recreating the l
     window.EventSource = MockEventSource;
     window.connectRealtime();
     window.__mockEventSource = window.__mockEventSources[0];
-
     document.querySelector('.migration-panel').dataset.refreshMarker = 'before';
-    const form = document.querySelector('#profile-form');
-    form.elements.user_id.value = 'synthetic-user';
-    form.elements.delivery.value = 'zip';
-    form.elements.legacy_certificate.value = 'legacy-test-certificate';
-    form.elements.review_token.value = 'reviewed-synthetic-request';
-    form.elements.device_name.value = 'Synthetic replacement device';
-    form.elements.reason.value = 'Synthetic replacement browser regression';
-    form.elements.key_passphrase.value = 'test-only-dummy-passphrase';
-    document.querySelector('[data-profile-user]').textContent = 'Synthetic user';
-    document.querySelector('#profile-dialog').showModal();
     window.__unrelatedPageState = { preserved: true };
   });
 
@@ -96,34 +93,63 @@ test('replacement profile issuance refreshes its result without recreating the l
     return `<!doctype html>${refreshedDocument.documentElement.outerHTML}`;
   });
 
-  let profileIssueRequests = 0;
-  await page.route('**/api/users/synthetic-user/profiles', (route) => {
-    profileIssueRequests += 1;
-    return route.fulfill({
+  const previewRequests = [];
+  let issueRequests = 0;
+  await page.route('**/api/users/*/profiles/preview', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    previewRequests.push(route.request().postDataJSON());
+    await route.fulfill({
       status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ review_token: 'synthetic-replacement-review' }),
+    });
+  });
+  await page.route('**/api/users/*/profiles', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    issueRequests += 1;
+    await route.fulfill({
+      status: 201,
       headers: {
-        'content-type': 'application/zip',
-        'content-disposition': 'attachment; filename="synthetic-profile.zip"',
+        'content-type': 'application/x-openvpn-profile',
+        'content-disposition': 'attachment; filename="synthetic-replacement.ovpn"',
       },
-      body: 'synthetic archive only',
+      body: syntheticProfileEnvelope,
     });
   });
   let panelRefreshRequests = 0;
-  await page.route('**/dashboard', (route) => {
+  await page.route('**/dashboard', async (route) => {
     if (route.request().resourceType() !== 'fetch') return route.continue();
     panelRefreshRequests += 1;
-    return route.fulfill({ status: 200, contentType: 'text/html', body: refreshedHtml });
+    await route.fulfill({ status: 200, contentType: 'text/html', body: refreshedHtml });
   });
 
-  const download = page.waitForEvent('download');
-  await page.locator('[data-profile-submit]').click();
-  await download;
+  await page.getByRole('button', { name: 'Replace profile', exact: true }).click();
+  const dialog = page.locator('#profile-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[name="workflow"]')).toHaveValue('simple');
+  await expect(dialog.locator('[name="delivery"]')).toHaveValue('ovpn');
+  await expect(dialog.locator('[name="reason"]')).toHaveCount(0);
+  await expect(dialog.locator('[name="key_passphrase"]')).toHaveCount(0);
+  const deviceName = dialog.locator('[name="device_name"]');
+  await deviceName.fill('Synthetic replacement device');
+
+  const downloadWaiter = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download profile', exact: true }).click();
+  const download = await downloadWaiter;
+  expect(download.suggestedFilename()).toBe('synthetic-replacement.ovpn');
+  expect((await readSyntheticDownload(download)).toString('utf8')).toContain('-----BEGIN RSA PRIVATE KEY-----');
 
   await expect(page.locator('.migration-panel')).toHaveAttribute('data-refresh-marker', 'after');
   await expect(page.locator('.migration-table tbody')).toContainText('Replacement issued; import pending');
-  await expect(page.locator('#profile-dialog')).not.toBeVisible();
+  await expect(dialog).not.toBeVisible();
   await expect(page.locator('[data-view="profile-security"]')).toBeVisible();
-  expect(profileIssueRequests).toBe(1);
+  expect(previewRequests).toEqual([{
+    workflow: 'simple',
+    delivery: 'ovpn',
+    legacy_certificate: 'synthetic-legacy-certificate',
+    device_name: 'Synthetic replacement device',
+  }]);
+  expect(issueRequests).toBe(1);
   expect(panelRefreshRequests).toBe(1);
   expect(navigations).toEqual([]);
   expect(await page.evaluate(() => window.__unrelatedPageState)).toEqual({ preserved: true });

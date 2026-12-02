@@ -107,6 +107,13 @@ for (const view of views) {
 
     await expect(page.getByRole('heading', { name: view.heading, exact: true })).toBeVisible();
     await expect(page.locator(`[data-view="${view.target}"]`)).toBeVisible();
+    if (view.target === 'vpn-users') {
+      const actionMenu = page.locator('.user-card .action-menu').first();
+      const bounds = await actionMenu.boundingBox();
+      expect(bounds).toBeTruthy();
+      expect(bounds.x + bounds.width, 'the user-card action menu remains inside the viewport')
+        .toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth));
+    }
     if (view.target === 'live-sessions') {
       await page.evaluate((connection) => renderConnectionHistory([connection]), screenshotConnection);
       await expect(page.locator('[data-connection-row]')).toHaveCount(1);
@@ -516,7 +523,9 @@ test('VPN Users add-user dialog renders consistently', async ({ page }, testInfo
   test.skip(testInfo.project.name !== 'desktop-1440', 'Additional state snapshots are intentionally desktop-only.');
   await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
   await page.getByRole('button', { name: 'Add VPN user' }).click();
-  await expect(page.getByRole('dialog', { name: 'Add a person and phone' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Add VPN user' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Add user', exact: true })).toBeVisible();
   await expectNoSeriousAxeViolations(page, testInfo, 'vpn-users-add-dialog');
   await expect(page).toHaveScreenshot('vpn-users-add-dialog.png', {
     fullPage: true,
@@ -682,24 +691,89 @@ test('bulk destructive rationale stays hidden until needed and invalidates a sta
   await expect(page.locator('[data-bulk-review]')).toBeHidden();
 });
 
-test('account deletion requires and binds a reason before enabling apply', async ({ page }) => {
+test('account deletion loads impact first and binds the exact target before enabling Delete', async ({ page }) => {
+  let previewCount = 0;
+  let deleteBody = null;
+  let targetUsername = '';
+  await page.route('**/api/users/*/delete/preview', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    previewCount += 1;
+    await route.fulfill({ json: {
+      username: targetUsername,
+      active_sessions: 2,
+      managed_devices: 3,
+      review_token: 'synthetic-delete-review',
+    } });
+  });
+  await page.route('**/api/users/*', async (route) => {
+    if (route.request().method() !== 'DELETE') return route.continue();
+    deleteBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ verified: true }),
+    });
+  });
   await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
   const firstUser = page.locator('.user-card').first();
-  await firstUser.locator('.action-menu summary').click();
+  targetUsername = await firstUser.getAttribute('data-user-name');
   await firstUser.locator('[data-delete]').click();
   const dialog = page.locator('#delete-dialog');
-  const reason = dialog.getByLabel('Reason for removing access');
-  const review = dialog.getByRole('button', { name: 'Review impact' });
-  const apply = dialog.getByRole('button', { name: 'Remove access' });
-  await expect(apply).toBeDisabled();
-  await reason.fill('Quarterly access review approved');
-  await review.click();
-  await expect(dialog.locator('.form-status')).toContainText('Reason: Quarterly access review approved');
-  await dialog.locator('[name="confirmation"]').fill(await dialog.locator('[data-delete-user]').textContent());
-  await expect(apply).toBeEnabled();
-  await reason.fill('Different reason after review');
-  await expect(apply).toBeDisabled();
+  await expect(dialog.locator('.form-status')).toContainText('2 active connection(s)');
+  await expect(dialog.locator('.form-status')).toContainText('3 managed certificate(s)');
+  const username = await dialog.locator('[data-delete-user]').textContent();
+  await expect(dialog.locator('[name="workflow"]')).toHaveValue('simple');
+  await expect(dialog.locator('[name="confirmation"]')).toHaveValue(username.trim());
+  await expect(dialog.locator('[name="confirmation"]')).toBeHidden();
+  await expect(dialog.locator('[name="reason"]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Delete user', exact: true })).toHaveCount(1);
+  await expect(dialog.getByRole('button', { name: 'Delete user', exact: true })).toBeEnabled();
+  expect(previewCount).toBe(1);
+  await dialog.getByRole('button', { name: 'Delete user', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(deleteBody).toEqual({
+    workflow: 'simple',
+    confirmation: username.trim(),
+    review_token: 'synthetic-delete-review',
+  });
 });
+
+for (const [label, contentType, body] of [
+  ['HTML intermediary', 'text/html', '<!doctype html><title>Proxy failure</title>'],
+  ['JSON without verified read-back', 'application/json', '{"ok":true}'],
+]) {
+  test(`delete ${label} response stays unverified and is not replayed`, async ({ page }) => {
+    let targetUsername = '';
+    let deleteCount = 0;
+    await page.route('**/api/users/*/delete/preview', (route) => route.fulfill({ json: {
+      username: targetUsername,
+      active_sessions: 0,
+      managed_devices: 0,
+      review_token: 'synthetic-delete-review',
+    } }));
+    await page.route('**/api/users/*', async (route) => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      deleteCount += 1;
+      await route.fulfill({ status: 200, headers: { 'content-type': contentType }, body });
+    });
+
+    await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
+    const firstUser = page.locator('.user-card').first();
+    targetUsername = await firstUser.getAttribute('data-user-name');
+    await firstUser.locator('[data-delete]').click();
+    const dialog = page.locator('#delete-dialog');
+    await expect(dialog.getByRole('button', { name: 'Delete user', exact: true })).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Delete user', exact: true }).click();
+
+    await expect(dialog.locator('.form-status')).toContainText('Deletion could not be verified');
+    await expect(dialog).toBeVisible();
+    await expect(page.getByText('VPN user deleted.', { exact: true })).toHaveCount(0);
+    await expect(dialog.locator('[name="review_token"]')).toHaveValue('');
+    await expect(dialog.getByRole('button', { name: 'Delete user', exact: true })).toBeDisabled();
+    await dialog.locator('#delete-form').evaluate((form) => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(deleteCount).toBe(1);
+  });
+}
 
 test('individual suspension requires and binds a reason before enabling apply', async ({ page }) => {
   await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
@@ -720,52 +794,75 @@ test('individual suspension requires and binds a reason before enabling apply', 
   await expect(apply).toBeDisabled();
 });
 
-test('new device profile requires a reason and invalidates review when it changes', async ({ page }) => {
+test('new device profile uses the simple optional-device flow and downloads .ovpn directly', async ({ page }) => {
+  const previewBodies = [];
+  const issueBodies = [];
+  const profile = [
+    'client', '<ca>synthetic-ca-certificate</ca>', '<cert>synthetic-client-certificate</cert>',
+    '<key>-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC_UNENCRYPTED_KEY\n-----END RSA PRIVATE KEY-----</key>',
+  ].join('\n');
+  await page.route('**/api/users/*/profiles/preview', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    previewBodies.push(route.request().postDataJSON());
+    await route.fulfill({ json: { review_token: 'synthetic-profile-review' } });
+  });
+  await page.route('**/api/users/*/profiles', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    issueBodies.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 201,
+      headers: {
+        'content-type': 'application/x-openvpn-profile',
+        'content-disposition': 'attachment; filename="work-tablet.ovpn"',
+      },
+      body: profile,
+    });
+  });
   await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
   const firstUser = page.locator('.user-card').first();
-  await firstUser.locator('.action-menu summary').click();
-  await firstUser.locator('[data-profile]').click();
+  const userId = await firstUser.getAttribute('data-user-id');
+  await firstUser.locator('[data-download-profile]').click();
   const dialog = page.locator('#profile-dialog');
-  const reason = dialog.getByLabel('Reason for issuing access');
-  const device = dialog.getByLabel('Phone or device');
-  const passphrase = dialog.getByLabel('Protect file with');
-  const apply = dialog.getByRole('button', { name: 'Review profile request' });
+  await expect(dialog.locator('[name="workflow"]')).toHaveValue('simple');
+  await expect(dialog.locator('[name="delivery"]')).toHaveValue('ovpn');
+  const device = dialog.getByLabel('Device name');
+  await expect(device).not.toHaveAttribute('required', '');
+  await expect(dialog.locator('[name="reason"]')).toHaveCount(0);
+  await expect(dialog.locator('[name="key_passphrase"]')).toHaveCount(0);
   await device.fill('Work tablet');
-  await passphrase.fill('temporary-passphrase');
-  await expect(apply).toBeDisabled();
-  await reason.fill('Owner requested a second device');
-  await expect(apply).toBeEnabled();
-  await apply.click();
-  await expect(dialog.locator('[data-profile-review]')).toContainText('Reason: Owner requested a second device');
-  await reason.fill('Different issuance reason');
-  await expect(dialog.locator('[data-profile-review]')).toBeHidden();
-  await expect(dialog.locator('[data-profile-submit]')).toHaveText('Review profile request');
+  const downloadWaiter = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download profile', exact: true }).click();
+  const download = await downloadWaiter;
+  expect(download.suggestedFilename()).toBe('work-tablet.ovpn');
+  await expect(dialog).toBeHidden();
+  expect(previewBodies).toEqual([{
+    workflow: 'simple',
+    delivery: 'ovpn',
+    legacy_certificate: '',
+    device_name: 'Work tablet',
+  }]);
+  expect(issueBodies).toEqual([{
+    ...previewBodies[0],
+    review_token: 'synthetic-profile-review',
+  }]);
+  expect(issueBodies[0]).not.toHaveProperty('user_id');
+  expect(userId).toBeTruthy();
 });
 
-test('profile delivery actions clearly state that they issue a new identity', async ({ page }) => {
+test('profile and delete actions are directly available on each VPN user card', async ({ page }) => {
   await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
   const firstUser = page.locator('.user-card').first();
-  await firstUser.locator('.action-menu summary').click();
-  const zipAction = firstUser.locator('[data-download-profile]');
-  const qrAction = firstUser.locator('[data-qr-profile]');
-  await expect(zipAction).toHaveText('Issue new profile (.zip)');
-  await expect(qrAction).toHaveText('Issue profile by QR');
-
-  await zipAction.click();
+  await expect(firstUser.locator('.user-core-actions [data-download-profile]')).toHaveText('Download profile');
+  await expect(firstUser.locator('.user-core-actions [data-delete]')).toHaveText('Delete user');
+  await firstUser.locator('[data-download-profile]').click();
   const dialog = page.locator('#profile-dialog');
-  await expect(dialog.locator('[data-profile-title]')).toHaveText('Issue new profile');
-  await expect(dialog.locator('[data-profile-description]')).toContainText('new device certificate');
-  await expect(dialog.locator('[data-profile-description]')).toContainText('cannot re-download an earlier profile');
-
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await firstUser.locator('.action-menu summary').click();
-  await qrAction.click();
-  await expect(dialog.locator('[data-profile-title]')).toHaveText('Issue profile by QR');
-  await expect(dialog.locator('[data-profile-description]')).toContainText('new device certificate');
-  await expect(dialog.locator('[data-profile-description]')).toContainText('cannot re-download an earlier profile');
+  await expect(dialog.locator('[data-profile-title]')).toHaveText('Download profile');
+  await expect(dialog.locator('[data-profile-description]')).toContainText('ready-to-import OpenVPN file');
+  await expect(dialog.locator('[name="delivery"]')).toHaveValue('ovpn');
+  await expect(dialog.getByRole('button', { name: 'Download profile', exact: true })).toHaveCount(1);
 });
 
-test('staged certificate renewal explains impact and stops at explicit review', async ({ page }) => {
+test('staged certificate renewal keeps the old identity active while downloading a simple profile', async ({ page }) => {
   await page.getByRole('link', { name: 'Device Profiles', exact: true }).click();
   const firstUser = page.locator('.user-card').first();
   const userId = await firstUser.getAttribute('data-user-id');
@@ -791,24 +888,25 @@ test('staged certificate renewal explains impact and stops at explicit review', 
 
   const previewRequests = [];
   const profileMutations = [];
-  page.on('request', (request) => {
-    if (request.method() !== 'POST') return;
-    if (request.url().endsWith('/profiles/preview')) previewRequests.push(request);
-    else if (/\/profiles(?:\?|$)/.test(new URL(request.url()).pathname)) profileMutations.push(request);
-  });
   await page.route('**/api/users/*/profiles/preview', async (route) => {
-    await route.fulfill({ json: {
-      user: userName,
-      device: 'Test device replacement',
-      reason: 'Replace the expiring test device certificate',
-      policy: 'full-tunnel',
-      dns_mode: 'router',
-      delivery: 'zip',
-      legacy_migration: true,
-      replacement_type: 'renewal',
-      old_profile_remains_active: true,
-      review_token: 'synthetic-review-token',
-    } });
+    if (route.request().method() !== 'POST') return route.continue();
+    previewRequests.push(route.request().postDataJSON());
+    await route.fulfill({ json: { review_token: 'synthetic-renewal-review' } });
+  });
+  await page.route('**/api/users/*/profiles', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    profileMutations.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 201,
+      headers: {
+        'content-type': 'application/x-openvpn-profile',
+        'content-disposition': 'attachment; filename="renewed-device.ovpn"',
+      },
+      body: [
+        'client', '<ca>synthetic-ca</ca>', '<cert>synthetic-cert</cert>',
+        '<key>-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC_UNENCRYPTED_KEY\n-----END RSA PRIVATE KEY-----</key>',
+      ].join('\n'),
+    });
   });
 
   await page.getByRole('button', { name: 'Renew certificate', exact: true }).click();
@@ -817,25 +915,25 @@ test('staged certificate renewal explains impact and stops at explicit review', 
   await expect(dialog.locator('[data-profile-description]')).toContainText('does not revoke the existing certificate');
   await expect(dialog.locator('[data-migration-note]')).toContainText('No connection will be interrupted');
 
-  await dialog.getByLabel('Phone or device').fill('Test device replacement');
-  await dialog.getByLabel('Reason for issuing access').fill('Replace the expiring test device certificate');
-  await dialog.getByLabel('Protect file with').fill('synthetic-passphrase');
-  await dialog.getByRole('button', { name: 'Review profile request' }).click();
-
-  await expect(dialog.locator('[data-profile-review]')).toContainText('without revoking the existing certificate');
-  await expect(dialog.locator('[data-profile-submit]')).toHaveText('Create and download .zip');
-  await expect.poll(() => previewRequests.length).toBe(1);
-  expect(JSON.parse(previewRequests[0].postData()).legacy_certificate).toBe('managed-expiring-test-device');
-  expect(profileMutations).toHaveLength(0);
-
-  await dialog.getByLabel('Phone or device').fill('Different replacement device');
-  await expect(dialog.locator('[data-profile-review]')).toBeHidden();
-  await expect(dialog.locator('[data-profile-submit]')).toHaveText('Review profile request');
-  expect(profileMutations).toHaveLength(0);
-
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog.getByLabel('Device name')).toHaveValue('Test device replacement');
+  await expect(dialog.locator('[name="reason"]')).toHaveCount(0);
+  await expect(dialog.locator('[name="key_passphrase"]')).toHaveCount(0);
+  await dialog.getByLabel('Device name').fill('Test device replacement');
+  const downloadWaiter = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download profile', exact: true }).click();
+  const download = await downloadWaiter;
+  expect(download.suggestedFilename()).toBe('renewed-device.ovpn');
   await expect(dialog).toBeHidden();
-  expect(profileMutations).toHaveLength(0);
+  expect(previewRequests).toEqual([{
+    workflow: 'simple',
+    delivery: 'ovpn',
+    legacy_certificate: 'managed-expiring-test-device',
+    device_name: 'Test device replacement',
+  }]);
+  expect(profileMutations).toEqual([{
+    ...previewRequests[0],
+    review_token: 'synthetic-renewal-review',
+  }]);
 });
 
 test('certificate revocation stays disabled until target confirmation and fresh review', async ({ page }) => {
@@ -1113,20 +1211,25 @@ test('light theme has no serious WCAG 2.2 A/AA violations', async ({ page }, tes
 
 test('add-user dialog has accessible controls, stays keyboard-modal, validates, and cancels safely', async ({ page }) => {
   await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
-  const openButton = page.getByRole('button', { name: 'Add VPN user' });
+  const openButton = page.locator('[data-view="vpn-users"] [data-open-add]');
   await openButton.click();
 
-  const dialog = page.getByRole('dialog', { name: 'Add a person and phone' });
+  const dialog = page.getByRole('dialog', { name: 'Add VPN user' });
   await expect(dialog).toBeVisible();
   const username = dialog.getByRole('textbox', { name: 'VPN username', exact: true });
-  const email = dialog.getByRole('textbox', { name: /^Owner email/ });
-  const reason = dialog.getByRole('textbox', { name: 'Reason for creating access' });
-  const submit = dialog.getByRole('button', { name: 'Review ZIP' });
+  const password = dialog.locator('[name="password"]');
+  const optionalDetails = dialog.locator('details.optional-user-details');
+  const email = dialog.getByLabel('Owner email');
+  const submit = dialog.getByRole('button', { name: 'Add user', exact: true });
   await expect(username).toBeVisible();
-  await expect(email).toBeVisible();
-  await expect(reason).toHaveAttribute('minlength', '12');
-  await expect(reason).toHaveAttribute('maxlength', '240');
+  await expect(username).toHaveAttribute('required', '');
+  await expect(password).toHaveAttribute('required', '');
+  await expect(email).toBeHidden();
+  await expect(dialog.locator('[name="reason"]')).toHaveCount(0);
+  await expect(dialog.locator('[name="key_passphrase"]')).toHaveCount(0);
   await expect(submit).toBeVisible();
+  await expect(dialog.locator('[name="workflow"]')).toHaveValue('simple');
+  await expect(dialog.locator('[name="delivery"]')).toHaveValue('ovpn');
   await expect.poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
     .toBe(true);
 
@@ -1135,6 +1238,9 @@ test('add-user dialog has accessible controls, stays keyboard-modal, validates, 
     .toBe(true);
 
   await username.fill('accessibility-test');
+  await password.fill('synthetic-password');
+  await optionalDetails.locator('summary').click();
+  await expect(email).toBeVisible();
   await email.fill('not-an-email');
   await submit.click();
   await expect.poll(() => email.evaluate((element) => element.validity.typeMismatch)).toBe(true);
@@ -1158,7 +1264,7 @@ test('reduced-motion preference suppresses dialog animation and smooth scrolling
   await page.getByRole('link', { name: 'VPN Users', exact: true }).click();
   await page.getByRole('button', { name: 'Add VPN user' }).click();
 
-  const dialog = page.getByRole('dialog', { name: 'Add a person and phone' });
+  const dialog = page.getByRole('dialog', { name: 'Add VPN user' });
   await expect(dialog).toBeVisible();
   const motion = await dialog.evaluate((element) => {
     const milliseconds = (value) => value.split(',').map((part) => {
