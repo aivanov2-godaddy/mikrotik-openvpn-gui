@@ -15,10 +15,11 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Literal, Mapping
 
 from certificate_lifecycle import remaining_seconds as _certificate_remaining_seconds
 from config import ConfigurationError, OpenVPNTopology
+from profile_crypto import ProfileCryptoError, decrypt_and_validate_key, replace_inline_key
 
 # Bound each REST body and concurrent decode so a bad or compromised router
 # cannot make the dashboard retain unbounded response data in memory.
@@ -1302,10 +1303,20 @@ class RouterOSClient:
         vpn_user: str,
         device_name: str,
         key_passphrase: str,
+        profile_protection: Literal["plain", "encrypted"] = "encrypted",
         policy: str = "full-tunnel",
         dns_mode: str = "router",
         before_mutation: Callable[[], None] | None = None,
     ) -> ProvisionedProfile:
+        if profile_protection not in {"plain", "encrypted"}:
+            raise RouterOSError("Unsupported OpenVPN profile key protection mode")
+        if (
+            not isinstance(key_passphrase, str)
+            or not key_passphrase
+            or len(key_passphrase) > 1024
+            or any(character in key_passphrase for character in ("\x00", "\r", "\n"))
+        ):
+            raise RouterOSError("A bounded, non-empty OpenVPN export passphrase is required")
         try:
             self.topology.require_profile_generation(policy=policy, dns_mode=dns_mode)
         except ConfigurationError as error:
@@ -1406,6 +1417,10 @@ class RouterOSClient:
                 credentials,
                 str(exported_files[exported_cert][".id"]),
             )
+            exported_key_contents = self._file_contents_by_id(
+                credentials,
+                str(exported_files[exported_key][".id"]),
+            )
 
             ca_file = self._ensure_ca_export(credentials, before_mutation=check_mutation)
             files_before_profile = self._files(credentials)
@@ -1462,6 +1477,22 @@ class RouterOSClient:
             generated_file_ids.append(profile_file_id)
             generated_file_ids_by_name[profile_name] = profile_file_id
             profile_file_identified = True
+            if profile_protection == "plain":
+                try:
+                    private_key = decrypt_and_validate_key(
+                        exported_key_contents,
+                        exported_certificate_contents,
+                        key_passphrase,
+                    )
+                    raw_profile = replace_inline_key(
+                        raw_profile,
+                        exported_key_contents,
+                        private_key,
+                    )
+                except ProfileCryptoError as error:
+                    raise RouterOSError(
+                        "RouterOS client private key failed safe profile validation"
+                    ) from error
             hardened = harden_profile(
                 raw_profile,
                 server_identity=self.topology.server_identity,

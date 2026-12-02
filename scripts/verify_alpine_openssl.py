@@ -12,6 +12,7 @@ EXPECTED = {
     "ssl_client": "1.37.0-r32",
     "libcrypto3": "3.5.10-r0",
     "libssl3": "3.5.10-r0",
+    "openssl": "3.5.10-r0",
 }
 MAX_DATABASE_BYTES = 2_000_000
 

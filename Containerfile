@@ -19,8 +19,8 @@ COPY scripts/verify_alpine_openssl.py /tmp/verify_alpine_openssl.py
 RUN set -eux; \
     case "$(cat /etc/alpine-release)" in 3.24.*) ;; *) echo 'Unsupported Alpine release' >&2; exit 1 ;; esac; \
     case "$(apk --print-arch)" in \
-      aarch64) busybox_sha=eaeb4010d202044699cf0d58dcf4359bc05091d30cc32f1697daa984a7ec1d00; busybox_binsh_sha=532756e34e7416f67a49a95823a37930657edb122b59c43f4c30488558ad52c5; ssl_client_sha=35ae2327d35ec12592ee3e46718dbcb42cac665ec16a1b0b430c331cd4628a97; crypto_sha=98038bb712e8e3e9c89e892760c509c4ae2f48a8052d5a5d10973b69c0379ee2; ssl_sha=48f49e5943321632c10d331fe6b27e4e5340df1573f5ee3a42fbe37b63311dc4 ;; \
-      x86_64) busybox_sha=5aa726009dd00e4b0f07cc78b8ed7310c02dd628e2cc093cd8d2af577538b88b; busybox_binsh_sha=d07c503fd58968b3246c37a03084f053e58aaa81e7317a89983e603e93c30b8b; ssl_client_sha=4e3079af6bfb7ff406283fca446100744543defdbae4baa61b1787028e4d7739; crypto_sha=4d83ddbbfb98473a7a203abcef0388a1ded210d9e08d9605cc3efb1f5904c817; ssl_sha=f854b75592662f5cf4057386deda2af70b88cf24c688ab516c45bb08039534a4 ;; \
+      aarch64) busybox_sha=eaeb4010d202044699cf0d58dcf4359bc05091d30cc32f1697daa984a7ec1d00; busybox_binsh_sha=532756e34e7416f67a49a95823a37930657edb122b59c43f4c30488558ad52c5; ssl_client_sha=35ae2327d35ec12592ee3e46718dbcb42cac665ec16a1b0b430c331cd4628a97; crypto_sha=98038bb712e8e3e9c89e892760c509c4ae2f48a8052d5a5d10973b69c0379ee2; ssl_sha=48f49e5943321632c10d331fe6b27e4e5340df1573f5ee3a42fbe37b63311dc4; openssl_sha=dc49880d64a0871bee7ec78e316796a714d43b581e34c84d25bce06c086d1c3d ;; \
+      x86_64) busybox_sha=5aa726009dd00e4b0f07cc78b8ed7310c02dd628e2cc093cd8d2af577538b88b; busybox_binsh_sha=d07c503fd58968b3246c37a03084f053e58aaa81e7317a89983e603e93c30b8b; ssl_client_sha=4e3079af6bfb7ff406283fca446100744543defdbae4baa61b1787028e4d7739; crypto_sha=4d83ddbbfb98473a7a203abcef0388a1ded210d9e08d9605cc3efb1f5904c817; ssl_sha=f854b75592662f5cf4057386deda2af70b88cf24c688ab516c45bb08039534a4; openssl_sha=c6e17c4f37efd8d7393ee1b674a05dc529acedc1c10c20e3ee81eff682d491a6 ;; \
       *) echo 'Unsupported Alpine architecture' >&2; exit 1 ;; \
     esac; \
     arch="$(apk --print-arch)"; \
@@ -30,17 +30,19 @@ RUN set -eux; \
     wget -q -O /tmp/ssl_client.apk "$base/ssl_client-1.37.0-r32.apk"; \
     wget -q -O /tmp/libcrypto3.apk "$base/libcrypto3-3.5.10-r0.apk"; \
     wget -q -O /tmp/libssl3.apk "$base/libssl3-3.5.10-r0.apk"; \
+    wget -q -O /tmp/openssl.apk "$base/openssl-3.5.10-r0.apk"; \
     echo "$busybox_sha  /tmp/busybox.apk" | sha256sum -c -; \
     echo "$busybox_binsh_sha  /tmp/busybox-binsh.apk" | sha256sum -c -; \
     echo "$ssl_client_sha  /tmp/ssl_client.apk" | sha256sum -c -; \
     echo "$crypto_sha  /tmp/libcrypto3.apk" | sha256sum -c -; \
     echo "$ssl_sha  /tmp/libssl3.apk" | sha256sum -c -; \
-    apk add --no-cache --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk; \
+    echo "$openssl_sha  /tmp/openssl.apk" | sha256sum -c -; \
+    apk add --no-cache --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/openssl.apk; \
     python3 /tmp/verify_alpine_openssl.py; \
-    rm -f /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/verify_alpine_openssl.py
+    rm -f /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/openssl.apk /tmp/verify_alpine_openssl.py
 
 # Runtime code is part of the immutable image. Production must not mount over /app.
-COPY app.py automation.py config.py certificate_lifecycle.py connection_doctor.py diagnostic_bundle.py error_guidance.py event_safety.py exposure_doctor.py favicon.py icons.py integrations.py profile_diagnostics.py qr.py routeros.py security.py store.py templates.py telemetry_broker.py telemetry_canary.py telemetry_gateway.py telemetry_socketio_polling.py telemetry_runtime.py telemetry_state.py telemetry_supervisor.py routeros_binary.py ./
+COPY app.py automation.py config.py certificate_lifecycle.py connection_doctor.py diagnostic_bundle.py error_guidance.py event_safety.py exposure_doctor.py favicon.py icons.py integrations.py profile_crypto.py profile_diagnostics.py qr.py routeros.py security.py store.py templates.py telemetry_broker.py telemetry_canary.py telemetry_gateway.py telemetry_socketio_polling.py telemetry_runtime.py telemetry_state.py telemetry_supervisor.py routeros_binary.py ./
 COPY asgi.py entrypoint.py requirements-runtime.txt requirements-redis.txt ./
 COPY scripts/prune_runtime_build_tools.py /tmp/prune_runtime_build_tools.py
 COPY static ./static
