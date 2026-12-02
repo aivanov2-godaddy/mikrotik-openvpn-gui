@@ -1,8 +1,9 @@
 # Security assurance: authentication and live sessions
 
 **Current production recovery — 2026-12-02 19:20 UTC.**
-PR #1057's immutable ARM64 image was installed during the authorized emergency
-repair, and production Add User create/download passed. The existing Redis
+Production was configured to PR #1057's immutable ARM64 reference during the
+authorized emergency repair; application bytes/revision and Add User
+create/download verification passed. The existing Redis
 principal now has narrowly scoped review-coordination permissions; credentials
 were retained and negative privilege checks passed. This is operational evidence,
 not an independent ASVS assessment or owner residual-risk decision. Complete

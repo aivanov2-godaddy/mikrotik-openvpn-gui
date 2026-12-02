@@ -34,8 +34,10 @@ verified against the exact source and publisher workflow. Immutable references:
 
 ## Operational repair and verification
 
-The published ARM64 candidate was installed in production during the separately
-owner-authorized emergency recovery. This occurred before formal canary
+Production was configured to the published immutable ARM64 reference during the
+separately owner-authorized emergency recovery. Application bytes and revision
+matched, and the functional retest passed; complete running-manifest proof
+remains outstanding as described below. This occurred before formal canary
 acceptance, and does not satisfy or waive the remaining release gates.
 
 A second pre-write blocker was the existing Redis principal's legacy

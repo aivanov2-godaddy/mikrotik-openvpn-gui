@@ -6,8 +6,9 @@ The latest published mainline image is built from
 `ed0925e589bb328842bbcc94962e6601430d3d67`, with ARM64 digest
 `sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`.
 Publisher #46935273897 succeeded; the exact ARM64 provenance and SPDX attestations
-were verified. The ARM64 image was installed in production during the separately
-authorized emergency Add User repair. Authenticated create/download and profile
+were verified. Production was configured to this immutable ARM64 reference during
+the separately authorized emergency Add User repair; application bytes and revision
+matched. Authenticated create/download and profile
 verification passed at 19:20 UTC on 2026-12-02. Full running-manifest proof and
 formal canary/release acceptance remain incomplete. The formal version remains
 v2.7.0. See the [source, architecture references, checks and evidence limits](PRODUCTION_RECOVERY_2026-12-02.md).

@@ -2,8 +2,8 @@
 
 **Current production Add User recovery — 2026-12-02 19:20 UTC.**
 Authenticated creation and encrypted profile download passed, and independent
-RouterOS reads confirmed the account persisted. Production was updated to the
-immutable PR #1057 ARM64 image during the owner's emergency recovery; an existing
+RouterOS reads confirmed the account persisted. Production was configured to the
+immutable PR #1057 ARM64 reference during the owner's emergency recovery; an existing
 Redis coordination-permission blocker was also repaired without changing
 credentials. See the [verified recovery record](PRODUCTION_RECOVERY_2026-12-02.md)
 for exact source, image, checks, evidence limits, and open gates. Full runtime
