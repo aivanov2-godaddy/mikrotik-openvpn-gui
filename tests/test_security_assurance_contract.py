@@ -670,11 +670,11 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             roadmap,
         )
         self.assertIn(
-            "PR #965 (`13cae96d27ad42920ca4685116cd475eaa457408`) remains the latest published mainline image source",
+            "The latest published candidate is the PR #1046 image built from `2f96b78d11afb43aa133cf93d6085e71f4ce7605`, with ARM64 digest `sha256:f4d7a0a61f65c5da5514dff497fd20a291b36c6a98fe8d29a7680fbb8aff7653`",
             roadmap,
         )
         self.assertIn(
-            "## Latest published mainline image — PR #1042",
+            "## Latest published mainline image — PR #1046",
             releases,
         )
         self.assertIn(
