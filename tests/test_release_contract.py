@@ -1203,7 +1203,7 @@ class ReleaseContractTests(unittest.TestCase):
             for line in helper.splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         ]
-        self.assertEqual(commands, [':error "backup example disabled pending issue #1016 safety remediation"'])
+        self.assertEqual(commands, [':error "backup example disabled pending issue #1049 safety remediation"'])
         for unsafe_marker in (
             "CHANGE-ME-IN-ROUTER",
             "backupPassword",
@@ -1216,7 +1216,7 @@ class ReleaseContractTests(unittest.TestCase):
             document = " ".join((ROOT / "docs" / name).read_text(encoding="utf-8").split())
             self.assertIn("**Do not run**", document)
             self.assertIn("backup-before-update.rsc.example", document)
-            self.assertIn("#1016", document)
+            self.assertIn("#1049", document)
             self.assertIn("canary recovery and staging blocked", document)
             self.assertIn("does not", document)
             self.assertNotIn("It stores a backup password in router script source", document)

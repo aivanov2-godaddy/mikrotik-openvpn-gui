@@ -9,4 +9,4 @@
 # independent verifier, and recovery evidence satisfy issue #1016.
 # This guard does not alter any copy already installed on RouterOS.
 
-:error "backup example disabled pending issue #1016 safety remediation"
+:error "backup example disabled pending issue #1049 safety remediation"

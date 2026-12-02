@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from scripts.deploy_routeros_release import (
     DeploymentError,
+    PrewriteGuardError,
     _assert_isolation_verified,
     _assert_target_state,
     DeploymentSettings,
@@ -659,6 +660,10 @@ def stage_canary(
             auto_rollback=False,
             managed_controller=True,
             isolation_guard=_assert_isolation_verified,
+            prewrite_guard=lambda: _assert_trusted_backup_verified(
+                client,
+                prior_canary_image=prior.canary_image,
+            ),
         )
         staged = _find_target(client, CANARY_CONTAINER)
         if (
@@ -705,6 +710,13 @@ def stage_canary(
             writes_may_have_started=True,
         )
     except Exception as error:
+        if isinstance(error, PrewriteGuardError):
+            raise _stage_failure(
+                "preflight_blocked",
+                "backup",
+                "backup_verification_unavailable",
+                writes_may_have_started=False,
+            ) from error
         failure_code = "candidate_stage_failed"
         failure_phase = "candidate"
         if isinstance(error, CanaryStageFailure):

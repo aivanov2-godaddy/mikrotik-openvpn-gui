@@ -178,9 +178,25 @@ class TargetIdentityTests(unittest.TestCase):
         self.assertEqual(router.calls, [("command", "stop", "*1")])
 
     def test_managed_controller_rechecks_isolation_before_every_container_mutation(self) -> None:
-        router = FakeRouterOS()
+        events: list[str] = []
+
+        class OrderedRouterOS(FakeRouterOS):
+            def containers(self) -> list[dict[str, str]]:
+                events.append("containers")
+                return super().containers()
+
+            def container(self, container_id: str) -> dict[str, str]:
+                events.append("container")
+                return super().container(container_id)
+
+            def command(self, command: str, container_id: str) -> None:
+                events.append("write")
+                super().command(command, container_id)
+
+        router = OrderedRouterOS()
         router.record["name"] = "vpn-dashboard-canary"
-        isolation_guard = Mock()
+        isolation_guard = Mock(side_effect=lambda: events.append("isolation"))
+        prewrite_guard = Mock(side_effect=lambda: events.append("backup"))
 
         _deploy(
             replace(settings(), container_name="vpn-dashboard-canary"),
@@ -188,10 +204,17 @@ class TargetIdentityTests(unittest.TestCase):
             expected_container_id="*1",
             managed_controller=True,
             isolation_guard=isolation_guard,
+            prewrite_guard=prewrite_guard,
             auto_rollback=False,
         )
 
         self.assertEqual(isolation_guard.call_count, 4)
+        prewrite_guard.assert_called_once_with()
+        first_write = events.index("write")
+        self.assertEqual(
+            events[first_write - 4 : first_write],
+            ["backup", "isolation", "containers", "container"],
+        )
         self.assertEqual(
             [entry[1] for entry in router.calls if entry[0] == "command"],
             ["stop", "update", "start"],
@@ -201,6 +224,7 @@ class TargetIdentityTests(unittest.TestCase):
         router = FakeRouterOS()
         router.record["name"] = "vpn-dashboard-canary"
         isolation_guard = Mock(side_effect=[None, DeploymentError("isolation unverified")])
+        prewrite_guard = Mock()
 
         with self.assertRaisesRegex(DeploymentError, "isolation unverified"):
             _deploy(
@@ -209,10 +233,28 @@ class TargetIdentityTests(unittest.TestCase):
                 expected_container_id="*1",
                 managed_controller=True,
                 isolation_guard=isolation_guard,
+                prewrite_guard=prewrite_guard,
                 auto_rollback=False,
             )
 
         self.assertEqual(router.calls, [("command", "stop", "*1")])
+        prewrite_guard.assert_called_once_with()
+
+    def test_managed_canary_requires_a_prewrite_backup_guard(self) -> None:
+        router = FakeRouterOS()
+        router.record["name"] = "vpn-dashboard-canary"
+
+        with self.assertRaisesRegex(DeploymentError, "trusted-backup prewrite guard"):
+            _deploy(
+                replace(settings(), container_name="vpn-dashboard-canary"),
+                router,
+                expected_container_id="*1",
+                managed_controller=True,
+                isolation_guard=Mock(),
+                auto_rollback=False,
+            )
+
+        self.assertEqual(router.calls, [])
 
 
 class EmptyStopRouterOS(FakeRouterOS):

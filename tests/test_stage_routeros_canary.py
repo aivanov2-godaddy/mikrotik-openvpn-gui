@@ -177,6 +177,20 @@ class CanaryStageTests(unittest.TestCase):
         self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
         self.assertEqual(router.calls, [])
 
+    def test_backup_evidence_is_rechecked_at_first_write_boundary(self) -> None:
+        router = FakeRouterOS()
+        self.receipt_mock.side_effect = [None, DeploymentError("backup artifact changed")]
+
+        with self.assertRaises(CanaryStageFailure) as caught:
+            stage_canary(settings(), client=router, ready_probe=lambda *_: True)
+
+        self.assertEqual(caught.exception.diagnostic.result, "preflight_blocked")
+        self.assertEqual(caught.exception.diagnostic.phase, "backup")
+        self.assertEqual(caught.exception.diagnostic.code, "backup_verification_unavailable")
+        self.assertFalse(caught.exception.diagnostic.router_writes_may_have_started)
+        self.assertEqual(router.calls, [])
+        self.assertEqual(self.receipt_mock.call_count, 2)
+
     def test_same_image_replacement_between_baseline_checks_blocks_without_writes(self) -> None:
         for target in ("*1", "*2"):
             with self.subTest(target=target):
@@ -239,9 +253,10 @@ class CanaryStageTests(unittest.TestCase):
     def test_same_image_production_replacement_is_not_reported_unchanged(self) -> None:
         router = FakeRouterOS()
         def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback,
-                             managed_controller, isolation_guard):
+                             managed_controller, isolation_guard, prewrite_guard):
             self.assertTrue(managed_controller)
             self.assertTrue(callable(isolation_guard))
+            self.assertTrue(callable(prewrite_guard))
             client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
             production = client.records.pop("*2")
             production[".id"] = "*3"
@@ -316,7 +331,7 @@ class CanaryStageTests(unittest.TestCase):
     def test_replacement_immediately_before_rollback_is_not_mutated(self) -> None:
         router = FakeRouterOS()
         def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback,
-                             managed_controller, isolation_guard):
+                             managed_controller, isolation_guard, prewrite_guard):
             client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
         def replace_before_restore(*args, **kwargs):
             record = router.records.pop("*1")
@@ -337,7 +352,7 @@ class CanaryStageTests(unittest.TestCase):
         router = FakeRouterOS()
 
         def deploy_candidate(deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback,
-                             managed_controller, isolation_guard):
+                             managed_controller, isolation_guard, prewrite_guard):
             self.assertEqual(deploy_settings.container_name, "vpn-dashboard-canary")
             self.assertEqual(expected_container_id, "*1")
             self.assertFalse(auto_rollback)
@@ -379,7 +394,7 @@ class CanaryStageTests(unittest.TestCase):
         router = FakeRouterOS()
 
         def deploy_candidate(_deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback,
-                             managed_controller, isolation_guard):
+                             managed_controller, isolation_guard, prewrite_guard):
             self.assertEqual(expected_container_id, "*1")
             self.assertFalse(auto_rollback)
             self.assertEqual(rollback_image, PRIOR_IMAGE.removeprefix("ghcr.io/"))

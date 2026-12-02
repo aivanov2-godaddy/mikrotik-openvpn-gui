@@ -56,6 +56,10 @@ class DeploymentError(RuntimeError):
     """Raised when a guarded RouterOS deployment gate fails."""
 
 
+class PrewriteGuardError(DeploymentError):
+    """Raised when trusted evidence fails immediately before a managed write."""
+
+
 def _assert_isolation_verified() -> None:
     """Block managed deployment until isolation dependencies are verified (issue #1019)."""
     raise DeploymentError("isolation_unverified: container isolation evidence is not established")
@@ -291,13 +295,15 @@ def _assert_target_state(
     expected_image: str,
     expected_status: str,
     isolation_guard: Callable[[], None] | None = None,
+    prewrite_guard: Callable[[], None] | None = None,
     allow_confirmed_empty_stop: bool = False,
 ) -> dict[str, Any]:
     """Re-read a fixed target before each container mutation.
 
-    RouterOS does not provide an atomic compare-and-write selector. This
-    rejects observed identity, image, or lifecycle drift immediately before a
-    command, while leaving the residual read/write race explicit.
+    RouterOS does not provide an atomic compare-and-write selector. Verify
+    potentially slow prewrite evidence first, then recheck isolation, target
+    identity, image, and lifecycle immediately before the command. The
+    residual read/write race remains explicit.
     """
 
     if container_name not in MANAGED_CONTAINER_NAMES:
@@ -306,6 +312,11 @@ def _assert_target_state(
         raise DeploymentError("managed RouterOS container identity is required")
     if isolation_guard is None:
         raise DeploymentError("managed RouterOS mutation requires an isolation guard")
+    if prewrite_guard is not None:
+        try:
+            prewrite_guard()
+        except Exception as error:
+            raise PrewriteGuardError("trusted prewrite evidence could not be verified") from error
     isolation_guard()
     record = _find_target(client, container_name)
     if record.get(".id") != expected_container_id:
@@ -408,6 +419,7 @@ def _deploy(
     auto_rollback: bool = True,
     managed_controller: bool = False,
     isolation_guard: Callable[[], None] | None = None,
+    prewrite_guard: Callable[[], None] | None = None,
 ) -> str:
     settings.validate()
     managed = settings.container_name in MANAGED_CONTAINER_NAMES
@@ -419,6 +431,12 @@ def _deploy(
         raise DeploymentError("managed controller cannot deploy to an unrecognized RouterOS container")
     if managed_controller and (expected_container_id is None or isolation_guard is None):
         raise DeploymentError("managed deployment requires a checked target identity and isolation guard")
+    if (
+        managed_controller
+        and settings.container_name == CANARY_CONTAINER_NAME
+        and prewrite_guard is None
+    ):
+        raise DeploymentError("canary staging requires a trusted-backup prewrite guard")
     client = client or RouterOSRest(settings)
     target = _find_target(client, settings.container_name)
     container_id = str(target[".id"])
@@ -470,6 +488,15 @@ def _deploy(
         print("Container already runs the requested immutable image")
         return settings.revision
 
+    prewrite_verified = False
+
+    def verify_prewrite_evidence_once() -> None:
+        nonlocal prewrite_verified
+        if prewrite_verified or prewrite_guard is None:
+            return
+        prewrite_guard()
+        prewrite_verified = True
+
     def assert_before_mutation(image: str, status: str, *, allow_confirmed_empty_stop: bool = False) -> None:
         if managed_controller:
             _assert_target_state(
@@ -479,6 +506,7 @@ def _deploy(
                 expected_image=image,
                 expected_status=status,
                 isolation_guard=isolation_guard,
+                prewrite_guard=verify_prewrite_evidence_once if prewrite_guard is not None else None,
                 allow_confirmed_empty_stop=allow_confirmed_empty_stop,
             )
             return
