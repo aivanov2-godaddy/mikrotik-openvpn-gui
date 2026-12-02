@@ -190,7 +190,7 @@ verify `/readyz`, user counts, and Change History before retiring the checkpoint
 
 **Do not run**
 [`backup-before-update.rsc.example`](../scripts/routeros/backup-before-update.rsc.example)
-until [#1016](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1016)
+until [#1049](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1049)
 is resolved. The former executable body stored its backup password in router
 script source and deleted files before replacement. That body has been removed
 from the repository example, which now contains only an immediate error. The

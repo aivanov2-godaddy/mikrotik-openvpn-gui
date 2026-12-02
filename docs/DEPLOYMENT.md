@@ -171,7 +171,7 @@ dependencies are also unverified. RouterOS scripts and direct API access are
 not blocked by these local controller gates.
 
 **Do not run** `scripts/routeros/backup-before-update.rsc.example` while
-[#1016](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1016)
+[#1049](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1049)
 remains unresolved. The former executable body stored a backup password in
 router script source that a read-capable identity may inspect and deleted files
 before replacement. That body has been removed from the repository example;
@@ -187,10 +187,17 @@ separate isolation gate is resolved, once earlier baseline checks pass, both
 controllers currently fail closed with `backup_verification_unavailable` in
 check-only and apply modes.
 A trusted backup producer and verifier, artifact verification, recoverable key
-custody and restore proof remain to be designed and reviewed under #1016; no
+custody and restore proof remain to be designed and reviewed under #1049; no
 replacement receipt format or backup authorization is implemented here. These
 are local controller safeguards, not an authorization boundary against Python
 callers that replace functions or directly invoke RouterOS APIs.
+
+When a trusted verifier is implemented, canary staging invokes it again at the
+first-write boundary, before the final isolation and managed-target read-back.
+The target and isolation checks then run immediately before the first
+RouterOS mutation. A verification failure blocks the write; this second check
+does not replace exact-byte verification, recoverable key custody, or restore
+proof.
 
 Keep canary recovery and staging blocked until a reviewed trusted verifier and
 safe backup procedure are implemented, the fresh exact-baseline backup evidence
