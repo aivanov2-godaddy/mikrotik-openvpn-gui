@@ -1194,32 +1194,24 @@ class ReleaseContractTests(unittest.TestCase):
         helper = (ROOT / "scripts" / "routeros" / "backup-before-update.rsc.example").read_text(
             encoding="utf-8"
         )
-        self.assertIn("/system/backup/save", helper)
-        self.assertIn("/export file=", helper)
-        self.assertIn("hide-sensitive=yes", helper)
-        self.assertIn("slotCount 3", helper)
-        self.assertIn("CHANGE-ME-IN-ROUTER", helper)
-        self.assertIn("previous slots were preserved", helper)
-        self.assertIn("backupPassword", helper)
-        self.assertIn("canary-backup-receipt.txt", helper)
-        self.assertIn("created-gmt-offset=", helper)
-        self.assertIn("prior-canary-image=", helper)
-        self.assertIn("encrypted=true", helper)
         self.assertNotIn("wanted.sx", helper)
-        self.assertNotIn("/file/remove [find", helper)
-        # The retained example must terminate before any command can mutate
-        # RouterOS; comments and whitespace do not count as executable code.
+        # The retained file contains only a fail-closed command. The historical
+        # executable body is removed so deleting or bypassing the first guard
+        # cannot expose its passphrase or run file-deletion/backup commands.
         commands = [
             line.strip()
             for line in helper.splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         ]
-        self.assertEqual(
-            commands[0], ':error "backup example disabled pending issue #1016 safety remediation"'
-        )
-        mutations = ("/file/add", "/file/remove", "/file/set", "/system/backup/save", "/export file=")
-        for mutation in mutations:
-            self.assertGreater(helper.index(mutation), helper.index(commands[0]))
+        self.assertEqual(commands, [':error "backup example disabled pending issue #1016 safety remediation"'])
+        for unsafe_marker in (
+            "CHANGE-ME-IN-ROUTER",
+            "backupPassword",
+            "/file/remove",
+            "/system/backup/save",
+            "/export file=",
+        ):
+            self.assertNotIn(unsafe_marker, helper)
         for name in ("DEPLOYMENT.md", "OPERATIONS.md"):
             document = " ".join((ROOT / "docs" / name).read_text(encoding="utf-8").split())
             self.assertIn("**Do not run**", document)
@@ -1227,7 +1219,11 @@ class ReleaseContractTests(unittest.TestCase):
             self.assertIn("#1016", document)
             self.assertIn("canary recovery and staging blocked", document)
             self.assertIn("does not", document)
-            self.assertIn("file size", document)
+            self.assertNotIn("It stores a backup password in router script source", document)
+            if name == "DEPLOYMENT.md":
+                self.assertIn("file size", document)
+            else:
+                self.assertIn("No safe producer or trusted verifier", document)
 
     def test_public_distribution_examples_use_the_canonical_repository_name(self) -> None:
         documents = (
