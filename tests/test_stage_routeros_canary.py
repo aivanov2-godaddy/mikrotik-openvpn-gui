@@ -238,12 +238,15 @@ class CanaryStageTests(unittest.TestCase):
 
     def test_same_image_production_replacement_is_not_reported_unchanged(self) -> None:
         router = FakeRouterOS()
-        def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback):
+        def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback,
+                             managed_controller, isolation_guard):
+            self.assertTrue(managed_controller)
+            self.assertTrue(callable(isolation_guard))
             client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
             production = client.records.pop("*2")
             production[".id"] = "*3"
             client.records["*3"] = production
-        with patch("scripts.stage_routeros_canary.deploy", side_effect=deploy_candidate):
+        with patch("scripts.stage_routeros_canary._deploy", side_effect=deploy_candidate):
             with self.assertRaises(CanaryStageFailure) as caught:
                 stage_canary(settings(), client=router, ready_probe=lambda *_: True)
         diagnostic = caught.exception.diagnostic
@@ -312,7 +315,8 @@ class CanaryStageTests(unittest.TestCase):
 
     def test_replacement_immediately_before_rollback_is_not_mutated(self) -> None:
         router = FakeRouterOS()
-        def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback):
+        def deploy_candidate(_settings, client, *, rollback_image, expected_container_id, auto_rollback,
+                             managed_controller, isolation_guard):
             client.records["*1"]["remote-image"] = CANDIDATE_IMAGE.removeprefix("ghcr.io/")
         def replace_before_restore(*args, **kwargs):
             record = router.records.pop("*1")
@@ -321,7 +325,7 @@ class CanaryStageTests(unittest.TestCase):
             return _restore_canary(*args, **kwargs)
         def readiness(_url, revision, _timeout, _ca):
             return revision != "b" * 40
-        with patch("scripts.stage_routeros_canary.deploy", side_effect=deploy_candidate), \
+        with patch("scripts.stage_routeros_canary._deploy", side_effect=deploy_candidate), \
              patch("scripts.stage_routeros_canary._restore_canary", side_effect=replace_before_restore):
             with self.assertRaises(CanaryStageFailure) as caught:
                 stage_canary(settings(), client=router, ready_probe=readiness)
@@ -332,7 +336,8 @@ class CanaryStageTests(unittest.TestCase):
     def test_staging_readiness_failure_restores_exact_canary_and_leaves_production(self) -> None:
         router = FakeRouterOS()
 
-        def deploy_candidate(deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback):
+        def deploy_candidate(deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback,
+                             managed_controller, isolation_guard):
             self.assertEqual(deploy_settings.container_name, "vpn-dashboard-canary")
             self.assertEqual(expected_container_id, "*1")
             self.assertFalse(auto_rollback)
@@ -344,7 +349,7 @@ class CanaryStageTests(unittest.TestCase):
         def readiness(_url: str, revision: str, _timeout: float, _ca: str | None) -> bool:
             return revision != "b" * 40
 
-        with patch("scripts.stage_routeros_canary.deploy", side_effect=deploy_candidate):
+        with patch("scripts.stage_routeros_canary._deploy", side_effect=deploy_candidate):
             with self.assertRaises(CanaryStageFailure) as caught:
                 stage_canary(settings(), client=router, ready_probe=readiness)
 
@@ -373,7 +378,8 @@ class CanaryStageTests(unittest.TestCase):
     def test_rollback_failure_requires_manual_recovery_without_raw_error(self) -> None:
         router = FakeRouterOS()
 
-        def deploy_candidate(_deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback):
+        def deploy_candidate(_deploy_settings, client, *, rollback_image, expected_container_id, auto_rollback,
+                             managed_controller, isolation_guard):
             self.assertEqual(expected_container_id, "*1")
             self.assertFalse(auto_rollback)
             self.assertEqual(rollback_image, PRIOR_IMAGE.removeprefix("ghcr.io/"))
@@ -384,7 +390,7 @@ class CanaryStageTests(unittest.TestCase):
         def readiness(_url: str, revision: str, _timeout: float, _ca: str | None) -> bool:
             return revision != "b" * 40
 
-        with patch("scripts.stage_routeros_canary.deploy", side_effect=deploy_candidate), patch(
+        with patch("scripts.stage_routeros_canary._deploy", side_effect=deploy_candidate), patch(
             "scripts.stage_routeros_canary._restore_canary",
             side_effect=RuntimeError("private-router-sentinel https://private.example.test/secret"),
         ):

@@ -47,6 +47,9 @@ else:
 
 _EMPTY_STOP_CONFIRMATIONS = 2
 MAX_REST_RESPONSE_BYTES = 1_048_576
+CANARY_CONTAINER_NAME = "vpn-dashboard-canary"
+PRODUCTION_CONTAINER_NAME = "vpn-dashboard-production"
+MANAGED_CONTAINER_NAMES = frozenset({CANARY_CONTAINER_NAME, PRODUCTION_CONTAINER_NAME})
 
 
 class DeploymentError(RuntimeError):
@@ -280,6 +283,46 @@ def _find_target(client: RouterOSRest, name: str) -> dict[str, Any]:
     return record
 
 
+def _assert_target_state(
+    client: RouterOSRest,
+    *,
+    container_name: str,
+    expected_container_id: str,
+    expected_image: str,
+    expected_status: str,
+    isolation_guard: Callable[[], None] | None = None,
+    allow_confirmed_empty_stop: bool = False,
+) -> dict[str, Any]:
+    """Re-read a fixed target before each container mutation.
+
+    RouterOS does not provide an atomic compare-and-write selector. This
+    rejects observed identity, image, or lifecycle drift immediately before a
+    command, while leaving the residual read/write race explicit.
+    """
+
+    if container_name not in MANAGED_CONTAINER_NAMES:
+        raise DeploymentError("target is not a fixed managed RouterOS container")
+    if not expected_container_id or not expected_container_id.strip():
+        raise DeploymentError("managed RouterOS container identity is required")
+    if isolation_guard is None:
+        raise DeploymentError("managed RouterOS mutation requires an isolation guard")
+    isolation_guard()
+    record = _find_target(client, container_name)
+    if record.get(".id") != expected_container_id:
+        raise DeploymentError("RouterOS container target changed before mutation")
+    if _registry_relative_image(_image(record)) != _registry_relative_image(expected_image):
+        raise DeploymentError("RouterOS container image changed before mutation")
+    observed_status = _status(record)
+    if observed_status != expected_status and not (
+        expected_status == "stopped"
+        and allow_confirmed_empty_stop
+        and observed_status == ""
+        and not _has_lifecycle_signal(record)
+    ):
+        raise DeploymentError("RouterOS container lifecycle changed before mutation")
+    return record
+
+
 def _wait_for(
     client: RouterOSRest,
     container_id: str,
@@ -355,7 +398,7 @@ def current_image(settings: DeploymentSettings, client: RouterOSRest | None = No
     return image
 
 
-def deploy(
+def _deploy(
     settings: DeploymentSettings,
     client: RouterOSRest | None = None,
     *,
@@ -363,8 +406,19 @@ def deploy(
     digest_resolver: Callable[..., str | None] | None = None,
     expected_container_id: str | None = None,
     auto_rollback: bool = True,
+    managed_controller: bool = False,
+    isolation_guard: Callable[[], None] | None = None,
 ) -> str:
     settings.validate()
+    managed = settings.container_name in MANAGED_CONTAINER_NAMES
+    if managed and not managed_controller:
+        raise DeploymentError(
+            "managed canary and production containers require the guarded stage/recovery or promotion controller"
+        )
+    if managed_controller and not managed:
+        raise DeploymentError("managed controller cannot deploy to an unrecognized RouterOS container")
+    if managed_controller and (expected_container_id is None or isolation_guard is None):
+        raise DeploymentError("managed deployment requires a checked target identity and isolation guard")
     client = client or RouterOSRest(settings)
     target = _find_target(client, settings.container_name)
     container_id = str(target[".id"])
@@ -416,17 +470,47 @@ def deploy(
         print("Container already runs the requested immutable image")
         return settings.revision
 
+    def assert_before_mutation(image: str, status: str, *, allow_confirmed_empty_stop: bool = False) -> None:
+        if managed_controller:
+            _assert_target_state(
+                client,
+                container_name=settings.container_name,
+                expected_container_id=container_id,
+                expected_image=image,
+                expected_status=status,
+                isolation_guard=isolation_guard,
+                allow_confirmed_empty_stop=allow_confirmed_empty_stop,
+            )
+            return
+        record = _find_target(client, settings.container_name)
+        if record.get(".id") != container_id:
+            raise DeploymentError("RouterOS container target changed before mutation")
+        if _registry_relative_image(_image(record)) != _registry_relative_image(image):
+            raise DeploymentError("RouterOS container image changed before mutation")
+        observed_status = _status(record)
+        if observed_status != status and not (
+            status == "stopped"
+            and allow_confirmed_empty_stop
+            and observed_status == ""
+            and not _has_lifecycle_signal(record)
+        ):
+            raise DeploymentError("RouterOS container lifecycle changed before mutation")
+
     try:
         if current_status != "stopped":
+            assert_before_mutation(previous_image, current_status)
             client.command("stop", container_id)
             _wait_for(client, container_id, "stopped", settings, allow_empty_stopped=True)
         if changed:
+            assert_before_mutation(previous_image, "stopped", allow_confirmed_empty_stop=True)
             client.patch_container(container_id, {"remote-image": release_image})
+            assert_before_mutation(release_image, "stopped", allow_confirmed_empty_stop=True)
             client.command("update", container_id)
             updated = _wait_for(client, container_id, "stopped", settings)
             observed = _registry_relative_image(_image(updated))
             if observed and observed != release_image:
                 raise DeploymentError("RouterOS reported a different image after update")
+        assert_before_mutation(release_image, "stopped", allow_confirmed_empty_stop=True)
         client.command("start", container_id)
         started = _wait_for(client, container_id, "running", settings)
         observed = _registry_relative_image(_image(started))
@@ -438,11 +522,19 @@ def deploy(
             try:
                 record = client.container(container_id)
                 if _status(record) != "stopped":
+                    assert_before_mutation(_registry_relative_image(_image(record)), _status(record))
                     client.command("stop", container_id)
                     _wait_for(client, container_id, "stopped", settings, allow_empty_stopped=True)
+                assert_before_mutation(
+                    _registry_relative_image(_image(client.container(container_id))),
+                    "stopped",
+                    allow_confirmed_empty_stop=True,
+                )
                 client.patch_container(container_id, {"remote-image": rollback_image})
+                assert_before_mutation(rollback_image, "stopped", allow_confirmed_empty_stop=True)
                 client.command("update", container_id)
                 _wait_for(client, container_id, "stopped", settings)
+                assert_before_mutation(rollback_image, "stopped", allow_confirmed_empty_stop=True)
                 client.command("start", container_id)
                 _wait_for(client, container_id, "running", settings)
                 print("Automatic rollback completed", file=sys.stderr)
@@ -455,6 +547,31 @@ def deploy(
         raise DeploymentError("release failed") from error
     print("Deployment completed and the container is running")
     return settings.revision
+
+
+def deploy(
+    settings: DeploymentSettings,
+    client: RouterOSRest | None = None,
+    *,
+    rollback_image: str | None = None,
+    digest_resolver: Callable[..., str | None] | None = None,
+    expected_container_id: str | None = None,
+    auto_rollback: bool = True,
+) -> str:
+    """Deploy a non-managed container; fixed targets require their controllers."""
+
+    if settings.container_name in MANAGED_CONTAINER_NAMES:
+        raise DeploymentError(
+            "managed canary and production containers require the guarded stage/recovery or promotion controller"
+        )
+    return _deploy(
+        settings,
+        client,
+        rollback_image=rollback_image,
+        digest_resolver=digest_resolver,
+        expected_container_id=expected_container_id,
+        auto_rollback=auto_rollback,
+    )
 
 
 def _settings_from_environment(arguments: argparse.Namespace) -> DeploymentSettings:

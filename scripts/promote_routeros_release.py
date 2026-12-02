@@ -26,13 +26,15 @@ from urllib.request import HTTPRedirectHandler, Request, HTTPSHandler, ProxyHand
 from scripts.deploy_routeros_release import (
     DeploymentError,
     DeploymentSettings,
+    CANARY_CONTAINER_NAME,
+    PRODUCTION_CONTAINER_NAME,
     RouterOSRest,
     _assert_isolation_verified,
     _find_target,
     _image,
     _registry_relative_image,
     _status,
-    deploy,
+    _deploy,
 )
 from scripts.release_acceptance import evaluate
 from scripts.collect_release_acceptance import _registry_digest
@@ -353,6 +355,11 @@ def promote(
     """Fail closed on evidence or router drift; return the candidate revision."""
 
     _assert_isolation_verified()
+    if (
+        settings.canary_container != CANARY_CONTAINER_NAME
+        or settings.production_container != PRODUCTION_CONTAINER_NAME
+    ):
+        raise DeploymentError("promotion is restricted to the fixed RouterOS canary and production targets")
     if not _CONTAINER_NAME.fullmatch(settings.canary_container) or not _CONTAINER_NAME.fullmatch(settings.production_container):
         raise DeploymentError("container names must be exact safe RouterOS identifiers")
     if settings.canary_container == settings.production_container:
@@ -435,6 +442,10 @@ def promote(
     client = client or RouterOSRest(deployment_settings)
 
     canary, production = _records(client, settings.canary_container, settings.production_container)
+    initial_canary_id = canary.get(".id")
+    initial_production_id = production.get(".id")
+    if not isinstance(initial_canary_id, str) or not initial_canary_id.strip() or not isinstance(initial_production_id, str) or not initial_production_id.strip():
+        raise DeploymentError("RouterOS target identity is missing or malformed")
     _assert_router_matches(canary, production, candidate_image, prior_image)
     _verify_staged_record(client, settings.pending_file, candidate_image, prior_image, candidate_revision)
     _require_ready(ready_probe, settings.canary_ready_url, candidate_revision, settings)
@@ -443,6 +454,8 @@ def promote(
     # Re-read both live image records immediately before the first write. This
     # rejects changed deployments and stale report/container pairings.
     canary, production = _records(client, settings.canary_container, settings.production_container)
+    if canary.get(".id") != initial_canary_id or production.get(".id") != initial_production_id:
+        raise DeploymentError("RouterOS target identity changed after acceptance checks")
     _assert_router_matches(canary, production, candidate_image, prior_image)
     _verify_staged_record(client, settings.pending_file, candidate_image, prior_image, candidate_revision)
     if check_only:
@@ -456,11 +469,14 @@ def promote(
         previous_good_image = None
 
     try:
-        deploy(
+        _deploy(
             deployment_settings,
             client,
             rollback_image=restore_image,
             digest_resolver=digest_resolver,
+            expected_container_id=initial_production_id,
+            managed_controller=True,
+            isolation_guard=_assert_isolation_verified,
         )
         ready = False
         for _attempt in range(6):
@@ -496,7 +512,13 @@ def promote(
         )
         try:
             if _registry_relative_image(_image(_find_target(client, settings.production_container))) != _registry_relative_image(restore_image):
-                deploy(rollback_settings, client)
+                _deploy(
+                    rollback_settings,
+                    client,
+                    expected_container_id=initial_production_id,
+                    managed_controller=True,
+                    isolation_guard=_assert_isolation_verified,
+                )
             _require_ready(ready_probe, settings.production_ready_url, prior_revision, settings)
         except Exception as rollback_error:
             raise DeploymentError("promotion failed and prior production readiness could not be restored; operator action required") from rollback_error

@@ -15,6 +15,7 @@ from urllib.parse import quote
 from scripts.deploy_routeros_release import (
     DeploymentError,
     _assert_isolation_verified,
+    _assert_target_state,
     DeploymentSettings,
     RouterOSRest,
     _find_target,
@@ -22,7 +23,7 @@ from scripts.deploy_routeros_release import (
     _registry_relative_image,
     _status,
     _wait_for,
-    deploy,
+    _deploy,
 )
 from scripts.promote_routeros_release import _distinct_ready_urls, _ready_probe
 from scripts.release_images import parse_project_image
@@ -501,13 +502,48 @@ def _restore_canary(
         ca_pem=settings.ca_pem,
     )
     if _status(record) != "stopped":
+        _assert_target_state(
+            client,
+            container_name=CANARY_CONTAINER,
+            expected_container_id=expected_container_id,
+            expected_image=candidate_image,
+            expected_status=_status(record),
+            isolation_guard=_assert_isolation_verified,
+        )
         client.command("stop", container_id)
         _wait_for(client, container_id, "stopped", deploy_settings, allow_empty_stopped=True)
+    _assert_target_state(
+        client,
+        container_name=CANARY_CONTAINER,
+        expected_container_id=expected_container_id,
+        expected_image=candidate_image,
+        expected_status="stopped",
+        isolation_guard=_assert_isolation_verified,
+        allow_confirmed_empty_stop=True,
+    )
     client.patch_container(container_id, {"remote-image": previous_image})
+    _assert_target_state(
+        client,
+        container_name=CANARY_CONTAINER,
+        expected_container_id=expected_container_id,
+        expected_image=previous_image,
+        expected_status="stopped",
+        isolation_guard=_assert_isolation_verified,
+        allow_confirmed_empty_stop=True,
+    )
     client.command("update", container_id)
     updated = _wait_for(client, container_id, "stopped", deploy_settings)
     if _registry_relative_image(_image(updated)) != previous_image:
         raise DeploymentError("RouterOS did not restore the exact prior canary image")
+    _assert_target_state(
+        client,
+        container_name=CANARY_CONTAINER,
+        expected_container_id=expected_container_id,
+        expected_image=previous_image,
+        expected_status="stopped",
+        isolation_guard=_assert_isolation_verified,
+        allow_confirmed_empty_stop=True,
+    )
     client.command("start", container_id)
     started = _wait_for(client, container_id, "running", deploy_settings)
     if _registry_relative_image(_image(started)) != previous_image:
@@ -615,12 +651,14 @@ def stage_canary(
         return candidate_revision
 
     try:
-        deploy(
+        _deploy(
             deploy_settings,
             client,
             rollback_image=prior.canary_image,
             expected_container_id=prior.canary_id,
             auto_rollback=False,
+            managed_controller=True,
+            isolation_guard=_assert_isolation_verified,
         )
         staged = _find_target(client, CANARY_CONTAINER)
         if (
