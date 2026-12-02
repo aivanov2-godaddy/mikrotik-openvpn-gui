@@ -1,5 +1,18 @@
 # Public roadmap
 
+**Current production Add User recovery — 2026-12-02 19:20 UTC.**
+Authenticated creation and encrypted profile download passed, and independent
+RouterOS reads confirmed the account persisted. Production was updated to the
+immutable PR #1057 ARM64 image during the owner's emergency recovery; an existing
+Redis coordination-permission blocker was also repaired without changing
+credentials. See the [verified recovery record](PRODUCTION_RECOVERY_2026-12-02.md)
+for exact source, image, checks, evidence limits, and open gates. Full runtime
+manifest reconciliation, canary acceptance, backup/restore, isolation,
+target-bound readiness, security review, live-session soak, and rollback remain
+outstanding. The roadmap goal remains active.
+
+## Historical checkpoints
+
 **Add User failure reproduced and corrected in source — 2026-12-02.**
 [Issue #1056](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1056)
 tracks the authenticated production failure: account and profile creation

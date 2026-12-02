@@ -1,5 +1,16 @@
 # RouterOS canary acceptance test
 
+**Current production recovery — 2026-12-02 19:20 UTC.**
+PR #1057's immutable ARM64 candidate is configured in production and Add User
+create/download passed after repairing the existing Redis review permissions.
+Both RouterOS APIs reported healthy production. The strict running-manifest
+collector still rejects an extra associated layer record; its full digest proof
+is incomplete. The canary remains stopped on the old PR #894 baseline. This
+owner-authorized emergency repair did not complete formal acceptance. See the
+[recovery evidence and remaining gates](PRODUCTION_RECOVERY_2026-12-02.md).
+
+The dated checkpoints below predate that recovery and remain historical evidence.
+
 **Fresh WinBox read-only checkpoint — 2026-12-02 03:39 UTC.** A point command showed production healthy, canary stopped, and Redis running. Production and canary root-directory values were distinct; this does not prove all storage, network, identity-binding, or race requirements in #1019. The canary remains stopped. The latest unauthenticated public health/readiness GETs at 03:05 UTC returned HTTP 302 to Cloudflare Access, not an app health result. No RouterOS setting changed. Neither the published candidate nor a running image digest is verified on RouterOS; Add User remains untested in production.
 
 **Current authenticated external checkpoint — 2026-12-01 22:29 UTC.** Through Cloudflare Access, read-only external GETs returned HTTP 200 from /healthz and /readyz; readiness was ready at revision 8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7. The dashboard returned its RouterOS sign-in page. This verifies the current dashboard path and origin TLS handshake for this sample, not the RouterOS runtime digest or Add User behavior. The revision predates published Add User candidate source 945dded773c572e10b0810b2eb718d26f1aa8f0a (ARM64 digest sha256:88b7f7e03ee78bc613b899e336c8e8e9a1f25f0d7cb8cc7b4a859a8fa6e62ab8). The candidate is not staged or accepted. Canary isolation/readiness, trusted backup, security review, client acceptance, rollback and production running-digest checks remain incomplete. The supplied NPM host list did not include vpn.wanted.sx, and no NPM change was made. No RouterOS credential was submitted, no user was created and no RouterOS state was changed.
