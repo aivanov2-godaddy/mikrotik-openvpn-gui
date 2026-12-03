@@ -62,6 +62,30 @@ user-creation failure is **not verified fixed in production**. No account,
 profile, RouterOS configuration, credential, Redis setting, proxy/NAT rule, or
 production container was changed during this session.
 
+## Latest authenticated production UI recheck — 2026-12-03 about 16:19 UTC
+
+The authenticated production VPN Users page still opens the older Add form. It
+requires a separate **Private-key passphrase** in addition to the VPN password
+and offers Review QR / Review ZIP actions. The form was opened for inspection
+and closed without submitting it. This directly confirms that the simplified
+username/password Add workflow present in current `main` is not visible in the
+production UI. It does not show whether an Add request succeeds or fails, since
+no request was submitted.
+
+The production dashboard listed existing users, marked connection statuses
+delayed, showed zero active connections, and displayed a last RouterOS status
+timestamp of `2026-12-03 04:32` without a timezone. A read-only WinBox view of
+PPP Active Connections also showed an empty table (zero entries) at about
+16:18 UTC. These are point observations; the dashboard status timestamp is
+stale, and there was no active disposable VPN client for client-bound checks.
+
+The WinBox session was connected to the RB5009 on RouterOS 7.25.2 with Safe
+Mode displayed. Only the PPP and container views were opened; no terminal
+command was run and no RouterOS, container, account, profile, or production
+state was changed. Do not treat these GUI observations as the strict
+candidate-bound API / manifest evidence required by #1064 or as the live
+acceptance window required by #1065/#200.
+
 ## Remaining gates
 
 - Issue #1065 remains open until the exact deployed basic Add flow, direct
