@@ -10925,7 +10925,7 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertLess(terminate_index, revoke_index)
         self.assertLess(revoke_index, delete_index)
 
-    def test_user_delete_keeps_disabled_account_when_active_session_termination_fails(self) -> None:
+    def _review_user_delete_with_active_session(self) -> dict[str, Any]:
         self._managed_device_revoke_request()
         self.mock.state.active_sessions["*A2"] = {
             ".id": "*A2",
@@ -10933,9 +10933,206 @@ class DashboardIntegrationTests(unittest.TestCase):
             "service": "ovpn",
             "address": "198.18.0.49",
         }
-        review = self.preview_user_delete("*1")
+        return self.preview_user_delete("*1")
+
+    def _assert_user_delete_preserved_disabled_account(self) -> None:
+        self.assertIn("*1", self.mock.state.users)
+        self.assertEqual(self.mock.state.users["*1"].get("disabled"), "yes")
+        self.assertEqual(self.mock.state.certificates["*CL1"].get("revoked"), "no")
+        self.assertIsNone(self.server.context.store.device_by_id("managed-device-revoke-test")["revoked_at"])
+        self.assertNotIn("DELETE /ppp/secret/*1", self.mock.state.mutation_requests)
+        self.assertFalse(any(
+            item.startswith("POST /certificate/issued-revoke")
+            for item in self.mock.state.mutation_requests
+        ))
+
+    def test_user_delete_waits_for_active_session_settlement_without_repeating_disconnect(self) -> None:
+        review = self._review_user_delete_with_active_session()
         router = self.server.context.router
-        with mock.patch.object(router, "terminate_session", side_effect=RouterOSError("private detail", 503)):
+        active = router.list_active_ovpn_sessions(RouterOSCredentials("admin", "routerpass"))
+        unrelated = [item for item in active if item["name"] != "user-one"]
+        clock = [0.0]
+
+        def advance_clock(seconds: float) -> None:
+            clock[0] += seconds
+
+        def settling_sessions(credentials: Any) -> list[dict[str, Any]]:
+            return active if clock[0] < 1.25 else unrelated
+
+        with (
+            mock.patch.object(router, "list_active_ovpn_sessions", side_effect=settling_sessions) as readback,
+            mock.patch.object(router, "terminate_session", wraps=router.terminate_session) as terminate,
+            mock.patch("app.time.monotonic", side_effect=lambda: clock[0]),
+            mock.patch("app.time.sleep", side_effect=advance_clock),
+        ):
+            status, _, payload = self.json_request(
+                "DELETE", "/api/users/%2A1", self.user_delete_apply(review, "user-one")
+            )
+
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        self.assertTrue(json.loads(payload)["verified"])
+        self.assertGreaterEqual(clock[0], 1.25)
+        self.assertGreater(readback.call_count, 3)
+        terminate.assert_called_once_with(mock.ANY, session_id="*A2")
+        self.assertNotIn("*1", self.mock.state.users)
+        self.assertNotIn("*A2", self.mock.state.active_sessions)
+        self.assertIn("*A1", self.mock.state.active_sessions)
+        self.assertIsNotNone(self.server.context.store.device_by_id("managed-device-revoke-test")["revoked_at"])
+        self.assertEqual(self.server.context.store.recent_audit(1)[0]["status"], "success")
+
+    def test_user_delete_does_not_wait_for_or_disconnect_an_unrelated_active_session(self) -> None:
+        review = self._review_user_delete_with_active_session()
+        router = self.server.context.router
+        with (
+            mock.patch.object(router, "terminate_session", wraps=router.terminate_session) as terminate,
+            mock.patch("app.time.sleep") as sleep,
+        ):
+            status, _, payload = self.json_request(
+                "DELETE", "/api/users/%2A1", self.user_delete_apply(review, "user-one")
+            )
+
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        self.assertTrue(json.loads(payload)["verified"])
+        terminate.assert_called_once_with(mock.ANY, session_id="*A2")
+        sleep.assert_not_called()
+        self.assertIn("*A1", self.mock.state.active_sessions)
+        self.assertNotIn("*A2", self.mock.state.active_sessions)
+
+    def test_user_delete_keeps_disabled_account_when_session_remains_at_deadline(self) -> None:
+        review = self._review_user_delete_with_active_session()
+        router = self.server.context.router
+        clock = [0.0]
+
+        def advance_clock(seconds: float) -> None:
+            clock[0] += seconds
+
+        with (
+            mock.patch.object(router, "terminate_session") as terminate,
+            mock.patch("app.SESSION_TERMINATION_VERIFY_TIMEOUT_SECONDS", 0.6),
+            mock.patch("app.time.monotonic", side_effect=lambda: clock[0]),
+            mock.patch("app.time.sleep", side_effect=advance_clock) as sleep,
+        ):
+            status, _, payload = self.json_request(
+                "DELETE", "/api/users/%2A1", self.user_delete_apply(review, "user-one")
+            )
+
+        self.assertEqual(status, 502)
+        response = json.loads(payload)
+        self.assertEqual(response["code"], "routeros.session_termination_unverified")
+        self.assertEqual(response["verification"], "mismatch")
+        self.assertFalse(response["user_deleted"])
+        self.assertAlmostEqual(clock[0], 0.6)
+        self.assertEqual(sleep.call_count, 3)
+        self.assertAlmostEqual(sleep.call_args.args[0], 0.1)
+        terminate.assert_called_once_with(mock.ANY, session_id="*A2")
+        self._assert_user_delete_preserved_disabled_account()
+        audit = self.server.context.store.recent_audit(1)[0]
+        self.assertEqual(audit["status"], "partial")
+        self.assertEqual(json.loads(audit["details"])["remaining_sessions"], 1)
+
+    def test_user_delete_keeps_disabled_account_when_settlement_readback_fails(self) -> None:
+        review = self._review_user_delete_with_active_session()
+        router = self.server.context.router
+        active = router.list_active_ovpn_sessions(RouterOSCredentials("admin", "routerpass"))
+        with (
+            mock.patch.object(
+                router, "list_active_ovpn_sessions",
+                side_effect=[active, active, active, RouterOSError("private router detail", 503)],
+            ) as readback,
+            mock.patch.object(router, "terminate_session", wraps=router.terminate_session) as terminate,
+            mock.patch("app.time.sleep") as sleep,
+        ):
+            status, _, payload = self.json_request(
+                "DELETE", "/api/users/%2A1", self.user_delete_apply(review, "user-one")
+            )
+
+        self.assertEqual(status, 502)
+        response = json.loads(payload)
+        self.assertEqual(response["verification"], "unknown")
+        self.assertFalse(response["user_deleted"])
+        self.assertNotIn("private router detail", payload.decode("utf-8"))
+        self.assertEqual(readback.call_count, 4)
+        sleep.assert_called_once()
+        terminate.assert_called_once_with(mock.ANY, session_id="*A2")
+        self._assert_user_delete_preserved_disabled_account()
+        audit = self.server.context.store.recent_audit(1)[0]
+        self.assertEqual(audit["status"], "unknown")
+        self.assertEqual(json.loads(audit["details"])["phase"], "active_session_termination")
+
+    def test_user_delete_stops_after_lock_loss_during_session_settlement(self) -> None:
+        review = self._review_user_delete_with_active_session()
+        router = self.server.context.router
+        active = router.list_active_ovpn_sessions(RouterOSCredentials("admin", "routerpass"))
+        assert_lock_owned = self.server.review_receipts.assert_lock_owned
+        lock_lost = threading.Event()
+
+        def assert_current_lease(lock: Any | None) -> None:
+            if lock_lost.is_set():
+                raise RedisReviewCoordinationError("private lock failure detail")
+            assert_lock_owned(lock)
+
+        with (
+            mock.patch.object(router, "list_active_ovpn_sessions", return_value=active) as readback,
+            mock.patch.object(router, "terminate_session", wraps=router.terminate_session) as terminate,
+            mock.patch.object(self.server.review_receipts, "assert_lock_owned", side_effect=assert_current_lease),
+            mock.patch("app.time.sleep", side_effect=lambda _: lock_lost.set()),
+        ):
+            status, _, payload = self.json_request(
+                "DELETE", "/api/users/%2A1", self.user_delete_apply(review, "user-one")
+            )
+
+        self.assertEqual(status, 503)
+        response = json.loads(payload)
+        self.assertEqual(response["code"], "review.coordination_unavailable")
+        self.assertFalse(response["verified"])
+        self.assertNotIn("private lock failure detail", payload.decode("utf-8"))
+        self.assertEqual(readback.call_count, 3)
+        terminate.assert_called_once_with(mock.ANY, session_id="*A2")
+        self._assert_user_delete_preserved_disabled_account()
+
+    def test_user_delete_stops_if_lock_is_lost_during_the_clear_session_readback(self) -> None:
+        review = self._review_user_delete_with_active_session()
+        router = self.server.context.router
+        active = router.list_active_ovpn_sessions(RouterOSCredentials("admin", "routerpass"))
+        assert_lock_owned = self.server.review_receipts.assert_lock_owned
+        lock_lost = threading.Event()
+        reads = [0]
+
+        def read_sessions(credentials: Any) -> list[dict[str, Any]]:
+            reads[0] += 1
+            if reads[0] == 4:
+                lock_lost.set()
+                return [item for item in active if item["name"] != "user-one"]
+            return active
+
+        def assert_current_lease(lock: Any | None) -> None:
+            if lock_lost.is_set():
+                raise RedisReviewCoordinationError("private lock failure detail")
+            assert_lock_owned(lock)
+
+        with (
+            mock.patch.object(router, "list_active_ovpn_sessions", side_effect=read_sessions),
+            mock.patch.object(router, "terminate_session", wraps=router.terminate_session) as terminate,
+            mock.patch.object(self.server.review_receipts, "assert_lock_owned", side_effect=assert_current_lease),
+            mock.patch("app.time.sleep"),
+        ):
+            status, _, payload = self.json_request(
+                "DELETE", "/api/users/%2A1", self.user_delete_apply(review, "user-one")
+            )
+
+        self.assertEqual(status, 503)
+        self.assertFalse(json.loads(payload)["verified"])
+        self.assertEqual(reads[0], 4)
+        terminate.assert_called_once_with(mock.ANY, session_id="*A2")
+        self._assert_user_delete_preserved_disabled_account()
+
+    def test_user_delete_keeps_disabled_account_when_active_session_termination_fails(self) -> None:
+        review = self._review_user_delete_with_active_session()
+        router = self.server.context.router
+        with (
+            mock.patch.object(router, "terminate_session", side_effect=RouterOSError("private detail", 503)),
+            mock.patch("app.SESSION_TERMINATION_VERIFY_TIMEOUT_SECONDS", 0),
+        ):
             status, _, payload = self.json_request(
                 "DELETE", "/api/users/%2A1", self.user_delete_apply(review, "user-one")
             )
