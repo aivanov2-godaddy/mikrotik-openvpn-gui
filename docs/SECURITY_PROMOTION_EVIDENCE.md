@@ -18,18 +18,32 @@ report contents.
 
 ## External scoped ASVS review comment
 
-An independent reviewer posts this marker followed by one JSON object:
+An independent reviewer posts this marker followed by one JSON object. The
+`assurance_matrix_sha256` value binds the review to the exact current matrix in
+[`SECURITY_ASSURANCE.md`](SECURITY_ASSURANCE.md): normalize line endings to LF,
+select the table beginning with `| ASVS 5.0.0 control | Status | Scoped finding
+and evidence |` through its final row, and hash the UTF-8 bytes of those lines
+joined by LF without a trailing LF. The expected digest is
+`sha256:af815925222a85e6b7fd015078cdf4f208ec04060474c10525d6c803488fa37b`.
+The promotion validator pins this value in source and tests it against the
+document, so changing the matrix requires an explicit reviewed update. Version 1
+records lack that binding and cannot satisfy the gate. Publish new, unedited
+version 2 records after reviewing the pinned matrix; do not edit earlier records.
+Run the promotion controller from a clean, merged checkout with its required
+checks passing. The pinned source constant defines the accepted matrix; the
+controller does not derive trust from an edited local document at invocation.
 
 ```text
-<!-- vpn-gui-external-asvs-review:v1 -->
+<!-- vpn-gui-external-asvs-review:v2 -->
 {
-  "schema": "vpn-gui-external-asvs-review-v1",
+  "schema": "vpn-gui-external-asvs-review-v2",
   "candidate_digest": "sha256:<64 lowercase hex digits>",
   "asvs_version": "5.0",
   "scope": "mikrotik-openvpn-gui-single-router",
   "review_status": "complete",
   "independent": true,
   "reviewed_requirement_count": 43,
+  "assurance_matrix_sha256": "sha256:af815925222a85e6b7fd015078cdf4f208ec04060474c10525d6c803488fa37b",
   "reviewed_at": "<RFC 3339 timestamp>",
   "expires_at": "<RFC 3339 timestamp, at most 90 days after review>",
   "report_sha256": "sha256:<64 lowercase hex digits>",
@@ -53,10 +67,11 @@ The repository owner posts this marker and one JSON object after reviewing the
 external report and its findings:
 
 ```text
-<!-- vpn-gui-owner-risk-decision:v1 -->
+<!-- vpn-gui-owner-risk-decision:v2 -->
 {
-  "schema": "vpn-gui-owner-risk-decision-v1",
+  "schema": "vpn-gui-owner-risk-decision-v2",
   "candidate_digest": "sha256:<same candidate digest>",
+  "assurance_matrix_sha256": "sha256:af815925222a85e6b7fd015078cdf4f208ec04060474c10525d6c803488fa37b",
   "decision": "accept",
   "decided_at": "<RFC 3339 timestamp>",
   "rationale": "<specific rationale and controls for residual risk>",
