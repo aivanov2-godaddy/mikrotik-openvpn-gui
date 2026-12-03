@@ -79,3 +79,11 @@ production container was changed during this session.
 Production must remain on its current immutable image until these accepted
 promotion requirements are met. Publication and point health are not deployment
 acceptance.
+
+## Later read-only RouterOS point check — 2026-12-03
+
+A new certificate-verified Binary API point read and independent REST point read used the previously verified RouterOS REST endpoint. The repository's normalized parity comparator found matching resource values within tolerance, identical canary/production container records, and matching active-session counts. Both containers reported healthy lifecycle state and a `good` healthcheck in the point snapshots. No disposable VPN client session was observed. This is not a soak or client acceptance result.
+
+The full running OCI manifest was not verified for either container. Production remains on its earlier release; this checkpoint does not claim that the new basic Add/download/Delete workflow is live there. The dashboard health refresh expired the application session, so its cached checks are stale. No RouterOS or production state was changed.
+
+The 30-minute collector is being rerun with the verified REST port/path. Its final window result is not included here until collection completes.

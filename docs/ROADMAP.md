@@ -1,5 +1,12 @@
 # Public roadmap
 
+**Current single-router roadmap checkpoint — 2026-12-03.** PR #1066 merged the simple Add User, direct importable profile-download, and exact-target Delete workflow. PR #1067 corrected Delete review handling for unrelated malformed certificate metadata; PR #1068 added session settlement before deleting users. All three are in current main; the #1068 source commit's required CI and immutable image publisher passed. PR #1058 refreshed the documented Add User recovery evidence and is also in current main. This records merged source and publication only.
+
+A fresh paired, TLS-verified RouterOS Binary API and REST point read returned matching normalized container and resource state. The canary and production both reported healthy lifecycle state and a `good` healthcheck at that sample. This is point-in-time evidence only: neither runtime's full OCI manifest identity was verified, and the sample does not establish a sustained soak, restart recovery, rollback, or candidate acceptance. No disposable VPN client session was observed during the read.
+
+The deployed basic Add/download/Delete workflow has not completed candidate-bound live acceptance. Keep issue #1065 and security issue #200 open. Required remaining evidence includes a newly downloaded profile importing and passing tunnel traffic, safe Delete with rejected reconnect for the same disposable client, sustained live updates, backup and isolated restore, canary isolation and target-bound readiness, health/soak/rollback, and the independent security/live-session review. Do not claim production completion from source tests, publication, point health, or dashboard history. Production deployment remains gated until canary acceptance passes and the running immutable digest and health are verified. Multi-tenancy remains out of scope.
+
+See [`PRODUCTION_ACCEPTANCE_2026-12-03.md`](PRODUCTION_ACCEPTANCE_2026-12-03.md) for this redacted checkpoint and evidence limits.
 **Current Add User candidate and production status — 2026-12-03 04:20 UTC.**
 PRs #1066–#1068 are merged, and the immutable ARM64 image for #1068 is published
 at `sha256:8eee4888d5834be2a52244b017aed6756ad8c8ee973a2d01f16ff9b92b7c7590`.
