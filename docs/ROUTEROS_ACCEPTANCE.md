@@ -955,6 +955,10 @@ acceptance window incomplete; do not send canary probes to production.
 from `scripts/collect_routeros_acceptance.py` via `--routeros-report` for any
 passing release-acceptance phase. Run both samplers concurrently; omitting,
 failing, or window-mismatching RouterOS evidence prevents a passing result.
+The RouterOS report summarizes failed reads with fixed collection-stage and
+error categories, and reports Binary API/REST parity mismatches by an
+allowlisted field name. It never retains exception text, URLs, credentials, or
+raw RouterOS response data.
 The app collector samples `GET /healthz` and
 `GET /readyz` on both private app origins. Post-promotion collection also
 samples authenticated aggregate `GET /metrics` in both environments. During

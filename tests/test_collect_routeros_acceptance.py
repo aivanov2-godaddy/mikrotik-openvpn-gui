@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from urllib.error import URLError
 from urllib.parse import urlsplit, parse_qs
 from unittest.mock import Mock, patch
 
@@ -455,8 +456,50 @@ class RouterOSAcceptanceSamplerTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertIn("routeros_rest_parity_unavailable_or_mismatched", report["failed_gates"])
         self.assertEqual(report["rest_parity_failed_sample_count"], report["sample_count"])
+        self.assertEqual(
+            report["rest_mismatch_field_counts"],
+            {"router_cpu_percent": report["sample_count"]},
+        )
+        self.assertEqual(report["sample_failure_stage_counts"], {})
+        self.assertEqual(report["sample_error_category_counts"], {})
         self.assertNotIn("99", repr(report))
         self.assertNotIn("private-user", repr(report))
+
+    def test_collection_errors_report_only_redacted_stage_and_category_counts(self):
+        connection = self._fake_connection()
+        rest_reader = self._fake_rest_reader()
+        rest_reader.snapshot.side_effect = URLError(
+            "router-secret.invalid Authorization: password-must-not-leak"
+        )
+        now = datetime(2026, 10, 10, tzinfo=timezone.utc)
+        elapsed = [0.0]
+        report = collect(
+            connection,
+            rest_reader=rest_reader,
+            username="reader",
+            password="do-not-log",
+            expected_revisions={name: "a" * 40 for name in CONTAINER_NAMES},
+            expected_digests={"canary": CANARY_DIGEST, "production": None},
+            duration_seconds=1800,
+            interval_seconds=60,
+            clock=lambda: now + timedelta(seconds=elapsed[0]),
+            monotonic=lambda: elapsed[0],
+            sleep=lambda delay: elapsed.__setitem__(0, elapsed[0] + delay),
+        )
+
+        self.assertEqual(
+            report["sample_failure_stage_counts"],
+            {"rest_api": report["sample_count"]},
+        )
+        self.assertEqual(
+            report["sample_error_category_counts"],
+            {"transport": report["sample_count"]},
+        )
+        self.assertEqual(report["rest_mismatch_field_counts"], {})
+        serialized = json.dumps(report)
+        self.assertNotIn("router-secret.invalid", serialized)
+        self.assertNotIn("password-must-not-leak", serialized)
+        self.assertNotIn("do-not-log", serialized)
 
     def test_soak_requires_a_vpn_session_to_be_observed_at_least_once(self):
         connection = self._fake_connection(active_sessions=0)
