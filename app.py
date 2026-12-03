@@ -7864,6 +7864,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             disconnected_sessions = 0
             try:
+                self.server.review_receipts.assert_lock_owned(_update_lock)
                 active_sessions = self.server.context.router.list_active_ovpn_sessions(credentials)
                 for active in active_sessions:
                     if str(active.get("name", "")) != username:
@@ -7878,13 +7879,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         disconnected_sessions += 1
                     except RouterOSError:
                         pass
-                remaining_sessions = self.server.context.router.list_active_ovpn_sessions(credentials)
-                self.server.review_receipts.assert_lock_owned(_update_lock)
-                self.server.context.store.observe_sessions(remaining_sessions)
-                active_session_count = sum(
-                    1 for active in remaining_sessions
-                    if str(active.get("name", "")) == username
-                )
+                # RouterOS may acknowledge removal before its active table settles.
+                # Reconcile with reads only; never replay a disconnect mutation.
+                verify_deadline = time.monotonic() + SESSION_TERMINATION_VERIFY_TIMEOUT_SECONDS
+                while True:
+                    self.server.review_receipts.assert_lock_owned(_update_lock)
+                    remaining_sessions = self.server.context.router.list_active_ovpn_sessions(credentials)
+                    self.server.review_receipts.assert_lock_owned(_update_lock)
+                    self.server.context.store.observe_sessions(remaining_sessions)
+                    active_session_count = sum(
+                        1 for active in remaining_sessions
+                        if str(active.get("name", "")) == username
+                    )
+                    if active_session_count == 0:
+                        break
+                    remaining_time = verify_deadline - time.monotonic()
+                    if remaining_time <= 0:
+                        break
+                    time.sleep(min(SESSION_TERMINATION_VERIFY_POLL_INTERVAL_SECONDS, remaining_time))
             except RouterOSError:
                 active_session_count = -1
             if active_session_count != 0:
