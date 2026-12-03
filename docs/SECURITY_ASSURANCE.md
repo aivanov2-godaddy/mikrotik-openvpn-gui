@@ -1,6 +1,28 @@
 # Security assurance: authentication and live sessions
 
-**Current candidate and live-router checkpoint — 2026-12-02.** The `routeros-stable` manifest binds main commit `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd` to ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`; publisher #46836152500 succeeded. This is publication evidence, not independent ASVS review, canary acceptance, staging, or deployment. Local Add User regressions passed 2/2 server tests and 63/63 browser tests. Fresh read-only WinBox/WebFig state shows production healthy but still on tag revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`; repository ancestry confirms that revision predates PR #1030. The canary is stopped on its older baseline; the requested test username was absent. Public TLS-verified GETs returned HTTP 302 to Cloudflare Access; the current browser is at the Access email sign-in page, so authenticated app readiness and origin TLS were not tested. No RouterOS change or user creation occurred. Issue #200 and the #1049 backup/restore, #1019 isolation, #1017 readiness, #927 canary-health and #785 updater gates remain open.
+**Current security and release-assurance status — 2026-12-03.** PR #1059 binds
+the scoped ASVS matrix and owner residual-risk artifact to exact source evidence
+and is merged at `f9c8d0217c02444a82e8ea8cb453bf9822356d9b`. This source-level
+binding is not an independent candidate-bound ASVS review, a live-session
+assessment, or owner acceptance of residual risk for the deployed image. Issue
+#200 remains open. PRs #1066–#1068 are published and the #1068 candidate is
+reported healthy on canary, but full phase verification and production
+promotion are incomplete. Production remains on PR #1057; the dashboard's
+latest read-only health refresh expired its session and marked the prior result
+stale. The strict production running-manifest proof and candidate-bound security
+acceptance remain open.
+
+**Historical production recovery — 2026-12-02 19:44 UTC.** Production was
+configured to PR #1057's immutable ARM64 reference during the emergency repair;
+application bytes/revision and Add User create/download verification passed at
+19:20 UTC. After a later health/readiness timeout, a controlled restart restored
+direct HTTP 200 health/readiness and fresh REST/Binary API health parity. The
+timeout's root cause remains unknown. The existing Redis principal had narrowly
+scoped review-coordination permissions; credentials were retained and negative
+privilege checks passed. This was operational evidence, not an independent ASVS
+assessment or owner residual-risk decision. See the [dated recovery record](PRODUCTION_RECOVERY_2026-12-02.md).
+
+**Historical pre-recovery candidate and live-router checkpoint — 2026-12-02.** The `routeros-stable` manifest binds main commit `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd` to ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`; publisher #46836152500 succeeded. This is publication evidence, not independent ASVS review, canary acceptance, staging, or deployment. Local Add User regressions passed 2/2 server tests and 63/63 browser tests. Fresh read-only WinBox/WebFig state at that checkpoint showed production healthy but still on tag revision `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7`; repository ancestry confirms that revision predates PR #1030. The canary was stopped on its older baseline; the requested test username was absent. Public TLS-verified GETs returned HTTP 302 to Cloudflare Access; the current browser was at the Access email sign-in page, so authenticated app readiness and origin TLS were not tested. No RouterOS change or user creation occurred at that checkpoint. Issue #200 and the #1049 backup/restore, #1019 isolation, #1017 readiness, #927 canary-health and #785 updater gates remain open.
 
 **Historical authenticated external checkpoint — 2026-12-01 22:29 UTC.** Cloudflare Access authentication followed by read-only external GETs returned HTTP 200 for /healthz and /readyz; readiness was ready at revision 8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7. The dashboard then requested RouterOS management sign-in; no credential was submitted. The active revision predates the published Add User fixes. Latest published ARM64 candidate source 945dded773c572e10b0810b2eb718d26f1aa8f0a (digest sha256:88b7f7e03ee78bc613b899e336c8e8e9a1f25f0d7cb8cc7b4a859a8fa6e62ab8) has 3/3 focused Python and 63/63 browser regressions passing, but has not passed live canary acceptance or production deployment. The runtime OCI digest is not verified; #200 independent security assurance, canary, backup, isolation, readiness and rollback gates remain open. No account or RouterOS setting changed; NPM was not changed.
 

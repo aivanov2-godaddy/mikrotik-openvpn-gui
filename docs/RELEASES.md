@@ -1,5 +1,55 @@
 # Releases
 
+See the [December 3 production Add User checkpoint](PRODUCTION_ACCEPTANCE_2026-12-03.md)
+for canary and production evidence limits.
+
+## Current latest publication and deployment state — PR #1068 — 2026-12-03
+
+PR #1068 merged at `6c7a695c4d9adc2a164df43323c6c055ca040801`. Main CI
+[#47019693246](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/47019693246),
+CodeQL #47019692751, and publisher
+[#47019693269](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/47019693269)
+passed. The published immutable ARM64 digest is
+`sha256:8eee4888d5834be2a52244b017aed6756ad8c8ee973a2d01f16ff9b92b7c7590`.
+Canary readback at 03:36 UTC reported the configured digest and image-id match
+with healthy state, but its overall phase verification remained false.
+
+Production remains on PR #1057 at immutable ARM64 digest
+`sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`,
+revision `ed0925e589bb328842bbcc94962e6601430d3d67`. A 03:37 UTC strict-TLS
+origin point probe returned health/readiness HTTP 200, but that is not running
+manifest proof or functional Add User acceptance. The authenticated dashboard's
+latest read-only refresh in this session failed all six checks and expired its
+session, marking the prior green result stale. The newer Add/Delete candidate
+has not been verified in production. Do not treat publication, point health, or
+the prior PR #1057 recovery as promotion acceptance. Issues #1064, #1065, #200,
+and #205 remain open.
+
+## Newer merged package source — PR #1063 — 2026-12-02 20:23 UTC
+
+PR #1063 merged as `52ac6ebe8af765b7779122d19f407e90371c700a` after all required
+checks passed, including ARM64/AMD64 package verification and vulnerability scans.
+It pins fixed Alpine security packages. At this checkpoint, publisher
+[#46962711622](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/46962711622)
+was running; a new published image and SBOM were not yet verified. Production
+remained configured to the PR #1057 reference below. Check the stable release
+manifest for later publication, and require candidate acceptance before deployment.
+
+## Published image and production recovery checkpoint — PR #1057
+
+At the 2026-12-02 19:44 UTC checkpoint, the verified published image was built from
+`ed0925e589bb328842bbcc94962e6601430d3d67`, with ARM64 digest
+`sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`.
+Publisher #46935273897 succeeded; the exact ARM64 provenance and SPDX attestations
+were verified. Production was configured to this immutable ARM64 reference during
+the separately authorized emergency Add User repair; application bytes and revision
+matched. Authenticated create/download and profile
+verification passed at 19:20 UTC on 2026-12-02. After a later production timeout,
+a controlled restart restored direct health/readiness and dual-API health parity
+at 19:43–19:44 UTC; the timeout's root cause remains unknown. Full running-manifest
+proof and formal canary/release acceptance remain incomplete. The formal version
+remains v2.7.0. See the [source, architecture references, checks and evidence limits](PRODUCTION_RECOVERY_2026-12-02.md).
+
 ## Versioning
 
 **Historical external Add User checkpoint — 2026-12-01 22:29 UTC.** Authenticated Cloudflare Access GETs to the VPN dashboard returned HTTP 200 for /healthz (status ok) and /readyz (status ready, revision 8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7); the dashboard then displayed its RouterOS sign-in page. No RouterOS management credential or Add User request was submitted. The production revision predates the Add User changes in #1003, #1024 and #1030. Latest published ARM64 candidate remains source 945dded773c572e10b0810b2eb718d26f1aa8f0a at digest sha256:88b7f7e03ee78bc613b899e336c8e8e9a1f25f0d7cb8cc7b4a859a8fa6e62ab8; publication is not staging or production deployment. Focused Python checks passed 3/3 and browser checks passed 63/63 across desktop, tablet and mobile. Canary acceptance, trusted backup, isolation, target-bound readiness, #200 assurance, rollback and running-digest verification remain open. The provided NPM host list did not include vpn.wanted.sx; NPM was not changed or treated as the VPN origin.
@@ -22,11 +72,11 @@ remain in private operational records.
 
 **Earlier deployment checkpoint — 2026-12-01 22:08 UTC.** PR #1044 advanced documentation after the latest published application image; the latest artifact remains source 945dded773c572e10b0810b2eb718d26f1aa8f0a. A fresh read-only RouterOS terminal check found production healthy, with direct /healthz and /readyz responses of HTTP 200 and ready revision 8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7. Production remains tag-configured and its running OCI manifest digest is unverified. The runtime revision predates the latest Add User fixes. The separate canary baseline is stopped; no stage, acceptance, or production deployment occurred. An unauthenticated public /healthz request returned HTTP 302 to Cloudflare Access and did not verify the authenticated origin.
 
-The latest formal versioned release remains **v2.7.0**. The latest published candidate is the PR #1053 mainline image from `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`, with ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`; publication does not change the formal version. Its immutable architecture references and deployment-gate status are recorded below. It is not verified as staged or deployed on RouterOS.
+The latest formal versioned release remains **v2.7.0**. The PR #1053 candidate below is superseded by PR #1057; its earlier publication did not establish staging or deployment. Dated checkpoint statements below describe their historical observations.
 
 **Fresh RouterOS state — 2026-12-02 03:39 UTC.** A read-only WinBox command showed production healthy, canary stopped, and Redis running. Production and canary have distinct configured root-directory values, but this point view does not prove complete storage/network isolation or rule out configuration races. Issue #1019 remains open; the canary stays stopped. Unauthenticated TLS-verified public `/healthz` and `/readyz` requests at 03:05 UTC returned HTTP 302 to Cloudflare Access, which is not application readiness evidence. No RouterOS setting changed. The image is not verified as staged or deployed on RouterOS.
 
-## Latest published mainline image — PR #1053 — 2026-12-02
+## Previous published mainline image — PR #1053 — 2026-12-02
 
 PR #1053 merged as `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`. Required PR checks, post-merge CI #46836152410, CodeQL #46836152409, and publisher #46836152500 succeeded. The current `routeros-stable` release manifest binds the source commit to immutable ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55` and AMD64 digest `sha256:dce519c86e93d122feb0290ecdacf63645b79ebf28f82b7b227a00131f5d2f43`. This image includes the Add User protections from PRs #1003, #1024 and #1030; PR #1053 itself changes RouterOS isolation diagnostics and remains fail-closed. Focused Add User server tests passed 2/2, the JavaScript syntax check passed, and the two user-provisioning browser suites passed 63/63 across desktop, tablet and mobile.
 

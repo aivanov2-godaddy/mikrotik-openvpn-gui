@@ -1,5 +1,35 @@
 # Public roadmap
 
+**Current Add User candidate and production status — 2026-12-03 04:20 UTC.**
+PRs #1066–#1068 are merged, and the immutable ARM64 image for #1068 is published
+at `sha256:8eee4888d5834be2a52244b017aed6756ad8c8ee973a2d01f16ff9b92b7c7590`.
+A fresh private RouterOS report at 03:36 UTC found the canary configured to that
+digest, with matching image-id and healthy state, but the report's overall phase
+verification was false. A strict-TLS direct-origin point probe at 03:37 UTC
+returned HTTP 200 for canary and production health/readiness; it did not test
+Cloudflare edge routing or full release acceptance.
+
+Production remains on the older PR #1057 image, digest
+`sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`,
+revision `ed0925e589bb328842bbcc94962e6601430d3d67`. The authenticated
+production dashboard's cached green health summary became stale when a fresh
+read-only refresh failed all six checks and the dashboard session expired.
+Therefore the #1066–#1068 Add/Delete workflow is not verified in production and
+the user-creation problem is not fixed there yet. Existing production account
+presence is not a fresh create test.
+
+Issues #1065 (basic user workflow), #1064 (complete running-image proof), #200
+(candidate-bound security/live-session review), and epic #205 remain open.
+Production deployment is still behind canary, backup/restore, isolation,
+target-bound readiness, client workflow, security, live-update, and rollback
+acceptance. The strict running-manifest proof for production remains incomplete.
+The December 2 recovery is historical point evidence, not a reliability soak or
+formal candidate acceptance; see the [dated recovery record](PRODUCTION_RECOVERY_2026-12-02.md).
+The detailed [December 3 production Add User checkpoint](PRODUCTION_ACCEPTANCE_2026-12-03.md)
+records current canary and production evidence. The roadmap goal remains active.
+
+## Historical checkpoints
+
 **Add User failure reproduced and corrected in source — 2026-12-02.**
 [Issue #1056](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1056)
 tracks the authenticated production failure: account and profile creation
@@ -17,9 +47,9 @@ source change is not production deployment or canary acceptance; the immutable
 image, canary, backup, isolation, readiness, security, and rollback gates still
 apply.
 
-**Current Add User production status — 2026-12-02 11:45 UTC.** Main is `7a319398fe42ba8d1bebd1f7547659576cba6dc0` after docs-only PR #1054; application source matches `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`. PRs #1003, #1024 and #1030 are merged. Focused Python server tests passed 2/2; user-provisioning Playwright suites passed 63/63 across desktop, tablet and mobile; JavaScript syntax, repository secret scan and diff checks passed. Successful Publisher run #46836152500 built the ARM64 candidate at `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. This is publication, not deployment. Fresh read-only WinBox showed production healthy but still configured to the older `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` tag; the terminal readiness history reported that same revision, and RouterOS image-id is not an OCI digest. Canary is stopped. Separate canary networking/environment/mount configuration was observed, but this is partial isolation evidence only. No router configuration or VPN account changed. Add User is not live; do not ask the owner to retry. Staging and promotion remain blocked by backup/restore #1049, isolation #1019, readiness #1017, healthcheck #927, security #200, and remaining canary acceptance. The stage controller in this change rechecks backup evidence at the first write boundary; no trusted backup producer or isolated restore proof exists, so the gate stays fail-closed.
+**Historical Add User production status — 2026-12-02 11:45 UTC.** Main is `7a319398fe42ba8d1bebd1f7547659576cba6dc0` after docs-only PR #1054; application source matches `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`. PRs #1003, #1024 and #1030 are merged. Focused Python server tests passed 2/2; user-provisioning Playwright suites passed 63/63 across desktop, tablet and mobile; JavaScript syntax, repository secret scan and diff checks passed. Successful Publisher run #46836152500 built the ARM64 candidate at `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. This is publication, not deployment. Fresh read-only WinBox showed production healthy but still configured to the older `8c3a46df3a7e0e8b0dac9e5ed7a979aa06e855f7` tag; the terminal readiness history reported that same revision, and RouterOS image-id is not an OCI digest. Canary is stopped. Separate canary networking/environment/mount configuration was observed, but this is partial isolation evidence only. No router configuration or VPN account changed. At this checkpoint, Add User had not yet been verified live; the later 19:20 UTC recovery is recorded above. Staging and promotion remain blocked by backup/restore #1049, isolation #1019, readiness #1017, healthcheck #927, security #200, and remaining canary acceptance. The stage controller in this change rechecks backup evidence at the first write boundary; no trusted backup producer or isolated restore proof exists, so the gate stays fail-closed.
 
-**Latest published candidate — PR #1053 — 2026-12-02.** The latest published candidate is the PR #1053 image built from `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd`, with ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. Main `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd` passed post-merge CI #46836152410 and CodeQL #46836152409. Publisher #46836152500 succeeded, and the current `routeros-stable` manifest binds that commit to ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. The candidate includes Add User fixes #1003, #1024 and #1030. Publication is not staging, canary acceptance, or production deployment. Production still runs the older tag, the canary remains stopped, and no running OCI digest is verified. Trusted backup and isolated restore (#1049), canary isolation (#1019), target-bound readiness (#1017), canary health/soak/rollback (#927), security and live-session review (#200), and updater staging/rollback (#785) remain release gates. Multi-tenancy remains out of scope.
+**Previous published candidate at that checkpoint — PR #1053 — 2026-12-02.** At the time, PR #1053 was the latest published candidate, built from `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd` with ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. Main `4bacf51aab61c6aa855738a6ffcf0c406a35a2cd` passed post-merge CI #46836152410 and CodeQL #46836152409. Publisher #46836152500 succeeded, and the `routeros-stable` manifest bound that commit to ARM64 digest `sha256:a2bf45ca84145c8a7021a5de8f57f40d923b4982b9bb0b583bff54204cd89f55`. The candidate includes Add User fixes #1003, #1024 and #1030. Publication was not staging, canary acceptance, or production deployment. At that checkpoint, production still ran the older tag, the canary remained stopped, and no running OCI digest was verified. Trusted backup and isolated restore (#1049), canary isolation (#1019), target-bound readiness (#1017), canary health/soak/rollback (#927), security and live-session review (#200), and updater staging/rollback (#785) remain release gates. Multi-tenancy remains out of scope.
 
 
 **Fresh RouterOS state — 2026-12-02 03:39 UTC.** A read-only WinBox command on the RB5009 showed production healthy, canary stopped, and Redis running. The production and canary root-directory values were distinct. This single property does not prove complete storage or network isolation, referenced dependency isolation, stable target identity, or absence of concurrent configuration changes; issue #1019 remains open and the canary stays stopped. Unauthenticated TLS-verified GETs to public `/healthz` and `/readyz` at 03:05 UTC returned HTTP 302 to Cloudflare Access, not app readiness. No RouterOS setting changed and no Add User request was tested.
