@@ -93,6 +93,7 @@ class State:
         }]
         self.certificate_crls: list[dict[str, Any]] = []
         self.fail_certificate_inventory = False
+        self.invalid_utf8_json_marker: str | None = None
         self.certificate_queries: list[dict[str, list[str]]] = []
         self.mutation_requests: list[str] = []
         self.rest_reads: list[tuple[str, dict[str, list[str]]]] = []
@@ -196,6 +197,9 @@ class MockHandler(BaseHTTPRequestHandler):
 
     def _json(self, value: Any, status: int = 200) -> None:
         payload = json.dumps(value, separators=(",", ":")).encode("utf-8")
+        if self.server.state.invalid_utf8_json_marker is not None:
+            marker = json.dumps(self.server.state.invalid_utf8_json_marker).encode("utf-8")
+            payload = payload.replace(marker, b'"\xff"')
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -296,6 +300,11 @@ class MockHandler(BaseHTTPRequestHandler):
                     records = [item for item in records if item.get("name") == query["name"][0]]
                 if query.get("ca"):
                     records = [item for item in records if item.get("ca") == query["ca"][0]]
+                if query.get(".id"):
+                    records = [item for item in records if item.get(".id") == query[".id"][0]]
+                if query.get(".proplist"):
+                    fields = set(query[".proplist"][0].split(","))
+                    records = [{key: value for key, value in item.items() if key in fields} for item in records]
                 self._json(records)
             elif path == "/ip/dns":
                 self._json([{"servers": "192.0.2.1", "allow-remote-requests": "yes"}])

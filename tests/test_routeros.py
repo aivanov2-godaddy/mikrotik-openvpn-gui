@@ -851,19 +851,19 @@ class RouterOSClientTests(unittest.TestCase):
             })],
         )
 
-    def test_certificate_inventory_handles_missing_identity_and_expiry_fields(self) -> None:
+    def test_scoped_certificate_inventory_handles_missing_identity_and_expiry_fields(self) -> None:
         with MockRouterOS() as mock:
             incomplete = dict(mock.state.certificates["*CL1"])
             for field in (
                 ".id", "name", "common-name", "fingerprint", "issuer",
-                "invalid-after", "expires-after", "ca",
+                "invalid-after", "expires-after",
             ):
                 incomplete.pop(field, None)
             mock.state.certificates["*MISSING-FIELDS"] = incomplete
 
             client = _mock_routeros_client(mock.url, topology=TEST_TOPOLOGY)
             inventory = client.list_ovpn_client_certificates(
-                RouterOSCredentials("admin", "routerpass"), include_legacy=True
+                RouterOSCredentials("admin", "routerpass")
             )
 
         missing_fields = next(item for item in inventory if item["id"] == "")
@@ -871,10 +871,132 @@ class RouterOSClientTests(unittest.TestCase):
         self.assertEqual(missing_fields["common_name"], "")
         self.assertEqual(missing_fields["fingerprint"], "")
         self.assertEqual(missing_fields["issuer"], "")
-        self.assertEqual(missing_fields["certificate_authority"], "")
+        self.assertEqual(missing_fields["certificate_authority"], "vpn-ca")
         self.assertEqual(missing_fields["invalid_after"], "")
         self.assertEqual(missing_fields["expires_after"], "")
         self.assertEqual(mock.state.mutation_requests, [])
+
+    def test_unfiltered_certificate_inventory_avoids_unrelated_invalid_utf8_metadata(self) -> None:
+        for configured_ca in (True, False):
+            with self.subTest(configured_ca=configured_ca), MockRouterOS() as mock:
+                marker = "SYNTHETIC-INVALID-ISSUER"
+                mock.state.invalid_utf8_json_marker = marker
+                mock.state.certificates["*UNRELATED"] = {
+                    ".id": "*UNRELATED", "name": "unrelated-server-certificate",
+                    "issuer": marker, "key-usage": "tls-server",
+                }
+                mock.state.certificates["*NO-USAGE"] = {
+                    ".id": "*NO-USAGE", "name": "unrelated-certificate-without-usage", "issuer": marker,
+                }
+                client = _mock_routeros_client(mock.url, topology=TEST_TOPOLOGY)
+                if not configured_ca:
+                    client.ovpn_ca = ""
+                credentials = RouterOSCredentials("admin", "routerpass")
+                # This reproduces the former broad request's actual UTF-8
+                # decoder failure using synthetic wire bytes, not a fixture
+                # copied from an operational certificate.
+                with self.assertRaises(RouterOSError) as broad_error:
+                    client._request("GET", "/certificate", credentials, query={".proplist": ".id,issuer"})
+                self.assertEqual(broad_error.exception.failure_kind, "invalid_response")
+                mock.state.certificate_queries.clear()
+
+                inventory = client.list_ovpn_client_certificates(credentials, include_legacy=configured_ca)
+
+                self.assertEqual({row["id"] for row in inventory}, {"*CL1", "*CL2"})
+                queries = mock.state.certificate_queries
+                self.assertEqual(queries[0], {".proplist": [".id,key-usage"]})
+                self.assertEqual(queries[-1], queries[0])
+                self.assertEqual([query[".id"] for query in queries[1:-1]], [["*CL1"], ["*CL2"]])
+                self.assertTrue(all("ca" not in query for query in queries))
+                self.assertNotIn(marker, json.dumps(inventory))
+                self.assertEqual(mock.state.mutation_requests, [])
+
+    def test_unfiltered_certificate_inventory_rejects_relevant_invalid_utf8_metadata(self) -> None:
+        with MockRouterOS() as mock:
+            marker = "SYNTHETIC-INVALID-CLIENT-ISSUER"
+            mock.state.invalid_utf8_json_marker = marker
+            mock.state.certificates["*CL2"]["issuer"] = marker
+            client = _mock_routeros_client(mock.url, topology=TEST_TOPOLOGY)
+            with self.assertRaises(RouterOSError) as raised:
+                client.list_ovpn_client_certificates(RouterOSCredentials("admin", "routerpass"), include_legacy=True)
+
+        self.assertEqual(raised.exception.failure_kind, "invalid_response")
+        self.assertEqual(str(raised.exception), "RouterOS certificate inventory could not be read")
+        self.assertIsNone(raised.exception.__context__)
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertNotIn(marker, str(raised.exception))
+        self.assertEqual(mock.state.mutation_requests, [])
+
+    def test_unfiltered_certificate_inventory_rejects_ambiguous_index(self) -> None:
+        client = _mock_routeros_client("http://127.0.0.1:1", topology=TEST_TOPOLOGY)
+        valid = {".id": "*1", "key-usage": "tls-client"}
+        cases = {
+            "missing response": None,
+            "unexpected object": valid,
+            "malformed row": [valid, "not-a-record"],
+            "missing identity": [{"key-usage": "tls-client"}],
+            "empty identity": [{".id": "", "key-usage": "tls-client"}],
+            "duplicate identity": [valid, dict(valid)],
+            "invalid usage": [{".id": "*1", "key-usage": None}],
+        }
+        for label, rows in cases.items():
+            with self.subTest(label=label), patch.object(client, "_request", return_value=rows) as request:
+                with self.assertRaises(RouterOSError) as raised:
+                    client.list_ovpn_client_certificates(
+                        RouterOSCredentials("admin", "routerpass"), include_legacy=True,
+                    )
+                self.assertEqual(raised.exception.failure_kind, "invalid_response")
+                self.assertEqual(request.call_count, 1)
+
+    def test_unfiltered_certificate_inventory_rejects_missing_or_changed_detail(self) -> None:
+        client = _mock_routeros_client("http://127.0.0.1:1", topology=TEST_TOPOLOGY)
+        valid = {".id": "*1", "key-usage": "tls-client"}
+        cases = {
+            "missing detail": [],
+            "duplicate detail": [valid, dict(valid)],
+            "missing identity": [{"key-usage": "tls-client"}],
+            "different identity": [{".id": "*2", "key-usage": "tls-client"}],
+            "changed usage": [{".id": "*1", "key-usage": "tls-server"}],
+            "missing usage": [{".id": "*1"}],
+            "malformed detail": ["not-a-record"],
+        }
+        for label, rows in cases.items():
+            with self.subTest(label=label), patch.object(client, "_request", side_effect=[[valid], rows]) as request:
+                with self.assertRaises(RouterOSError) as raised:
+                    client.list_ovpn_client_certificates(
+                        RouterOSCredentials("admin", "routerpass"), include_legacy=True,
+                    )
+                self.assertEqual(raised.exception.failure_kind, "invalid_response")
+                self.assertEqual(request.call_count, 2)
+
+    def test_unfiltered_certificate_inventory_rejects_client_index_drift(self) -> None:
+        client = _mock_routeros_client("http://127.0.0.1:1", topology=TEST_TOPOLOGY)
+        valid = {".id": "*1", "key-usage": "tls-client"}
+        cases = {
+            "removed": [],
+            "added": [valid, {".id": "*2", "key-usage": "tls-client"}],
+            "usage changed": [{".id": "*1", "key-usage": "tls-client,digital-signature"}],
+        }
+        for label, after in cases.items():
+            with self.subTest(label=label), patch.object(client, "_request", side_effect=[[valid], [valid], after]):
+                with self.assertRaises(RouterOSError) as raised:
+                    client.list_ovpn_client_certificates(
+                        RouterOSCredentials("admin", "routerpass"), include_legacy=True,
+                    )
+                self.assertEqual(raised.exception.failure_kind, "invalid_response")
+
+    def test_unfiltered_certificate_inventory_bounds_sequential_reads(self) -> None:
+        client = _mock_routeros_client("http://127.0.0.1:1", topology=TEST_TOPOLOGY, timeout=1)
+        with (
+            patch.object(client, "_request", return_value=[{".id": "*1", "key-usage": "tls-client"}]) as request,
+            patch("routeros.time.monotonic", side_effect=[10, 10, 11]),
+        ):
+            with self.assertRaises(RouterOSError) as raised:
+                client.list_ovpn_client_certificates(
+                    RouterOSCredentials("admin", "routerpass"), include_legacy=True,
+                )
+        self.assertEqual(raised.exception.failure_kind, "timeout")
+        self.assertEqual(request.call_count, 1)
 
     def test_certificate_inventory_filters_ca_and_excludes_non_client_certificates(self) -> None:
         with MockRouterOS() as mock:

@@ -10,6 +10,7 @@ import secrets
 import socket
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -850,14 +851,17 @@ class RouterOSClient:
             query["ca"] = self.ovpn_ca
         inventory_error: tuple[int | None, str | None] | None = None
         try:
-            records = _records(
-                self._request(
-                    "GET",
-                    "/certificate",
-                    credentials,
-                    query=query,
+            if self.ovpn_ca and not include_legacy:
+                records = _records(
+                    self._request(
+                        "GET",
+                        "/certificate",
+                        credentials,
+                        query=query,
+                    )
                 )
-            )
+            else:
+                records = self._unfiltered_client_certificate_records(credentials, query[".proplist"])
         except RouterOSError as error:
             # RouterOS error details are server-controlled and may echo
             # sensitive input. Copy only safe metadata; raise after leaving
@@ -894,6 +898,59 @@ class RouterOSClient:
                 }
             )
         return sorted(clients, key=lambda item: str(item["name"]).casefold())
+
+    def _unfiltered_client_certificate_records(
+        self, credentials: RouterOSCredentials, detail_proplist: str,
+    ) -> list[dict[str, Any]]:
+        # Imported non-client certificates can contain invalid UTF-8 metadata.
+        # Keep strict JSON/UTF-8 decoding and avoid requesting that unrelated
+        # metadata: discover client IDs first, then read only those exact IDs.
+        deadline = time.monotonic() + self.timeout
+
+        def read(query: dict[str, str]) -> list[dict[str, Any]]:
+            # Bound the sequential walk as well as each existing REST request.
+            # An in-flight request still has the transport's normal timeout.
+            if time.monotonic() >= deadline:
+                raise RouterOSError("Certificate inventory timed out", failure_kind="timeout")
+            rows = self._request("GET", "/certificate", credentials, query=query)
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise RouterOSError("Certificate inventory is incomplete", failure_kind="invalid_response")
+            return rows
+
+        def key_usage(row: dict[str, Any]) -> frozenset[str]:
+            # RouterOS omits key-usage on some unrelated certificates. As in
+            # the original inventory, absence does not identify a TLS client.
+            value = row.get("key-usage", "")
+            if not isinstance(value, str):
+                raise RouterOSError("Certificate usage is unavailable", failure_kind="invalid_response")
+            return frozenset(part.strip() for part in value.split(",") if part.strip())
+
+        def client_index() -> dict[str, frozenset[str]]:
+            clients: dict[str, frozenset[str]] = {}
+            seen: set[str] = set()
+            for row in read({".proplist": ".id,key-usage"}):
+                certificate_id = row.get(".id")
+                if (
+                    not isinstance(certificate_id, str) or not certificate_id
+                    or certificate_id != certificate_id.strip() or certificate_id in seen
+                ):
+                    raise RouterOSError("Certificate identity is ambiguous", failure_kind="invalid_response")
+                seen.add(certificate_id)
+                usage = key_usage(row)
+                if "tls-client" in usage:
+                    clients[certificate_id] = usage
+            return clients
+
+        before = client_index()
+        records: list[dict[str, Any]] = []
+        for certificate_id, usage in before.items():
+            rows = read({".proplist": detail_proplist, ".id": certificate_id})
+            if len(rows) != 1 or rows[0].get(".id") != certificate_id or key_usage(rows[0]) != usage:
+                raise RouterOSError("Certificate identity changed during inventory", failure_kind="invalid_response")
+            records.append(rows[0])
+        if client_index() != before:
+            raise RouterOSError("Certificate inventory changed during collection", failure_kind="invalid_response")
+        return records
 
     def list_ovpn_users(self, credentials: RouterOSCredentials) -> list[dict[str, Any]]:
         result = _records(

@@ -7128,6 +7128,53 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertTrue(json.loads(payload)["verified"])
         self.assertNotIn("*1", self.mock.state.users)
 
+    def test_simple_user_delete_ignores_invalid_utf8_in_unrelated_certificate(self) -> None:
+        self._managed_device_revoke_request()
+        marker = "SYNTHETIC-UNRELATED-ISSUER-BYTES"
+        self.mock.state.invalid_utf8_json_marker = marker
+        self.mock.state.certificates["*UNRELATED"] = {
+            ".id": "*UNRELATED", "name": "unrelated-root",
+            "key-usage": "key-cert-sign,crl-sign", "issuer": marker,
+        }
+        before = list(self.mock.state.mutation_requests)
+        status, _, payload = self.json_request(
+            "POST", "/api/users/%2A1/delete/preview", {"workflow": "simple"},
+        )
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        preview = json.loads(payload)
+        self.assertEqual(preview["managed_devices"], 1)
+        self.assertEqual(self.mock.state.mutation_requests, before)
+
+        status, _, payload = self.json_request("DELETE", "/api/users/%2A1", {
+            "workflow": "simple", "confirmation": "user-one", "review_token": preview["review_token"],
+        })
+
+        self.assertEqual(status, 200, payload.decode("utf-8"))
+        self.assertTrue(json.loads(payload)["verified"])
+        self.assertEqual(json.loads(payload)["retired_devices"], 1)
+        self.assertNotIn("*1", self.mock.state.users)
+        self.assertEqual(self.mock.state.certificates["*CL1"]["revoked"], "2026-10-03 12:00:00")
+        self.assertEqual(self.mock.state.certificates["*UNRELATED"]["issuer"], marker)
+        self.assertIn("*2", self.mock.state.users)
+
+    def test_simple_user_delete_stops_before_mutation_for_invalid_utf8_client_certificate(self) -> None:
+        self._managed_device_revoke_request()
+        marker = "SYNTHETIC-CLIENT-ISSUER-BYTES"
+        self.mock.state.invalid_utf8_json_marker = marker
+        self.mock.state.certificates["*CL1"]["issuer"] = marker
+        before = list(self.mock.state.mutation_requests)
+
+        status, _, payload = self.json_request(
+            "POST", "/api/users/%2A1/delete/preview", {"workflow": "simple"},
+        )
+
+        self.assertEqual(status, 502)
+        self.assertFalse(json.loads(payload)["user_deleted"])
+        self.assertNotIn(marker.encode(), payload)
+        self.assertEqual(self.mock.state.mutation_requests, before)
+        self.assertIn("*1", self.mock.state.users)
+        self.assertEqual(self.mock.state.certificates["*CL1"]["revoked"], "no")
+
     def test_user_provisioning_lock_loss_skips_compensating_account_delete(self) -> None:
         self.login()
         intent = {
