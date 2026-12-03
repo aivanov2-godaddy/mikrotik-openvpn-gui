@@ -97,8 +97,7 @@ acceptance window required by #1065/#200.
   security assurance evidence, plus the required owner risk decision.
 - Production rollout also requires fresh verified backup/restore evidence,
   target-bound readiness, isolation, rollback proof, and a passing acceptance
-  window. The production dashboard session must be restored before authenticated
-  functional checks can continue.
+  window. The session was restored later, as recorded below.
 
 Production must remain on its current immutable image until these accepted
 promotion requirements are met. Publication and point health are not deployment
@@ -110,4 +109,16 @@ A new certificate-verified Binary API point read and independent REST point read
 
 The full running OCI manifest was not verified for either container. Production remains on its earlier release; this checkpoint does not claim that the new basic Add/download/Delete workflow is live there. The dashboard health refresh expired the application session, so its cached checks are stale. No RouterOS or production state was changed.
 
-The 30-minute collector is being rerun with the verified REST port/path. Its final window result is not included here until collection completes.
+At this earlier checkpoint the 30-minute collector was being rerun. It later completed with 1 of 31 samples successful and 30 failures at the Binary API stage; see the latest authenticated UI and acceptance-window check below.
+
+## Latest authenticated UI and acceptance-window check — 2026-12-03 about 17:09 UTC
+
+The temporary canary health probe was authenticated through Cloudflare Access using the previously authorized mailbox flow. Canary `/healthz` returned `{"status":"ok"}` and `/readyz` returned `ready` at revision `6c7a695c4d9adc2a164df43323c6c055ca040801`. The canary RouterOS dashboard connected successfully. Its fresh **Refresh checks** result was Operational with 6/6 checks healthy, including RouterOS REST, profile prerequisites, certificate inventory, and router capacity. The deployed canary Add form requests a VPN username and password, with optional details; its text says no separate private-key password is needed. It was opened and closed without submission.
+
+The authenticated production dashboard connected successfully. Production `/healthz` returned `{"status":"ok"}` and `/readyz` returned `ready` at the older revision `ed0925e589bb328842bbcc94962e6601430d3d67`. The production Add form still asks for a separate private-key passphrase and offers QR/ZIP review; it was closed without submission. Therefore the simplified Add workflow is present in the canary but is not deployed to production. These observations do not test whether a production Add request succeeds or fails. The application displayed zero active VPN connections during the check.
+
+The completed private redacted 30-minute RouterOS observation at `routeros-acceptance-diagnostic-1070-20261203.json` covers 15:41:24–16:11:24 UTC. It contains 31 samples, only 1 successful sample, and 30 sample failures at `binary_api`; normalized REST parity passed once and failed 30 times. The maximum gap was 60.556 seconds, active VPN session count stayed at zero, and `passed` is false. Failed gates were RouterOS REST parity, sample failures, insufficient successful samples, and no observed VPN test session. The healthcheck category `good` was observed only in the single successful sample. This is a failed acceptance window, not sustained healthy evidence.
+
+A read-only WinBox property view showed the production container healthcheck as `good` and status `HEALTHY`. Neither the UI check nor the window report verifies the currently running OCI manifest digest. No RouterOS container, account, profile, password, Redis setting, proxy/NAT rule, or production setting was changed. No Add or Delete form was submitted.
+
+The earlier note that the dashboard session needed restoration is superseded by this authenticated check; client-dependent acceptance remains pending because there was no active disposable VPN client. Production must remain on its current immutable image until all required candidate acceptance gates pass and its exact running digest and health are independently verified.
