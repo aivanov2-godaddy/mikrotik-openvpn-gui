@@ -6,8 +6,10 @@ named dashboard containers, normalized lifecycle health, source revisions, and
 configured image digests. RouterOS 7.23+ healthcheck status is reduced to fixed
 categories. On versions exposing container image identity, its config and
 ordered layer descriptors are reconciled in memory with GHCR; only a boolean
-and verified manifest digest are reported. Raw status/output, command text,
-credentials, router/session identity, addresses, and raw replies are excluded.
+and verified manifest digest are reported. Collection failures are reduced to
+fixed stage, error, and parity-field categories. Raw status/output, command
+text, credentials, router/session identity, addresses, and raw replies are
+excluded.
 """
 
 from __future__ import annotations
@@ -89,6 +91,8 @@ PARITY_TOLERANCE = {
     "router_memory_used_percent": 1.0,
     "router_storage_used_percent": 1.0,
 }
+PARITY_FIELDS = frozenset({*PARITY_TOLERANCE, "active_vpn_sessions", "containers"})
+SAMPLE_STAGES = frozenset({"binary_api", "rest_api", "parity"})
 REST_PATHS = {
     "resource": ("system/resource", RESOURCE_PROPLIST),
     "containers": ("container", None),
@@ -457,6 +461,27 @@ def _snapshot_mismatches(binary: Mapping[str, Any], rest: Mapping[str, Any]) -> 
     return mismatches
 
 
+def _sample_error_category(error: Exception) -> str:
+    """Classify a collection exception without retaining its message or URL."""
+    from urllib.error import HTTPError, URLError
+
+    if isinstance(error, RouterOSBinaryError):
+        return "binary_api"
+    if isinstance(error, HTTPError):
+        return "http_status"
+    if isinstance(error, ssl.SSLError):
+        return "tls"
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, URLError):
+        return "transport"
+    if isinstance(error, (ValueError, json.JSONDecodeError)):
+        return "response_validation"
+    if isinstance(error, OSError):
+        return "transport"
+    return "other"
+
+
 def collect(
     connection: RouterOSBinaryConnection,
     *,
@@ -530,16 +555,19 @@ def collect(
         while True:
             at = clock()
             tick = monotonic()
+            stage = "binary_api"
             try:
                 binary_values = _snapshot(
                     connection,
                     runtime_identities=runtime_identities_before,
                     expected_image_references=expected_image_references,
                 )
+                stage = "rest_api"
                 rest_values = rest_reader.snapshot(
                     runtime_identities=runtime_identities_before,
                     expected_image_references=expected_image_references,
                 )
+                stage = "parity"
                 mismatches = _snapshot_mismatches(binary_values, rest_values)
                 sample = {
                     "at": at.isoformat(), "_tick": tick, **binary_values,
@@ -550,7 +578,8 @@ def collect(
                 sample = {
                     "at": at.isoformat(), "_tick": tick, "ok": False,
                     "rest_parity_ok": False, "rest_mismatches": [],
-                    "error": type(error).__name__,
+                    "failure_stage": stage,
+                    "error_category": _sample_error_category(error),
                 }
             samples.append(sample)
             remaining = deadline - monotonic()
@@ -693,6 +722,23 @@ def collect(
     if max(session_values, default=0) < 1:
         failed.append("vpn_test_session_not_observed")
 
+    failure_stages = {
+        stage: sum(sample.get("failure_stage") == stage for sample in samples)
+        for stage in sorted(SAMPLE_STAGES)
+    }
+    error_categories: dict[str, int] = {}
+    for sample in samples:
+        category = sample.get("error_category")
+        if category in {
+            "binary_api", "http_status", "tls", "timeout",
+            "transport", "response_validation", "other",
+        }:
+            error_categories[category] = error_categories.get(category, 0) + 1
+    mismatch_fields: dict[str, int] = {}
+    for sample in samples:
+        for field in set(sample.get("rest_mismatches", [])) & PARITY_FIELDS:
+            mismatch_fields[field] = mismatch_fields.get(field, 0) + 1
+
     return {
         "format": FORMAT,
         "collected_at": ended.isoformat(),
@@ -705,6 +751,11 @@ def collect(
         "failed_sample_count": len(samples) - len(successful),
         "rest_parity_successful_sample_count": sum(sample["rest_parity_ok"] for sample in samples),
         "rest_parity_failed_sample_count": sum(not sample["rest_parity_ok"] for sample in samples),
+        "sample_failure_stage_counts": {
+            stage: count for stage, count in failure_stages.items() if count
+        },
+        "sample_error_category_counts": dict(sorted(error_categories.items())),
+        "rest_mismatch_field_counts": dict(sorted(mismatch_fields.items())),
         "rest_parity_numeric_tolerances": PARITY_TOLERANCE,
         "max_sample_gap_seconds": round(max(gaps, default=0), 3),
         "router_cpu_peak_percent": max(cpu_values, default=None),
