@@ -13,7 +13,7 @@ from urllib.error import URLError
 from urllib.parse import urlsplit, parse_qs
 from unittest.mock import Mock, patch
 
-from routeros_binary import RouterOSBinaryConnection, RouterOSReply, decode_words, encode_sentence
+from routeros_binary import RouterOSBinaryConnection, RouterOSBinaryError, RouterOSReply, decode_words, encode_sentence
 from scripts.collect_routeros_acceptance import (
     CONTAINER_NAMES,
     HEALTHCHECK_CONTAINER_PROPLIST,
@@ -430,10 +430,66 @@ class RouterOSAcceptanceSamplerTests(unittest.TestCase):
             {"canary": ["good"], "production": ["good"]},
         )
         self.assertEqual(report["failed_gates"], [])
-        connection.close.assert_called_once_with()
+        self.assertEqual(connection.connect.call_count, report["sample_count"])
+        self.assertEqual(connection.close.call_count, report["sample_count"] + 1)
+        connection.close.assert_called_with()
         rest_reader.close.assert_called_once_with()
         self.assertEqual(report["rest_parity_successful_sample_count"], report["sample_count"])
         self.assertEqual(report["rest_parity_failed_sample_count"], 0)
+
+    def test_collector_reconnects_after_router_closes_idle_binary_session(self):
+        class IdleExpiringConnection:
+            def __init__(inner_self):
+                inner_self.delegate = self._fake_connection()
+                inner_self.connected = False
+                inner_self.connect_count = 0
+                inner_self.close_count = 0
+
+            def connect(inner_self, username, password):
+                self.assertEqual((username, password), ("reader", "do-not-log"))
+                inner_self.connected = True
+                inner_self.connect_count += 1
+
+            def close(inner_self):
+                inner_self.connected = False
+                inner_self.close_count += 1
+
+            def execute(inner_self, path, *, query=()):
+                if not inner_self.connected:
+                    raise RouterOSBinaryError("RouterOS closed the idle connection")
+                return inner_self.delegate.execute(path, query=query)
+
+            def expire_idle_session(inner_self):
+                inner_self.connected = False
+
+        connection = IdleExpiringConnection()
+        now = datetime(2026, 10, 10, tzinfo=timezone.utc)
+        elapsed = [0.0]
+
+        def expire_then_advance(delay):
+            connection.expire_idle_session()
+            elapsed[0] += delay
+
+        report = collect(
+            connection,
+            rest_reader=self._fake_rest_reader(),
+            username="reader",
+            password="do-not-log",
+            expected_revisions={name: "a" * 40 for name in CONTAINER_NAMES},
+            expected_digests={"canary": CANARY_DIGEST, "production": None},
+            duration_seconds=1800,
+            interval_seconds=60,
+            clock=lambda: now + timedelta(seconds=elapsed[0]),
+            monotonic=lambda: elapsed[0],
+            sleep=expire_then_advance,
+        )
+
+        self.assertTrue(report["passed"], report["failed_gates"])
+        self.assertEqual(report["sample_count"], 31)
+        self.assertEqual(report["successful_sample_count"], 31)
+        self.assertEqual(report["sample_failure_stage_counts"], {})
+        self.assertEqual(connection.connect_count, 31)
+        self.assertEqual(connection.close_count, 32)
 
     def test_rest_binary_mismatch_fails_acceptance_without_payload_data(self):
         connection = self._fake_connection()
