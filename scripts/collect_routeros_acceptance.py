@@ -548,7 +548,6 @@ def collect(
 
     samples: list[dict[str, Any]] = []
     try:
-        connection.connect(username, password)
         started = clock()
         start_tick = monotonic()
         deadline = start_tick + duration_seconds
@@ -557,6 +556,10 @@ def collect(
             tick = monotonic()
             stage = "binary_api"
             try:
+                # RouterOS may close an idle API session between bounded
+                # samples. Use one fresh TLS-authenticated connection per
+                # sample so one disconnect cannot poison the remaining window.
+                connection.connect(username, password)
                 binary_values = _snapshot(
                     connection,
                     runtime_identities=runtime_identities_before,
@@ -581,6 +584,8 @@ def collect(
                     "failure_stage": stage,
                     "error_category": _sample_error_category(error),
                 }
+            finally:
+                connection.close()
             samples.append(sample)
             remaining = deadline - monotonic()
             if remaining <= 0:
