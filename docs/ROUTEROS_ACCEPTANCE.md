@@ -1,15 +1,24 @@
 # RouterOS canary acceptance test
 
-**Current production recovery — 2026-12-02 19:20 UTC.**
-PR #1057's immutable ARM64 candidate is configured in production and Add User
-create/download passed after repairing the existing Redis review permissions.
-Both RouterOS APIs reported healthy production. The strict running-manifest
-collector still rejects an extra associated layer record; its full digest proof
-is incomplete. The canary remains stopped on the old PR #894 baseline. This
-owner-authorized emergency repair did not complete formal acceptance. See the
-[recovery evidence and remaining gates](PRODUCTION_RECOVERY_2026-12-02.md).
+**Current deployment and acceptance status — 2026-12-03 04:20 UTC.** The
+published PR #1068 ARM64 image is
+`sha256:8eee4888d5834be2a52244b017aed6756ad8c8ee973a2d01f16ff9b92b7c7590`.
+At 03:36 UTC, the private canary readback reported its configured digest and
+image-id matched and its container healthy; overall phase verification was
+false. Strict-TLS direct-origin health/readiness point probes returned HTTP 200
+for canary and production at 03:37 UTC. The probe did not cover Cloudflare edge,
+manifest/layer verification, sustained operation, or user acceptance.
 
-The dated checkpoints below predate that recovery and remain historical evidence.
+Production is still on PR #1057 digest
+`sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`.
+Its authenticated dashboard's latest read-only check refresh failed six checks
+and marked previous results stale when the dashboard session expired. This is
+not enough to identify an origin outage, and it does not clear production's
+running-image-proof gap. The #1066–#1068 Add/Delete workflow has not been
+verified in production. Issues #1064, #1065, and #200 remain open; no production
+promotion or completed acceptance is claimed. See the [detailed December 3
+checkpoint](PRODUCTION_ACCEPTANCE_2026-12-03.md). The dated checkpoints below are
+historical evidence.
 
 **Fresh WinBox read-only checkpoint — 2026-12-02 03:39 UTC.** A point command showed production healthy, canary stopped, and Redis running. Production and canary root-directory values were distinct; this does not prove all storage, network, identity-binding, or race requirements in #1019. The canary remains stopped. The latest unauthenticated public health/readiness GETs at 03:05 UTC returned HTTP 302 to Cloudflare Access, not an app health result. No RouterOS setting changed. Neither the published candidate nor a running image digest is verified on RouterOS; Add User remains untested in production.
 

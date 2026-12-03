@@ -670,11 +670,13 @@ class SecurityAssuranceDocumentContractTests(unittest.TestCase):
             roadmap,
         )
         self.assertIn(
-            "**Current production point recovery — 2026-12-02 19:44 UTC.** Authenticated Add User creation and encrypted profile download passed at 19:20 UTC",
+            "**Current Add User candidate and production status — 2026-12-03 04:20 UTC.** PRs #1066–#1068 are merged, and the immutable ARM64 image for #1068 is published",
             roadmap,
         )
-        self.assertIn("The timeout root cause remains unknown; these are point checks, not a reliability soak or formal canary acceptance", roadmap)
-        self.assertIn("The production image's strict running-manifest proof remains incomplete", roadmap)
+        self.assertIn("the #1066–#1068 Add/Delete workflow is not verified in production", roadmap)
+        self.assertIn("The December 2 recovery is historical point evidence, not a reliability soak or formal candidate acceptance", roadmap)
+        self.assertIn("The strict running-manifest proof for production remains incomplete", roadmap)
+        self.assertIn("## Current latest publication and deployment state — PR #1068 — 2026-12-03", releases)
         self.assertIn(
             "## Published image and production recovery checkpoint — PR #1057",
             releases,

@@ -1,17 +1,32 @@
 # Public roadmap
 
-**Current production point recovery — 2026-12-02 19:44 UTC.** Authenticated
-Add User creation and encrypted profile download passed at 19:20 UTC, with
-independent RouterOS readback confirming persistence. After a later production
-health/readiness timeout, a controlled restart restored direct health and
-readiness checks and fresh REST/Binary API health parity by 19:44 UTC. The timeout
-root cause remains unknown; these are point checks, not a reliability soak or
-formal canary acceptance. The production image's strict running-manifest proof
-remains incomplete. See the [verified recovery record](PRODUCTION_RECOVERY_2026-12-02.md)
-for exact source, image, checks, evidence limits, and open gates. Canary
-acceptance, backup/restore, isolation, target-bound readiness, security review,
-live-session soak, and rollback remain outstanding. The roadmap goal remains
-active.
+**Current Add User candidate and production status — 2026-12-03 04:20 UTC.**
+PRs #1066–#1068 are merged, and the immutable ARM64 image for #1068 is published
+at `sha256:8eee4888d5834be2a52244b017aed6756ad8c8ee973a2d01f16ff9b92b7c7590`.
+A fresh private RouterOS report at 03:36 UTC found the canary configured to that
+digest, with matching image-id and healthy state, but the report's overall phase
+verification was false. A strict-TLS direct-origin point probe at 03:37 UTC
+returned HTTP 200 for canary and production health/readiness; it did not test
+Cloudflare edge routing or full release acceptance.
+
+Production remains on the older PR #1057 image, digest
+`sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`,
+revision `ed0925e589bb328842bbcc94962e6601430d3d67`. The authenticated
+production dashboard's cached green health summary became stale when a fresh
+read-only refresh failed all six checks and the dashboard session expired.
+Therefore the #1066–#1068 Add/Delete workflow is not verified in production and
+the user-creation problem is not fixed there yet. Existing production account
+presence is not a fresh create test.
+
+Issues #1065 (basic user workflow), #1064 (complete running-image proof), #200
+(candidate-bound security/live-session review), and epic #205 remain open.
+Production deployment is still behind canary, backup/restore, isolation,
+target-bound readiness, client workflow, security, live-update, and rollback
+acceptance. The strict running-manifest proof for production remains incomplete.
+The December 2 recovery is historical point evidence, not a reliability soak or
+formal candidate acceptance; see the [dated recovery record](PRODUCTION_RECOVERY_2026-12-02.md).
+The detailed [December 3 production Add User checkpoint](PRODUCTION_ACCEPTANCE_2026-12-03.md)
+records current canary and production evidence. The roadmap goal remains active.
 
 ## Historical checkpoints
 

@@ -1,5 +1,30 @@
 # Releases
 
+See the [December 3 production Add User checkpoint](PRODUCTION_ACCEPTANCE_2026-12-03.md)
+for canary and production evidence limits.
+
+## Current latest publication and deployment state — PR #1068 — 2026-12-03
+
+PR #1068 merged at `6c7a695c4d9adc2a164df43323c6c055ca040801`. Main CI
+[#47019693246](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/47019693246),
+CodeQL #47019692751, and publisher
+[#47019693269](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/47019693269)
+passed. The published immutable ARM64 digest is
+`sha256:8eee4888d5834be2a52244b017aed6756ad8c8ee973a2d01f16ff9b92b7c7590`.
+Canary readback at 03:36 UTC reported the configured digest and image-id match
+with healthy state, but its overall phase verification remained false.
+
+Production remains on PR #1057 at immutable ARM64 digest
+`sha256:35674fb042835e50ed19016602ea4b85b380b36626565cd853e8aa80bd1ae6f3`,
+revision `ed0925e589bb328842bbcc94962e6601430d3d67`. A 03:37 UTC strict-TLS
+origin point probe returned health/readiness HTTP 200, but that is not running
+manifest proof or functional Add User acceptance. The authenticated dashboard's
+latest read-only refresh in this session failed all six checks and expired its
+session, marking the prior green result stale. The newer Add/Delete candidate
+has not been verified in production. Do not treat publication, point health, or
+the prior PR #1057 recovery as promotion acceptance. Issues #1064, #1065, #200,
+and #205 remain open.
+
 ## Newer merged package source — PR #1063 — 2026-12-02 20:23 UTC
 
 PR #1063 merged as `52ac6ebe8af765b7779122d19f407e90371c700a` after all required
