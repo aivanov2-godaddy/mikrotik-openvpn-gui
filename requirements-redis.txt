@@ -1,2 +1,2 @@
 # Optional Redis Streams support. Install only for multi-consumer deployments.
-redis==8.1.0
+redis==8.2.0
