@@ -1,0 +1,56 @@
+name: Publish ARM64 image
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-arm64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish immutable ARM64 image
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5a5ba805825da76410c181273ba90b1b # v7.0.1
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+
+      - name: Verify source before publishing
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --all-features -- -D warnings
+          cargo test --all-targets
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build, push, and record the ARM64 digest
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          image="${IMAGE,,}"
+          tag="sha-${GITHUB_SHA}"
+          docker buildx build \
+            --platform linux/arm64 \
+            --provenance=false \
+            --push \
+            --tag "$image:$tag" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --metadata-file "$RUNNER_TEMP/image-metadata.json" \
+            .
+          digest="$(jq -er '.["containerimage.digest"]' "$RUNNER_TEMP/image-metadata.json")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'Image: `%s@%s`\n\nRouterOS pull reference: `%s@%s`\n' \
+            "$image" "$digest" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"

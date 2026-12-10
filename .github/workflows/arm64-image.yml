@@ -1,0 +1,25 @@
+name: ARM64 container build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-image-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build linux/arm64 image
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5a5ba805825da76410c181273ba90b1b # v7.0.1
+      - name: Build image without publishing
+        run: docker build --platform linux/arm64 --tag mikrotik-openvpn-portal:ci-arm64 .
+      - name: Verify image architecture
+        run: test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' mikrotik-openvpn-portal:ci-arm64)" = "linux/arm64"

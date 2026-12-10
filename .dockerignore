@@ -1,0 +1,10 @@
+.git
+.github
+.codex
+target
+data
+work
+docs
+.env
+.env.*
+*.log
