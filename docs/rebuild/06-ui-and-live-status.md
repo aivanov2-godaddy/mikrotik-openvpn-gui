@@ -16,5 +16,5 @@
 ## Current UI checkpoint
 
 - The authenticated owner workspace now follows the supplied WinBox reference: charcoal surfaces, compact top/workspace bars, icon sidebar, open-section tabs, a short action toolbar, and dense bordered RouterOS-style tables. Overview and VPN users are separate, working navigation views; the client sees a focused connection-status page.
-- A local, loopback-only mock preview rendered the owner overview and VPN users list. Tab navigation worked and the browser console had no errors. This verifies the UI shell and client-side navigation with synthetic data; mobile-device rendering and comparison against a live authenticated portal are still pending.
+- A local, loopback-only mock preview rendered sign-in, client status, owner overview, and the VPN users list. Owner tab navigation worked and the browser console had no errors. This verifies these views with synthetic data; mobile-device rendering and comparison against the live portal are still pending.
 - A dedicated SVG favicon uses the router mark and accent color.

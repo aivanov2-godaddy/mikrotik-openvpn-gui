@@ -46,7 +46,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .signout-button:hover, .action-button:hover, .secondary-button:hover { border-color: #667783; background: #33424d; }
 .signout-button svg, .action-button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
-.application { min-height: 0; flex: 1 0 auto; display: grid; grid-template-columns: 0 minmax(0, 1fr); }
+.application { min-height: 0; flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
 .sidebar { min-width: 0; display: flex; flex-direction: column; padding: 14px 8px 10px; border-right: 1px solid #10191f; background: var(--sidebar); }
 .sidebar-caption { padding: 4px 11px 9px; color: #7e8d97; font-size: 9px; font-weight: 700; letter-spacing: 1.1px; }
 .sidebar-nav { display: grid; gap: 2px; }
