@@ -14,12 +14,27 @@ const routerUptime = document.querySelector("#router-uptime");
 const serverList = document.querySelector("#server-list");
 const userList = document.querySelector("#user-list");
 const sessionCount = document.querySelector("#session-count");
+const sidebar = document.querySelector("#sidebar");
+const workspaceTabs = document.querySelector("#workspace-tabs");
+const contentToolbar = document.querySelector("#content-toolbar");
+const portalTitle = document.querySelector("#portal-title");
+const viewTitle = document.querySelector("#view-title");
+const toolbarHint = document.querySelector("#toolbar-hint");
+const sidebarStatus = document.querySelector("#sidebar-status");
+const sidebarStatusLabel = document.querySelector("#sidebar-status-label");
+const userCount = document.querySelector("#user-count");
+const portalNotice = document.querySelector("#portal-notice");
+const routerLed = document.querySelector(".router-led");
+const viewPanels = document.querySelectorAll("[data-view-panel]");
+const viewButtons = document.querySelectorAll("[data-view]");
 const addUserButton = document.querySelector("#add-user-button");
 const userForm = document.querySelector("#user-form");
 const cancelUserButton = document.querySelector("#cancel-user-button");
 const usersStatus = document.querySelector("#users-status");
 let csrfToken = null;
 let inventoryTimer = null;
+let activeView = "overview";
+let currentRole = null;
 
 const messages = {
   credentials_invalid: "Email, username, or password is incorrect.",
@@ -70,12 +85,43 @@ function setUsersStatus(message, state = "info") {
   usersStatus.dataset.state = state;
 }
 
+function setActiveView(view) {
+  if (currentRole !== "owner" || !["overview", "users"].includes(view)) return;
+  activeView = view;
+  for (const panel of viewPanels) panel.hidden = panel.dataset.viewPanel !== view;
+  for (const button of viewButtons) {
+    const active = button.dataset.view === view;
+    button.classList.toggle("is-active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  const isUsers = view === "users";
+  viewTitle.textContent = isUsers ? "VPN users" : "Overview";
+  toolbarHint.textContent = isUsers ? "Live RouterOS list" : "Router summary";
+}
+
+for (const button of viewButtons) {
+  button.addEventListener("click", () => setActiveView(button.dataset.view));
+}
+
+function setRouterState(state, label) {
+  sidebarStatus.dataset.state = state;
+  sidebarStatusLabel.textContent = label;
+  routerLed.dataset.state = state;
+}
+
 async function initializePortal() {
   csrfToken = null;
+  currentRole = null;
+  document.body.classList.remove("owner-mode");
   signInForm.hidden = true;
   setupForm.hidden = true;
   authCard.hidden = false;
   portalCard.hidden = true;
+  sidebar.hidden = true;
+  workspaceTabs.hidden = true;
+  contentToolbar.hidden = true;
+  signoutButton.hidden = true;
   routerSummary.hidden = true;
   if (inventoryTimer) {
     clearInterval(inventoryTimer);
@@ -128,9 +174,18 @@ function showPortal(session) {
   authCard.hidden = true;
   portalCard.hidden = false;
   const isOwner = session.role === "owner";
+  currentRole = isOwner ? "owner" : "client";
+  document.body.classList.toggle("owner-mode", isOwner);
+  sidebar.hidden = !isOwner;
+  workspaceTabs.hidden = !isOwner;
+  contentToolbar.hidden = !isOwner;
+  signoutButton.hidden = false;
   routerSummary.hidden = true;
+  portalTitle.textContent = isOwner ? "Router management" : "Your VPN connection";
   accountLabel.textContent = isOwner ? "Signed in as the owner" : "Signed in as " + (session.user_id || "VPN client");
+  if (isOwner) setActiveView("overview");
   noticeTitle.textContent = isOwner ? "Checking RouterOS connection…" : "Checking VPN connection…";
+  portalNotice.dataset.state = "unknown";
   noticeCopy.textContent = isOwner
     ? "Reading router status securely."
     : "Checking your OpenVPN connection status.";
@@ -147,15 +202,18 @@ async function refreshClientStatus() {
     const status = await responseJson(response);
     if (status.connected) {
       noticeTitle.textContent = "VPN connected";
+      portalNotice.dataset.state = "ready";
       noticeCopy.textContent = status.uptime
         ? "Connected for " + status.uptime + ". Checked just now."
         : "Your OpenVPN connection is active. Checked just now.";
     } else {
       noticeTitle.textContent = "VPN not connected";
+      portalNotice.dataset.state = "ready";
       noticeCopy.textContent = "No active OpenVPN connection for this account. Checked just now.";
     }
   } catch {
     noticeTitle.textContent = "VPN status unavailable";
+    portalNotice.dataset.state = "error";
     noticeCopy.textContent = "Your connection could not be verified. Try again shortly.";
   }
 }
@@ -190,11 +248,13 @@ async function refreshInventory() {
     }
     const sessions = Array.isArray(inventory.active_sessions) ? inventory.active_sessions : [];
     const users = Array.isArray(inventory.vpn_users) ? inventory.vpn_users : [];
+    userCount.textContent = String(users.length);
+    userCount.hidden = false;
     userList.replaceChildren();
     if (users.length === 0) {
       const row = document.createElement("tr");
       const cell = document.createElement("td");
-      cell.colSpan = 3;
+      cell.colSpan = 4;
       cell.textContent = "No OpenVPN users found.";
       row.append(cell);
       userList.append(row);
@@ -228,11 +288,15 @@ async function refreshInventory() {
       ? "1 active VPN connection"
       : sessions.length + " active VPN connections";
     noticeTitle.textContent = "RouterOS connection verified";
+    portalNotice.dataset.state = "ready";
+    setRouterState("ready", "RouterOS connected");
     noticeCopy.textContent = "Status checked just now.";
     routerSummary.hidden = false;
   } catch {
     routerSummary.hidden = true;
     noticeTitle.textContent = "RouterOS connection unavailable";
+    portalNotice.dataset.state = "error";
+    setRouterState("error", "RouterOS unavailable");
     noticeCopy.textContent = "The router could not be verified. User management stays unavailable until a secure connection is restored.";
   }
 }
