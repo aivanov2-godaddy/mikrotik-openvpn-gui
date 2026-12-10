@@ -16,25 +16,14 @@
 - [ ] RouterOS pulls the same accepted ARM64 digest from GHCR; deployment does not use a mutable tag or manual file copy.
 - [ ] Production runs the exact accepted digest and reports healthy.
 
-## Historical blockers at project start
+## Current verified checkpoint — 2026-12-11
 
-- RouterOS RB5009UPr+S+, ARM64, RouterOS 7.25.3; its container list is empty.
-- `vpn.wanted.sx/healthz` returned 525; `vpn-dev.wanted.sx/healthz` returned 502.
-- The available RouterOS inventory identity is read-only. User says do not create RouterOS accounts.
-- Redis location and service availability need fresh inventory.
-- Rustup stable and C++ build tools were available; crate lock/build validation was pending at that point.
-
-## Current local checkpoint
-
-- Rust formatting, all 13 unit tests, Clippy with warnings denied, JavaScript syntax, publish-workflow YAML parsing, secret scanning, and a locked Windows x64 release build pass on the current local source. GitHub Actions also built and verified the ARM64 image on the draft PR; it has not been published.
-- Owner-only client add/delete is implemented with pending/active/revoking states, exact RouterOS marker and ID checks, readback, compensation for a lost create response, and immutable client session IDs. The responsive owner UI includes Add user and exact-name Delete actions. Mock RouterOS workflow tests cover create/delete, client role denial, username reuse without restoring old sessions, and compensation.
-- The client now gets a 15-second refreshed connected/offline status with RouterOS session uptime. `/api/me/vpn-status` resolves the session's immutable account ID and returns only `connected` and `uptime`; mock tests verify that other client usernames never appear, clients cannot read owner inventory, and revoking accounts cannot keep polling status. This has not been validated against the live router.
-- Owner-only RouterOS inventory endpoint is implemented but cannot be tested against a live router because its HTTPS URL, existing identity, and CA are not configured in this VM.
-- ARM64 container recipe and deployment instructions exist, but Docker/Buildx is not installed here and the linux/arm64 image has not been built.
-- A no-publish ARM64 container-build workflow was added for pull requests and main pushes. It has not run because these changes remain local.
-- No local Redis service or listener on port 6379 was found, and REDIS_URL is unset. Redis location/service remains unknown.
-- The only Ruflo component confirmed healthy is MCP. Memory/config are degraded, and two registered subagents could not provide a useful source review because no LLM provider was configured for one and the other requested external instance access.
-- MikroTik's documented client-profile export needs certificate/key files and a RouterOS-side file read/cleanup path. Generated filename and minimum permissions are not established for this RB5009's RouterOS 7.25.3, so profile retrieval has not been implemented or exercised against the live router.
-- Ruflo autopilot is currently disabled, its progress sources contain zero tasks, and its event log is empty. The agent health check reports RouterOS specialist and researcher agents unhealthy. There is no verified overnight execution loop in this environment.
-- The production URL remains https://vpn.wanted.sx. No DNS, Cloudflare, NPM, canary, or production changes were made by this implementation.
-- Requested release path is GitHub source → CI-built immutable GHCR ARM64 digest → RouterOS `remote-image` pull, with the production hostname unchanged. No source upload or router pull has happened yet.
+- Branch `history-reset-20261210` at `10a66d5c6b9e57b7a9da14a941170c92a6df5b32` is pushed to the canonical repository. Draft PR [#1086](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/pull/1086) is open from that branch; its author is `aivanov2-godaddy` (Alexander Ivanov). All branch commits use Alexander Ivanov's configured GitHub identity.
+- Required CI on `10a66d5` passed: “Format, lint, and test” and “Build linux/arm64 image”. The ARM64 build check builds and inspects an image artifact but does not publish it to GHCR. No release image has been published, and the draft PR is not merged.
+- The implemented local slice includes owner/client auth, Redis-backed sessions, persistent SQLite metadata, owner-only RouterOS inventory, OVPN PPP secret add/delete with exact marker/ID readback and compensating behavior, and immutable-account-bound client status polling. The UI provides responsive sign-in, owner inventory, add/delete, and client status. The profile-download flow, visual 1:1 acceptance against MikroTik, and live RouterOS behavior remain incomplete.
+- Latest CI covers the checked-in Rust format/lint/tests and the architecture of the build output. Earlier local checks also covered JavaScript syntax and secret scanning; those checks are not a substitute for browser/UI acceptance or a published artifact.
+- Fresh environment inspection this turn found `ROUTEROS_URL`, `ROUTEROS_USERNAME`, `ROUTEROS_PASSWORD`, `ROUTEROS_CA_CERT`, and `REDIS_URL` unset, with no listener on local TCP 6379. The RouterOS API cannot be authenticated from this VM, and no existing Redis endpoint has been rediscovered. Do not create RouterOS accounts or rotate Redis credentials to work around this.
+- Fresh public health probe to `https://vpn.wanted.sx/healthz` returned HTTP 525. No Cloudflare, DNS, NPM, canary, or production settings were changed.
+- MikroTik's current public CLI reference documents the `export-client-configuration` command inputs and a read-only `progress` argument; the RouterOS REST reference documents invoking commands and reading/removing files. Public docs surfaced here are version 7.26, while the target's previously observed version is 7.25.3. Exact target-version command output, generated filename, required policies, client-certificate creation/export steps, and cleanup behavior still need verification on a safe test target or the actual router with its existing authorized identity. No profile export flow is implemented or exercised against the live router.
+- Ruflo autopilot is enabled (`maxIterations=7`, `timeoutMinutes=420`) and its Node worker process was confirmed alive. Its current progress is still zero queued tasks and zero iterations, so that status alone does not establish autonomous execution. Ruflo health is degraded because its memory/config stores are not initialized. A spawned read-only researcher could not execute: Ruflo reported no LLM provider configured. Do not initialize unrelated stores or add API credentials as a workaround.
+- The production hostname remains exactly https://vpn.wanted.sx. Remaining gates include verified RouterOS access and setup, profile issuance/import/connect acceptance, browser/mobile UI review, a published immutable GHCR ARM64 digest, RouterOS pull and digest readback, canary acceptance, real client acceptance, and production health on that same digest.
