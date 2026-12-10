@@ -2327,16 +2327,33 @@ mod tests {
         assert!(!String::from_utf8_lossy(&body).contains("client-two"));
 
         let inventory = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/routeros/inventory")
-                    .header(header::COOKIE, client_cookie)
+                    .header(header::COOKIE, &client_cookie)
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(inventory.status(), StatusCode::FORBIDDEN);
+
+        sqlx::query("UPDATE vpn_account SET status = 'revoking' WHERE account_id = 'account-one'")
+            .execute(&database)
+            .await
+            .unwrap();
+        let revoked_status = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/vpn-status")
+                    .header(header::COOKIE, client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(revoked_status.status(), StatusCode::UNAUTHORIZED);
         server_task.abort();
     }
 

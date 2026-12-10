@@ -26,9 +26,9 @@
 
 ## Current local checkpoint
 
-- Rust formatting, all 13 unit tests, Clippy with warnings denied, JavaScript syntax, publish-workflow YAML parsing, secret scanning, and a locked Windows x64 release build pass on the current local source. No ARM64 Docker build has been run because Docker is unavailable in this VM.
+- Rust formatting, all 13 unit tests, Clippy with warnings denied, JavaScript syntax, publish-workflow YAML parsing, secret scanning, and a locked Windows x64 release build pass on the current local source. GitHub Actions also built and verified the ARM64 image on the draft PR; it has not been published.
 - Owner-only client add/delete is implemented with pending/active/revoking states, exact RouterOS marker and ID checks, readback, compensation for a lost create response, and immutable client session IDs. The responsive owner UI includes Add user and exact-name Delete actions. Mock RouterOS workflow tests cover create/delete, client role denial, username reuse without restoring old sessions, and compensation.
-- The client now gets a 15-second refreshed connected/offline status with RouterOS session uptime. `/api/me/vpn-status` resolves the session's immutable account ID and returns only `connected` and `uptime`; mock tests verify that other client usernames never appear and client access to owner inventory remains forbidden. This has not been validated against the live router.
+- The client now gets a 15-second refreshed connected/offline status with RouterOS session uptime. `/api/me/vpn-status` resolves the session's immutable account ID and returns only `connected` and `uptime`; mock tests verify that other client usernames never appear, clients cannot read owner inventory, and revoking accounts cannot keep polling status. This has not been validated against the live router.
 - Owner-only RouterOS inventory endpoint is implemented but cannot be tested against a live router because its HTTPS URL, existing identity, and CA are not configured in this VM.
 - ARM64 container recipe and deployment instructions exist, but Docker/Buildx is not installed here and the linux/arm64 image has not been built.
 - A no-publish ARM64 container-build workflow was added for pull requests and main pushes. It has not run because these changes remain local.
