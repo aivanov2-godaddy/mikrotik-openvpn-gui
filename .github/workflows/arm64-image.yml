@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Check out source
-        uses: actions/checkout@3d3c42e5a5ba805825da76410c181273ba90b1b # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1b # v7.0.1
       - name: Build image without publishing
         run: docker build --platform linux/arm64 --tag mikrotik-openvpn-portal:ci-arm64 .
       - name: Verify image architecture
