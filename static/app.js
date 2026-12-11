@@ -288,9 +288,9 @@ async function refreshClientStatus() {
       setFooterStatus("ready", status.uptime ? "VPN connected · " + status.uptime : "VPN connected");
     } else {
       noticeTitle.textContent = "VPN not connected";
-      portalNotice.dataset.state = "ready";
+      portalNotice.dataset.state = "offline";
       noticeCopy.textContent = "No active OpenVPN connection for this account. Checked just now.";
-      setFooterStatus("ready", "VPN not connected · checked just now");
+      setFooterStatus("offline", "VPN not connected · checked just now");
     }
   } catch {
     noticeTitle.textContent = "VPN status unavailable";
@@ -358,11 +358,23 @@ async function refreshClientDevices() {
 }
 
 function formattedDeviceDate(value) {
-  if (typeof value !== "string" || value.length === 0) return "Added date unknown";
+  if (typeof value !== "string" || value.length === 0) return "Unknown";
   const parsedDate = new Date(value.replace(" ", "T") + "Z");
   return Number.isNaN(parsedDate.getTime())
-    ? "Added " + value
-    : "Added " + parsedDate.toLocaleDateString();
+    ? value
+    : parsedDate.toLocaleDateString();
+}
+
+function createVpnDeviceCell(labelText, valueText, emphasized = false) {
+  const cell = document.createElement("span");
+  cell.className = "vpn-device-cell";
+  const label = document.createElement("small");
+  label.className = "vpn-device-label";
+  label.textContent = labelText;
+  const value = document.createElement(emphasized ? "strong" : "span");
+  value.textContent = valueText;
+  cell.append(label, value);
+  return cell;
 }
 
 function clearOwnerDeviceRows() {
@@ -442,7 +454,7 @@ async function toggleVpnUserDevices(username, userRow, button) {
     if (!revocationAvailable && devices.some(device => device.status === "active")) {
       const availability = document.createElement("p");
       availability.className = "vpn-device-capability";
-      availability.textContent = messages.device_revoke_unavailable;
+      availability.textContent = messages.device_revocation_unavailable;
       panel.insertBefore(availability, status);
     }
     if (devices.length === 0) {
@@ -459,17 +471,19 @@ async function toggleVpnUserDevices(username, userRow, button) {
     };
     for (const device of devices) {
       const item = document.createElement("li");
-      const name = document.createElement("strong");
-      name.textContent = device.device_name || "VPN device";
-      const state = document.createElement("span");
-      state.textContent = deviceStatuses[device.status] || "Unknown";
-      const added = document.createElement("span");
-      added.textContent = formattedDeviceDate(device.created_at);
-      const profile = document.createElement("span");
-      profile.textContent = device.profile_available === true ? "Profile ready" : "No profile";
+      const name = createVpnDeviceCell("Device", device.device_name || "VPN device", true);
+      const state = createVpnDeviceCell("Status", deviceStatuses[device.status] || "Unknown");
+      const added = createVpnDeviceCell("Added", formattedDeviceDate(device.created_at));
+      const profile = createVpnDeviceCell(
+        "Profile",
+        device.profile_available === true ? "Ready" : "Unavailable",
+      );
+      const actions = createVpnDeviceCell(
+        "Actions",
+        device.status === "active" && !revocationAvailable ? "Unavailable" : "—",
+      );
+      actions.classList.add("vpn-device-actions");
       if (revocationAvailable && device.status === "active") {
-        const actions = document.createElement("span");
-        actions.className = "vpn-device-actions";
         const revoke = document.createElement("button");
         revoke.className = "delete-button";
         revoke.type = "button";
@@ -478,11 +492,9 @@ async function toggleVpnUserDevices(username, userRow, button) {
         revoke.addEventListener("click", () => {
           void revokeVpnDevice(username, device.id, device.device_name || "VPN device", status);
         });
-        actions.append(revoke);
-        item.append(name, state, added, profile, actions);
-      } else {
-        item.append(name, state, added, profile);
+        actions.lastElementChild.append(revoke);
       }
+      item.append(name, state, added, profile, actions);
       list.append(item);
     }
     status.textContent = devices.length === 1 ? "1 registered device." : devices.length + " registered devices.";
