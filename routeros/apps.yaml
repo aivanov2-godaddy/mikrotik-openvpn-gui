@@ -24,6 +24,13 @@
         OWNER_EMAIL: "[env:OWNER_EMAIL]"
         OWNER_SETUP_TOKEN: "[env:OWNER_SETUP_TOKEN]"
         OPENVPN_PUBLIC_HOST: "[env:OPENVPN_PUBLIC_HOST]"
+        ROUTEROS_URL: "[env:ROUTEROS_URL]"
+        ROUTEROS_USERNAME: "[env:ROUTEROS_USERNAME]"
+        ROUTEROS_PASSWORD: "[env:ROUTEROS_PASSWORD]"
+        ROUTEROS_CA_CERT: "[env:ROUTEROS_CA_CERT]"
+        PROFILE_ENCRYPTION_KEY_FILE: "[env:PROFILE_ENCRYPTION_KEY_FILE]"
+        TLS_CERT_FILE: "[env:TLS_CERT_FILE]"
+        TLS_KEY_FILE: "[env:TLS_KEY_FILE]"
       ports:
         - "18888:8080:portal"
       restart: unless-stopped

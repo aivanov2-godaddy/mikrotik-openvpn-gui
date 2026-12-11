@@ -8,6 +8,8 @@ Copy `.env.example` to `.env`, replace the owner email, setup token, and OpenVPN
 
 RouterOS 7.22 or later can fetch the custom app catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Before enabling the app, enter `OWNER_EMAIL`, a unique high-entropy `OWNER_SETUP_TOKEN`, and `OPENVPN_PUBLIC_HOST` in the App environment. The App's Redis service is private to the app network; only the portal is port-mapped (TCP 18888 to container port 8080). Configure the operator's existing reverse proxy to use `http://<router-lan-address>:18888` as its upstream. The repository does not change DNS, Cloudflare, or reverse-proxy settings.
 
+The catalog also exposes optional `ROUTEROS_URL`, `ROUTEROS_USERNAME`, `ROUTEROS_PASSWORD`, `ROUTEROS_CA_CERT`, `PROFILE_ENCRYPTION_KEY_FILE`, `TLS_CERT_FILE`, and `TLS_KEY_FILE` values. Leave the RouterOS fields empty to start without a router connection, or set the URL, username, and password together. Any certificate, key, or profile-encryption path must refer to a separate file mounted read-only inside the portal container; the catalog does not contain owner-specific certificates or keys.
+
 The RouterOS catalog pins the portal to a versioned ARM64 image tag. The release workflow also records the immutable OCI digest in the release job summary. Keep the app catalog's version synchronized with the next published Git tag.
 
 ## Local ARM64 image
