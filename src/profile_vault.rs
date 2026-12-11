@@ -630,7 +630,7 @@ mod tests {
     use zeroize::Zeroizing;
 
     const KEY: &[u8] = &[0x5a; 32];
-    const PROFILE: &[u8] = b"client\nremote vpn.wanted.sx 1194\nauth-user-pass\n";
+    const PROFILE: &[u8] = b"client\nremote vpn.example.test 1194\nauth-user-pass\n";
     const CA_CERT: &[u8] = include_bytes!("../tests/fixtures/profile-test-ca.pem");
     const CLIENT_CERT: &[u8] = include_bytes!("../tests/fixtures/profile-issued-client.pem");
     const CLIENT_KEY: &[u8] = include_bytes!("../tests/fixtures/profile-issued-client-key.pem");
@@ -648,7 +648,7 @@ mod tests {
 
     fn assembled_profile() -> crate::profile::ValidatedProfile {
         let options = crate::profile::ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",

@@ -9,4 +9,4 @@
 - Promote the exact accepted digest to production only after canary/client acceptance.
 - Read back the running digest and health from RouterOS and verify a real client connection before reporting completion.
 - Keep production and canary data isolated. Never use live clients as disposable test users.
-- Keep the public portal address `https://vpn.wanted.sx`; do not change unrelated Cloudflare or Nginx Proxy Manager configuration.
+- Keep the public portal hostname and TLS routing in owner-controlled deployment configuration; the repository and image contain no production domain. Preserve unrelated DNS, proxy, and certificate settings during deployment.

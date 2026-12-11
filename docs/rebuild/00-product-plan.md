@@ -2,12 +2,12 @@
 
 ## Goal
 
-Replace the empty `mikrotik-openvpn-gui` repository with a small, working Rust portal for one MikroTik RB5009. The owner signs in at `vpn.wanted.sx`, manages VPN clients, and sees live status. Each client can sign in with username or email and password and download their own OpenVPN Connect profile for Windows, macOS, Android, or iPhone/iPad.
+Build a small, working Rust portal that an operator can clone and configure for one MikroTik router. The operator chooses the owner email and portal hostname; the app manages VPN clients and live status. Each client can sign in with username or email and password and download their own OpenVPN Connect profile for Windows, macOS, Android, or iPhone/iPad.
 
 ## User experience
 
-- Keep the production web address at `https://vpn.wanted.sx`. Do not change its DNS, Cloudflare, or proxy routing as part of the rebuild.
-- Owner login uses the fixed owner email `wanted@wanted.sx` and a locally configured password.
+- Keep the portal hostname deployment-specific. Configure DNS, TLS, and proxy routing outside the application; do not bake an operator's domain into the repository.
+- Set the owner login email through the `OWNER_EMAIL` deployment setting and the password during first-run setup.
 - Client login uses the credentials set when the owner creates that VPN user.
 - The owner has one clear Users screen with Add and Delete actions, live RouterOS status, and direct profile downloads.
 - Delete confirmation names the exact account. Success appears only after RouterOS confirms the change.
@@ -16,7 +16,7 @@ Replace the empty `mikrotik-openvpn-gui` repository with a small, working Rust p
 
 ## Architecture
 
-- Rust stable, Axum/Tokio web service, SQLx with persistent SQLite, Argon2id password hashes, and server-side sessions backed by the existing private Redis service.
+- Rust stable, Axum/Tokio web service, SQLx with persistent SQLite, Argon2id password hashes, and server-side sessions backed by a private Redis service deployed alongside the portal.
 - A typed RouterOS REST client uses HTTPS certificate verification and a pre-existing, already-authorized RouterOS identity. Never create an account.
 - RouterOS remains authoritative for server configuration, VPN users, certificates, and live sessions. SQLite stores only website auth hashes, profile metadata, and UI settings. Redis holds ephemeral sessions, rate limits, and live-event coordination only.
 - The container can configure OpenVPN after RouterOS has created and started the container. RouterOS must bootstrap the container definition, VETH, mounts, and host networking first; provide this as one documented/importable step.
@@ -28,7 +28,7 @@ Replace the empty `mikrotik-openvpn-gui` repository with a small, working Rust p
 - Use a restrained MikroTik RouterOS/WebFig visual language: compact utility header, clear navigation, crisp gray surfaces, and a small red accent.
 - Keep the portal much simpler than RouterOS itself. The first screen has one clear sign-in action; the owner view focuses on one Users page with a prominent Add user action and readable status.
 - Use consistent, purposeful inline SVG icons paired with text labels. Avoid decorative glyphs, crowded menus, marketing illustrations, and unverified live-state claims.
-- Preserve the production address `https://vpn.wanted.sx` in the deployment configuration and user-facing references.
+- Use each operator's configured portal hostname in DNS, TLS, and proxy settings. Keep the public OpenVPN transport hostname separate and verify it before generating profiles.
 
 ## Work order
 
@@ -66,7 +66,7 @@ The checkpoint below records the first local implementation before the current d
 - cargo fmt --all, cargo test (13 tests), Clippy with warnings denied, node --check static/app.js, GitHub workflow YAML parsing, gitleaks, and cargo build --release --locked pass on this source checkpoint. The release build target was Windows x64; the ARM64 image is validated by GitHub Actions but has not been published.
 - Ruflo tools are available. Recommend/routing/task hooks ran; memory search returned pending trajectory items and unknown provenance, so no durable implementation pattern is claimed. Ruflo health reports memory/config degraded (not initialized), MCP healthy, swarm unknown; policy is legacy with no rules and a valid ledger. Do not initialize memory/config or optional workers without need.
 - Previous read-only WinBox inspection reported RB5009UPr+S+, ARM64, RouterOS 7.25.3, and no containers. Recheck before operational action.
-- The last recorded public checks returned Cloudflare 525 for https://vpn.wanted.sx/healthz and 502 for https://vpn-dev.wanted.sx/healthz; those results are historical, not a current health claim.
+- A historical public health check returned HTTP 525 before the portal origin listener was deployed. Treat it as stale and recheck the owner-configured portal URL after deployment.
 - Current VM inspection found no Redis service/listener on localhost:6379 and no runtime REDIS_URL. RouterOS API URL, identity, and CA are also absent from this process environment. No credentials were discovered or requested.
 - No authorized RouterOS write identity, verified RouterOS connection, canary image, production digest, or real client acceptance is established.
 ## Definition of complete

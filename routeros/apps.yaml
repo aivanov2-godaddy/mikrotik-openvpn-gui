@@ -1,0 +1,34 @@
+- name: mikrotik-openvpn-gui
+  descr: Single-router MikroTik OpenVPN portal with private Redis sessions.
+  page: https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui
+  category: networking
+  supported-archs:
+    - arm64
+  auto-update: false
+  services:
+    redis:
+      image: docker.io/library/redis:8.2.13-alpine
+      container_name: mikrotik-openvpn-gui-redis
+      expose:
+        - "6379"
+      restart: unless-stopped
+    portal:
+      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.8.0
+      container_name: mikrotik-openvpn-gui
+      depends_on:
+        - redis
+      environment:
+        LISTEN_ADDR: "0.0.0.0:8080"
+        DATABASE_URL: "sqlite:///data/portal.sqlite?mode=rwc"
+        REDIS_URL: "redis://redis:6379"
+        OWNER_EMAIL: "[env:OWNER_EMAIL]"
+        OWNER_SETUP_TOKEN: "[env:OWNER_SETUP_TOKEN]"
+        OPENVPN_PUBLIC_HOST: "[env:OPENVPN_PUBLIC_HOST]"
+      ports:
+        - "18888:8080:portal"
+      restart: unless-stopped
+      user: "10001:10001"
+      volumes:
+        - portal-data:/data
+  volumes:
+    portal-data: {}

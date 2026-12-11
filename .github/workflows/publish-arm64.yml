@@ -50,16 +50,19 @@ jobs:
         run: |
           image="${IMAGE,,}"
           tag="sha-${GITHUB_SHA}"
+          version="${GITHUB_REF_NAME}"
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           docker buildx build \
             --platform linux/arm64 \
             --provenance=false \
             --push \
             --tag "$image:$tag" \
+            --tag "$image:$version" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --metadata-file "$RUNNER_TEMP/image-metadata.json" \
             .
           digest="$(jq -er '.["containerimage.digest"]' "$RUNNER_TEMP/image-metadata.json")"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'Image: `%s@%s`\n\nRouterOS pull reference: `%s@%s`\n' \
-            "$image" "$digest" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Version tag: `%s:%s`\n\nImage digest: `%s@%s`\n\nRouterOS pull reference: `%s@%s`\n' \
+            "$image" "$version" "$image" "$digest" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"

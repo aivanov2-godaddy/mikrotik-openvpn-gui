@@ -333,7 +333,7 @@ fn verify_issued_client_certificate(
     Ok(())
 }
 
-fn valid_remote_address(address: &str) -> bool {
+pub(crate) fn valid_remote_address(address: &str) -> bool {
     if address.is_empty() || address.len() > 253 || address.ends_with('.') {
         return false;
     }
@@ -528,7 +528,7 @@ mod tests {
         include_bytes!("../tests/fixtures/profile-issued-server-auth.pem");
 
     fn profile(key: &[u8]) -> Zeroizing<Vec<u8>> {
-        let mut bytes = b"client\nremote vpn.wanted.sx 1194\n<ca>\n".to_vec();
+        let mut bytes = b"client\nremote vpn.example.test 1194\n<ca>\n".to_vec();
         bytes.extend_from_slice(CERT);
         bytes.extend_from_slice(b"</ca>\n<cert>\n");
         bytes.extend_from_slice(CERT);
@@ -550,7 +550,7 @@ mod tests {
         let client_pem = std::str::from_utf8(ISSUED_CLIENT_CERT).unwrap();
         let key = std::str::from_utf8(ISSUED_CLIENT_KEY).unwrap();
         let options = ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",
@@ -563,7 +563,7 @@ mod tests {
         let profile = assemble(&options, ca_pem, client_pem, key).unwrap();
         let text = std::str::from_utf8(profile.as_bytes()).unwrap();
         assert!(text.contains("proto tcp-client\n"));
-        assert!(text.contains("remote vpn.wanted.sx 1194\n"));
+        assert!(text.contains("remote vpn.example.test 1194\n"));
         assert!(text.contains("cipher AES-256-GCM\ndata-ciphers AES-256-GCM\nauth none\n"));
         assert!(text.contains("tls-version-min 1.2\n"));
     }
@@ -574,7 +574,7 @@ mod tests {
         let client_pem = std::str::from_utf8(ISSUED_CLIENT_CERT).unwrap();
         let key = std::str::from_utf8(ISSUED_CLIENT_KEY).unwrap();
         let options = ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",
@@ -595,7 +595,7 @@ mod tests {
         let client_pem = std::str::from_utf8(ISSUED_CLIENT_CERT).unwrap();
         let key = std::str::from_utf8(ISSUED_CLIENT_KEY).unwrap();
         let options = ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",
@@ -616,7 +616,7 @@ mod tests {
         let client_pem = std::str::from_utf8(ISSUED_CLIENT_CERT).unwrap();
         let key = std::str::from_utf8(ISSUED_CLIENT_KEY).unwrap();
         let options = ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",
@@ -638,7 +638,7 @@ mod tests {
         let client_pem = std::str::from_utf8(SERVER_AUTH_CERT).unwrap();
         let key = std::str::from_utf8(ISSUED_CLIENT_KEY).unwrap();
         let options = ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",
@@ -660,7 +660,7 @@ mod tests {
         let client_pem = std::str::from_utf8(CERT).unwrap();
         let key = std::str::from_utf8(KEY).unwrap();
         let options = ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",

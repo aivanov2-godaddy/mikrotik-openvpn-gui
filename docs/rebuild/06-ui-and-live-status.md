@@ -4,7 +4,7 @@
 
 - Build one focused owner dashboard and one client profile page; no legacy operator-console navigation.
 - Clients see only their own connected/offline state and RouterOS session uptime. The portal polls every 15 seconds and never returns another username or router inventory to a client.
-- Keep the production website at `https://vpn.wanted.sx`.
+- The website uses the hostname selected by its deployment owner through DNS, proxy, and TLS configuration; keep all portal URLs relative so any domain owner can use the same build.
 - Match the supplied WinBox reference's compact utility feel with charcoal surfaces, cool gray dividers, and restrained blue focus accents, while keeping the portal flow simple and intuitive.
 - Use consistent, relevant inline SVG icons with text labels. Avoid decorative Unicode glyphs and do not display unverified connection state.
 - Provide a dedicated SVG browser favicon that matches the portal's router mark and WinBox blue accent.
