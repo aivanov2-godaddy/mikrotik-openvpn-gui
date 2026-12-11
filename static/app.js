@@ -212,6 +212,7 @@ async function initializePortal() {
       setupForm.hidden = false;
       setFormEnabled(setupForm, true);
       setStatus("Create the owner account to finish setup.");
+      setFooterStatus("ready", "Portal ready · owner setup required");
       return;
     }
 
@@ -237,9 +238,11 @@ async function initializePortal() {
     signInForm.hidden = false;
     setFormEnabled(signInForm, true);
     setStatus("Sign in with your owner or client account.");
+    setFooterStatus("ready", "Portal ready");
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     setStatus(messages[code] || "Portal is unavailable. Try again shortly.", "error");
+    setFooterStatus("error", "Portal unavailable · check connection");
   }
 }
 
