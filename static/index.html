@@ -181,6 +181,32 @@
                 <div class="section-heading"><h2>OpenVPN server</h2><span class="server-readiness" id="server-readiness" data-state="unknown">Unknown</span></div>
                 <ul id="server-list"></ul>
               </section>
+              <section class="openvpn-setup" id="openvpn-setup-panel" aria-labelledby="openvpn-setup-title" hidden>
+                <div class="section-heading">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 17 6v5c0 3.2-2.7 5.2-7 6.5C5.7 16.2 3 14.2 3 11V6z"/><path d="m7 10 2 2 4-4"/></svg>
+                  <h2 id="openvpn-setup-title">OpenVPN setup</h2>
+                  <span class="server-readiness" id="openvpn-setup-state" data-state="unknown">Checking</span>
+                </div>
+                <p class="openvpn-setup-copy" id="openvpn-setup-copy" role="status" aria-live="polite">Checking the reviewed RouterOS setup plan…</p>
+                <div class="openvpn-setup-lists">
+                  <section class="openvpn-setup-list" id="openvpn-setup-actions-panel" hidden>
+                    <h3>Proposed changes</h3>
+                    <ul id="openvpn-setup-actions"></ul>
+                  </section>
+                  <section class="openvpn-setup-list" id="openvpn-setup-conflicts-panel" hidden>
+                    <h3>Needs review</h3>
+                    <ul id="openvpn-setup-conflicts"></ul>
+                  </section>
+                  <section class="openvpn-setup-list" id="openvpn-setup-notes-panel" hidden>
+                    <h3>Safety notes</h3>
+                    <ul id="openvpn-setup-notes"></ul>
+                  </section>
+                </div>
+                <div class="openvpn-setup-actions">
+                  <button class="secondary-button" id="refresh-openvpn-setup" type="button">Refresh plan</button>
+                  <button class="primary-button" id="apply-openvpn-setup" type="button" disabled>Apply reviewed setup</button>
+                </div>
+              </section>
               <p class="session-count" id="session-count"></p>
             </section>
 
