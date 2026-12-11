@@ -112,6 +112,14 @@ body.owner-mode .portal-heading { display: none; }
 .client-devices { min-width: 0; flex: 1; padding: 17px; }
 .client-devices-status { margin: -2px 0 10px; color: #97a5ae; font-size: 10px; line-height: 1.5; }
 .client-devices-status[data-state="error"] { color: #f08a8f; }
+.client-profile { min-width: 0; flex: 1; padding: 22px 18px; }
+.client-profile-copy { max-width: 520px; margin: 0 0 16px; color: #9cabb4; font-size: 12px; line-height: 1.6; }
+.client-profile-download { min-height: 36px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; }
+.client-profile-download svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.client-profile-status { min-height: 16px; margin: 10px 0 0; color: #8999a3; font-size: 10px; line-height: 1.5; }
+.client-profile-status[data-state="error"] { color: #f08a8f; }
+.client-profile-status[data-state="success"] { color: #77d7a4; }
+.client-device-panel { min-width: 0; flex: 1; padding: 17px; border-top: 1px solid var(--line); }
 .device-profile-download { display: inline-flex; min-height: 26px; align-items: center; padding: 0 8px; border: 1px solid #347ba0; border-radius: 2px; color: #b7e5ff; font-size: 10px; text-decoration: none; white-space: nowrap; }
 .device-profile-download:hover, .device-profile-download:focus-visible { background: #243746; border-color: #53baf5; color: #f2f6f8; }
 .view-panel { min-width: 0; }
@@ -126,11 +134,6 @@ body.owner-mode .portal-heading { display: none; }
 .server-status .section-heading { border-bottom: 1px solid var(--line); }
 .server-status ul { display: grid; gap: 1px; margin: 0; padding: 0; border: 1px solid var(--line); background: var(--line); list-style: none; }
 .server-status li { min-height: 35px; display: flex; align-items: center; padding: 7px 11px; background: var(--panel); color: #cbd4da; font-size: 11px; }
-.certificate-revocation { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; padding: 8px 11px; border: 1px solid var(--line); background: var(--panel); color: #cbd4da; font-size: 10px; }
-.certificate-revocation strong { margin-left: auto; color: #b7c1c8; font-size: 10px; }
-.certificate-revocation[data-state="ready"] strong { color: #83d2aa; }
-.certificate-revocation[data-state="blocked"] strong { color: #e4bd7f; }
-.certificate-revocation-copy { margin: 5px 0 0; color: #8f9ea8; font-size: 10px; line-height: 1.4; }
 .session-count { margin: 13px 0 0; color: #97a5ae; font-size: 10px; }
 .action-button { border-color: #168acb; background: #167db9; color: #fff; }
 .action-button:hover, .primary-button:hover { border-color: #35a9eb; background: #168acb; }

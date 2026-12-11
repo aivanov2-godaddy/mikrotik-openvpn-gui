@@ -1,29 +1,29 @@
 # MikroTik OpenVPN Portal
 
-A single-router Rust portal for managing MikroTik OpenVPN users and client profiles. Clone this repository to run the same application with your own router, owner email, portal hostname, and VPN endpoint. No production domain or router address is baked into the application.
+A small Rust portal for managing OpenVPN users on one MikroTik router. Each operator supplies their own owner email, portal hostname, VPN hostname, RouterOS access, and network settings. The repository and image contain no operator domain or router address.
 
-## Configure a clone
+## What runs
 
-- Set `OWNER_EMAIL` to the repository clone owner's email address. First-run setup also needs a unique, high-entropy `OWNER_SETUP_TOKEN`.
-- Set `OPENVPN_PUBLIC_HOST` to the public DNS hostname clients should use to reach the VPN server. It must match the RouterOS server certificate identity and resolve to the VPN listener.
-- Set `REDIS_URL` to a private Redis service for sessions and login rate limits.
-- Configure the RouterOS HTTPS REST endpoint and an existing authorized identity with `ROUTEROS_URL`, `ROUTEROS_USERNAME`, `ROUTEROS_PASSWORD`, and, for a private CA, `ROUTEROS_CA_CERT`.
-- Mount a stable 32-byte secret file and set `PROFILE_ENCRYPTION_KEY_FILE` to enable encrypted profile storage.
-- Configure DNS, reverse proxy, and the TLS certificate for the portal hostname you control. The web UI uses relative URLs and host-only session cookies, so the app follows the hostname that serves it without a hard-coded portal domain.
-- The portal hostname and `OPENVPN_PUBLIC_HOST` can be different domains. Client profiles use `OPENVPN_PUBLIC_HOST` and the RouterOS listener port; issuance fails closed if the server certificate identity does not match the configured VPN hostname.
+The project needs two containers on RouterOS: `portal` and private `redis`. The portal stores durable SQLite data on its persistent `/data` volume; Redis stores sessions and login rate limits. There is no separate SQL container, and Redis has no public port mapping. The portal uses RouterOS REST over verified HTTPS.
 
-Keep credentials, private keys, and deployment-specific domains out of Git and image layers. Start from [`.env.example`](.env.example), replace every placeholder, and keep the real `.env` out of Git. See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md) for runtime settings and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md) for ARM64 release gates.
+## Clone and configure
+
+1. Copy [`.env.example`](.env.example) to `.env` and set a unique owner email, one-time setup token, and the VPN hostname that clients will use.
+2. Set `ROUTEROS_URL`, `ROUTEROS_USERNAME`, and `ROUTEROS_PASSWORD` for an already-authorized RouterOS identity. Keep HTTPS certificate verification enabled. Set `ROUTEROS_CONNECT_ADDRESS` only when the portal needs a private address to reach that same verified HTTPS hostname.
+3. Configure the RouterOS OpenVPN server with one enabled IP-mode listener, a TLS server certificate matching `OPENVPN_PUBLIC_HOST`, TLS 1.2, a supported cipher/auth pair, and `require-client-certificate=no`. The portal currently manages PPP username/password accounts and does not change global certificate revocation policy.
+4. Configure the operator's DNS, TLS, and reverse proxy outside the application. Portal and VPN hostnames can differ; the UI uses relative URLs and host-only session cookies.
+5. Keep `.env`, passwords, router certificates, private keys, and deployment settings out of Git and image layers.
+
+The owner creates each VPN user's username, email, and password. The portal stores an Argon2id hash and sets the same password on that user's RouterOS PPP secret over HTTPS. The client signs into the portal with those credentials. Its downloaded `.ovpn` file contains the public CA certificate and prompts for the username and password when it connects; it contains no account password or client private key. Deleting a user disables the PPP secret, disconnects its active OpenVPN sessions, removes the secret, and verifies the RouterOS readback. Revocation applies to that user's whole account.
 
 ## Run with Docker Compose
 
-Copy `.env.example` to `.env`, set the owner email, a unique setup token, and the VPN hostname, then run `docker compose up -d`. The Compose file runs Redis on a private project network and publishes only the portal on `127.0.0.1:18888` for a local reverse proxy.
+Copy `.env.example` to `.env`, fill in the required owner and VPN settings, then run `docker compose up -d`. Compose runs Redis on a private project network and publishes the portal on `127.0.0.1:18888` for an operator-managed reverse proxy.
 
 ## Install on MikroTik RouterOS
 
-RouterOS 7.22 or later can install both containers from the repository's RouterOS Apps catalog. In WinBox, configure the App store URL as `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`, set the App access IP to the router's LAN address, then select **MikroTik OpenVPN GUI**. Before enabling it, set `OWNER_EMAIL`, `OWNER_SETUP_TOKEN`, and `OPENVPN_PUBLIC_HOST` in the App environment. The App publishes only portal TCP port 18888; Redis stays on the App's private network and has no router port mapping. Point the deployment's existing reverse proxy at `http://<router-lan-address>:18888`.
+RouterOS 7.22 or later can install both containers from the custom App catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Before enabling the App, enter the required owner/VPN values and RouterOS access in its environment. The App publishes portal TCP port 18888; Redis stays private. Point the operator's existing reverse proxy to `http://<router-lan-address>:18888`.
 
-The RouterOS catalog entry uses the versioned ARM64 image tag published from the matching Git tag. Update the version in `routeros/apps.yaml` when preparing a later release. The website hostname and all deployment secrets remain local to the operator's RouterOS and proxy configuration.
+The App catalog pins a versioned ARM64 image tag. Update the image version in `routeros/apps.yaml` and `compose.yaml` when preparing a release. Keep proxy, DNS, and TLS configuration in the operator's deployment environment.
 
-## Current project status
-
-This project is still under active rebuild. The current source and acceptance checklist are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md). A successful local test or image build does not prove live RouterOS behavior or production deployment.
+See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/rebuild/05-client-profiles.md`](docs/rebuild/05-client-profiles.md), and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md). Current implementation and acceptance state are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md).

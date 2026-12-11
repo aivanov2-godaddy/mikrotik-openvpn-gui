@@ -67,6 +67,16 @@ pub trait DeviceLifecycleBackend: Send + Sync {
     /// only after the corresponding live RouterOS behavior has been proven.
     fn capabilities(&self) -> DeviceLifecycleCapabilities;
 
+    /// Return the verified public CA PEM used by the RouterOS server
+    /// certificate. This supports a password-authenticated client profile;
+    /// it never returns private key material.
+    fn profile_ca_pem<'a>(
+        &'a self,
+        _expected_remote_address: &'a str,
+    ) -> DeviceBackendFuture<'a, Result<String, DeviceBackendError>> {
+        Box::pin(async { Err(DeviceBackendError::Unavailable) })
+    }
+
     /// Submit a new CSR only after the caller has durably claimed the signing
     /// operation. Any ambiguous error must leave the device pending.
     fn issue<'a>(

@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
 
   portal:
-    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.9.1
+    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.9.2
     depends_on:
       - redis
     environment:
@@ -18,6 +18,7 @@ services:
       OWNER_EMAIL: ${OWNER_EMAIL:?Set OWNER_EMAIL in .env}
       OWNER_SETUP_TOKEN: ${OWNER_SETUP_TOKEN:?Set OWNER_SETUP_TOKEN in .env}
       OPENVPN_PUBLIC_HOST: ${OPENVPN_PUBLIC_HOST:?Set OPENVPN_PUBLIC_HOST in .env}
+      ROUTEROS_DEVICE_LIFECYCLE_ENABLED: ${ROUTEROS_DEVICE_LIFECYCLE_ENABLED:-false}
     ports:
       - "127.0.0.1:18888:8080"
     restart: unless-stopped

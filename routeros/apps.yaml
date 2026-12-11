@@ -13,7 +13,7 @@
         - "6379"
       restart: unless-stopped
     portal:
-      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.9.1
+      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.9.2
       container_name: mikrotik-openvpn-gui
       depends_on:
         - redis
@@ -24,6 +24,7 @@
         OWNER_EMAIL: "[env:OWNER_EMAIL]"
         OWNER_SETUP_TOKEN: "[env:OWNER_SETUP_TOKEN]"
         OPENVPN_PUBLIC_HOST: "[env:OPENVPN_PUBLIC_HOST]"
+        ROUTEROS_DEVICE_LIFECYCLE_ENABLED: "[env:ROUTEROS_DEVICE_LIFECYCLE_ENABLED]"
         ROUTEROS_URL: "[env:ROUTEROS_URL]"
         ROUTEROS_CONNECT_ADDRESS: "[env:ROUTEROS_CONNECT_ADDRESS]"
         ROUTEROS_USERNAME: "[env:ROUTEROS_USERNAME]"

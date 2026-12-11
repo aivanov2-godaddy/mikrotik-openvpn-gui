@@ -41,6 +41,7 @@ pub mod device_profile;
 // The pure profile builder is covered before RouterOS export is wired.
 pub mod profile;
 pub mod profile_vault;
+pub mod routeros_device;
 
 #[cfg(test)]
 const TEST_OWNER_EMAIL: &str = "owner@example.test";
@@ -80,6 +81,7 @@ struct Config {
     setup_token: Option<Zeroizing<String>>,
     routeros: Option<RouterOsSettings>,
     profile_encryption_key_file: Option<PathBuf>,
+    device_lifecycle_enabled: bool,
 }
 
 #[derive(Clone)]
@@ -138,6 +140,10 @@ enum ConfigError {
     TlsConfigurationInvalid,
     #[error("PROFILE_ENCRYPTION_KEY_FILE must refer to a readable 32-byte secret")]
     ProfileEncryptionKeyInvalid,
+    #[error("ROUTEROS_DEVICE_LIFECYCLE_ENABLED must be true or false")]
+    DeviceLifecycleFlagInvalid,
+    #[error("ROUTEROS_DEVICE_LIFECYCLE_ENABLED requires RouterOS configuration")]
+    DeviceLifecycleRequiresRouterOs,
 }
 
 impl Config {
@@ -193,6 +199,9 @@ impl Config {
             .transpose()?;
         let profile_encryption_key_file =
             optional_env("PROFILE_ENCRYPTION_KEY_FILE").map(PathBuf::from);
+        let device_lifecycle_enabled =
+            parse_optional_env_bool(optional_env("ROUTEROS_DEVICE_LIFECYCLE_ENABLED").as_deref())
+                .ok_or(ConfigError::DeviceLifecycleFlagInvalid)?;
         let routeros = match (routeros_url, routeros_username, routeros_password) {
             (None, None, None) if ca_certificate_path.is_none() && connect_address.is_none() => {
                 None
@@ -206,6 +215,9 @@ impl Config {
             }),
             _ => return Err(ConfigError::RouterOsConfigurationIncomplete),
         };
+        if device_lifecycle_enabled && routeros.is_none() {
+            return Err(ConfigError::DeviceLifecycleRequiresRouterOs);
+        }
 
         Ok(Self {
             listen_addr,
@@ -218,6 +230,7 @@ impl Config {
             setup_token,
             routeros,
             profile_encryption_key_file,
+            device_lifecycle_enabled,
         })
     }
 }
@@ -246,6 +259,14 @@ fn optional_env(name: &str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+fn parse_optional_env_bool(value: Option<&str>) -> Option<bool> {
+    match value.map(str::to_ascii_lowercase).as_deref() {
+        None | Some("false") | Some("no") | Some("0") => Some(false),
+        Some("true") | Some("yes") | Some("1") => Some(true),
+        Some(_) => None,
+    }
 }
 
 fn parse_routeros_url(value: &str) -> Option<Url> {
@@ -488,7 +509,7 @@ struct RouterResource {
     uptime: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct RouterOpenVpnServer {
     name: Option<String>,
     disabled: Option<String>,
@@ -516,6 +537,8 @@ struct RouterCertificateSettings {
 
 #[derive(Deserialize)]
 struct RouterActiveVpnSession {
+    #[serde(rename = ".id")]
+    id: Option<String>,
     name: Option<String>,
     service: Option<String>,
     uptime: Option<String>,
@@ -564,6 +587,7 @@ where
         .route("/api/csrf", get(csrf_token))
         .route("/api/routeros/inventory", get(routeros_inventory))
         .route("/api/me/vpn-status", get(client_vpn_status))
+        .route("/api/me/profile", get(download_client_profile))
         .route("/api/me/devices", get(client_devices))
         .route(
             "/api/me/devices/{device_id}/profile",
@@ -657,7 +681,7 @@ async fn routeros_inventory(
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
     let owned_accounts = sqlx::query_as::<_, PortalAccountLink>(
-        "SELECT account_id, username, routeros_id FROM vpn_account WHERE status = 'active'",
+        "SELECT account_id, username, routeros_id FROM vpn_account WHERE status IN ('active','revoking')",
     )
     .fetch_all(&state.database)
     .await
@@ -713,6 +737,107 @@ async fn client_vpn_status(
         connected: current.is_some(),
         uptime: current.and_then(|active| active.uptime),
     }))
+}
+
+async fn download_client_profile(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    let (_, role) = session_user(&session).await?;
+    match role.as_deref() {
+        Some("client") => {}
+        Some(_) => return Err(api_error(StatusCode::FORBIDDEN, "client_access_required")),
+        None => {
+            return Err(api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+            ));
+        }
+    }
+
+    let account = current_routeros_client_account(&state, &session).await?;
+    let routeros = state
+        .routeros
+        .as_ref()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let servers = routeros
+        .read_ovpn_servers()
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let server = select_ovpn_server(&servers)
+        .cloned()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready"))?;
+    if server
+        .require_client_certificate
+        .as_deref()
+        .and_then(parse_routeros_bool)
+        != Some(false)
+    {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ovpn_server_not_ready",
+        ));
+    }
+
+    let backend = state
+        .device_backend
+        .as_ref()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?;
+    let ca_pem = backend
+        .profile_ca_pem(&state.openvpn_public_host)
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?;
+    let options =
+        profile::ProfileOptions {
+            remote_address: &state.openvpn_public_host,
+            port: server
+                .port
+                .as_deref()
+                .and_then(|value| value.parse::<u16>().ok())
+                .filter(|value| *value > 0)
+                .ok_or_else(|| {
+                    api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready")
+                })?,
+            protocol: server.protocol.as_deref().ok_or_else(|| {
+                api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready")
+            })?,
+            mode: server.mode.as_deref().ok_or_else(|| {
+                api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready")
+            })?,
+            cipher: server.cipher.as_deref().ok_or_else(|| {
+                api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready")
+            })?,
+            authentication: server.auth.as_deref().ok_or_else(|| {
+                api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready")
+            })?,
+            tls_version: server.tls_version.as_deref().ok_or_else(|| {
+                api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready")
+            })?,
+            client_common_name: &account.username,
+        };
+    let profile = profile::assemble_password_profile(&options, &ca_pem)
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?;
+
+    let response_body = bytes::Bytes::from_owner(profile.into_bytes());
+    let mut response = Response::new(Body::from(response_body));
+    *response.status_mut() = StatusCode::OK;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-openvpn-profile"),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!(
+            "attachment; filename=\"{}.ovpn\"",
+            account.username
+        ))
+        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "profile_unavailable"))?,
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, private"),
+    );
+    Ok(response)
 }
 
 async fn client_devices(
@@ -1825,7 +1950,14 @@ async fn create_vpn_user(
         .read_ovpn_servers()
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
-    if select_ovpn_server(&ovpn_servers).is_none() {
+    let password_profile_server = select_ovpn_server(&ovpn_servers).is_some_and(|server| {
+        server
+            .require_client_certificate
+            .as_deref()
+            .and_then(parse_routeros_bool)
+            == Some(false)
+    });
+    if !password_profile_server {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "ovpn_server_not_ready",
@@ -2031,6 +2163,16 @@ async fn delete_vpn_user(
                 "vpn_user_routeros_mismatch",
             ));
         }
+        if !routeros
+            .disconnect_openvpn_sessions(&account.username)
+            .await
+            .unwrap_or(false)
+        {
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "vpn_user_disconnect_unverified",
+            ));
+        }
         let removed =
             sqlx::query("DELETE FROM vpn_account WHERE account_id = ? AND status = 'revoking'")
                 .bind(&account.account_id)
@@ -2048,13 +2190,12 @@ async fn delete_vpn_user(
     }
     let secret = secret.expect("RouterOS secret was checked above");
     let expected_marker = format!("vpn-portal-managed:{}", account.account_id);
-    if secret.name.as_deref() != Some(account.username.as_str())
-        || !secret
-            .service
-            .as_deref()
-            .is_some_and(|value| value.eq_ignore_ascii_case("ovpn"))
-        || secret.comment.as_deref() != Some(expected_marker.as_str())
-    {
+    if !is_managed_ppp_secret(
+        secret,
+        &account.routeros_id,
+        &account.username,
+        &expected_marker,
+    ) {
         return Err(api_error(
             StatusCode::CONFLICT,
             "vpn_user_routeros_mismatch",
@@ -2099,8 +2240,68 @@ async fn delete_vpn_user(
         ));
     }
 
-    let deletion = routeros.delete_ppp_secret(&account.routeros_id).await;
-    let verified_absent = match routeros.read_ppp_secrets().await {
+    let _ = routeros
+        .set_ppp_secret_disabled(&account.routeros_id, true)
+        .await;
+    let disabled = routeros
+        .read_ppp_secrets()
+        .await
+        .map(|secrets| {
+            secrets.iter().any(|secret| {
+                is_managed_ppp_secret(
+                    secret,
+                    &account.routeros_id,
+                    &account.username,
+                    &expected_marker,
+                ) && secret.disabled.as_deref().and_then(parse_routeros_bool) == Some(true)
+            })
+        })
+        .unwrap_or(false);
+    if !disabled {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "vpn_user_delete_unverified",
+        ));
+    }
+    if !routeros
+        .disconnect_openvpn_sessions(&account.username)
+        .await
+        .unwrap_or(false)
+    {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "vpn_user_disconnect_unverified",
+        ));
+    }
+
+    let delete_guard = routeros
+        .read_ppp_secrets()
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let exact_disabled_secret = delete_guard.iter().any(|secret| {
+        is_managed_ppp_secret(
+            secret,
+            &account.routeros_id,
+            &account.username,
+            &expected_marker,
+        ) && secret.disabled.as_deref().and_then(parse_routeros_bool) == Some(true)
+    });
+    let conflicting_name = delete_guard.iter().any(|secret| {
+        secret
+            .name
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case(&account.username))
+            && secret.id.as_deref() != Some(account.routeros_id.as_str())
+    });
+    if !exact_disabled_secret || conflicting_name {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "vpn_user_routeros_mismatch",
+        ));
+    }
+
+    let _ = routeros.delete_ppp_secret(&account.routeros_id).await;
+    let secret_absent = match routeros.read_ppp_secrets().await {
         Ok(secrets) => !secrets.iter().any(|current| {
             current.id.as_deref() == Some(account.routeros_id.as_str())
                 || current
@@ -2110,18 +2311,19 @@ async fn delete_vpn_user(
         }),
         Err(()) => false,
     };
+    let sessions_absent = routeros
+        .disconnect_openvpn_sessions(&account.username)
+        .await
+        .unwrap_or(false);
+    let verified_absent = secret_absent && sessions_absent;
     if !verified_absent {
-        if deletion.is_err() && account.status == "active" {
-            let _ = sqlx::query(
-                "UPDATE vpn_account SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE account_id = ? AND status = 'revoking'",
-            )
-            .bind(&account.account_id)
-            .execute(&state.database)
-            .await;
-        }
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "vpn_user_delete_unverified",
+            if secret_absent {
+                "vpn_user_disconnect_unverified"
+            } else {
+                "vpn_user_delete_unverified"
+            },
         ));
     }
 
@@ -2184,7 +2386,7 @@ fn validate_vpn_user_request(
 
 fn valid_vpn_username(username: &str) -> bool {
     !username.is_empty()
-        && username.len() <= 64
+        && username.len() <= 27
         && username
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
@@ -2683,6 +2885,17 @@ async fn build_state(
         Some(settings) => Some(Arc::new(RouterOsClient::new(settings).await?)),
         None => None,
     };
+    if config.device_lifecycle_enabled && routeros.is_none() {
+        return Err(Box::new(ConfigError::DeviceLifecycleRequiresRouterOs));
+    }
+    let device_backend: Option<Arc<dyn device_http::DeviceLifecycleBackend>> =
+        routeros.as_ref().map(|routeros| {
+            Arc::new(routeros_device::RouterOsDeviceLifecycleBackend::new(
+                routeros.clone(),
+                config.openvpn_public_host.clone(),
+                config.device_lifecycle_enabled,
+            )) as Arc<dyn device_http::DeviceLifecycleBackend>
+        });
     Ok(AppState {
         database,
         redis: Some(redis),
@@ -2690,7 +2903,7 @@ async fn build_state(
         owner_email: config.owner_email.clone(),
         openvpn_public_host: config.openvpn_public_host.clone(),
         profile_vault,
-        device_backend: None,
+        device_backend,
         setup_token: Arc::new(Mutex::new(config.setup_token.clone())),
         account_lifecycle_lock: Arc::new(Mutex::new(())),
         dummy_password_hash,
@@ -2809,7 +3022,17 @@ impl RouterOsClient {
     }
 
     async fn read_active_sessions(&self) -> Result<Vec<RouterActiveVpnSession>, ()> {
-        self.get_json("ppp/active", "name,service,uptime").await
+        let sessions: Vec<RouterActiveVpnSession> = self
+            .get_json("ppp/active", ".id,name,service,uptime")
+            .await?;
+        if sessions.iter().any(|session| {
+            !session.id.as_deref().is_some_and(valid_routeros_id)
+                || session.name.as_deref().is_none_or(str::is_empty)
+                || session.service.as_deref().is_none_or(str::is_empty)
+        }) {
+            return Err(());
+        }
+        Ok(sessions)
     }
 
     async fn read_ovpn_servers(&self) -> Result<Vec<RouterOpenVpnServer>, ()> {
@@ -2844,6 +3067,46 @@ impl RouterOsClient {
         url.path_segments_mut().map_err(|_| ())?.push(id);
         self.write_json::<serde_json::Value>(Method::DELETE, url, None)
             .await
+    }
+
+    async fn set_ppp_secret_disabled(&self, id: &str, disabled: bool) -> Result<(), ()> {
+        if !valid_routeros_id(id) {
+            return Err(());
+        }
+        let mut url = self.base_url.join("ppp/secret").map_err(|_| ())?;
+        url.path_segments_mut().map_err(|_| ())?.push(id);
+        let body = serde_json::json!({"disabled": disabled});
+        self.write_json(Method::PATCH, url, Some(&body)).await
+    }
+
+    async fn delete_active_session(&self, id: &str) -> Result<(), ()> {
+        if !valid_routeros_id(id) {
+            return Err(());
+        }
+        let mut url = self.base_url.join("ppp/active").map_err(|_| ())?;
+        url.path_segments_mut().map_err(|_| ())?.push(id);
+        self.write_json::<serde_json::Value>(Method::DELETE, url, None)
+            .await
+    }
+
+    async fn disconnect_openvpn_sessions(&self, username: &str) -> Result<bool, ()> {
+        let sessions = self.read_active_sessions().await?;
+        for session in sessions.into_iter().filter(|session| {
+            session.name.as_deref() == Some(username)
+                && is_openvpn_active(session.service.as_deref())
+        }) {
+            let id = session
+                .id
+                .as_deref()
+                .filter(|id| valid_routeros_id(id))
+                .ok_or(())?;
+            let _ = self.delete_active_session(id).await;
+        }
+        let remaining = self.read_active_sessions().await?;
+        Ok(!remaining.iter().any(|session| {
+            session.name.as_deref() == Some(username)
+                && is_openvpn_active(session.service.as_deref())
+        }))
     }
 
     async fn read_inventory(&self) -> Result<RouterInventoryResponse, ()> {
@@ -2923,7 +3186,7 @@ fn server_is_portal_ready(server: &RouterOpenVpnServer) -> bool {
             .require_client_certificate
             .as_deref()
             .and_then(parse_routeros_bool)
-            == Some(true)
+            .is_some()
         && configured_reference(server.certificate.as_deref())
         && configured_reference(server.default_profile.as_deref())
         && server.protocol.as_deref().is_some_and(|protocol| {
@@ -2961,18 +3224,73 @@ async fn cleanup_marked_secrets(
         let Some(id) = secret.id.as_deref().filter(|id| valid_routeros_id(id)) else {
             return Ok(false);
         };
-        if !secret
-            .service
-            .as_deref()
-            .is_some_and(|service| service.eq_ignore_ascii_case("ovpn"))
-        {
+        if !is_managed_ppp_secret(&secret, id, username, marker) {
+            return Ok(false);
+        }
+        if !disable_and_verify_managed_secret(routeros, id, username, marker).await? {
+            return Ok(false);
+        }
+        if !routeros.disconnect_openvpn_sessions(username).await? {
+            return Ok(false);
+        }
+        let before_delete = routeros.read_ppp_secrets().await?;
+        let still_owned_and_disabled = before_delete.iter().any(|current| {
+            is_managed_ppp_secret(current, id, username, marker)
+                && current.disabled.as_deref().and_then(parse_routeros_bool) == Some(true)
+        });
+        if !still_owned_and_disabled {
             return Ok(false);
         }
         let _ = routeros.delete_ppp_secret(id).await;
+        let remaining = routeros.read_ppp_secrets().await?;
+        if remaining.iter().any(|current| {
+            current.id.as_deref() == Some(id)
+                || (current.name.as_deref() == Some(username)
+                    && current.comment.as_deref() == Some(marker))
+        }) || !routeros.disconnect_openvpn_sessions(username).await?
+        {
+            return Ok(false);
+        }
     }
     let remaining = routeros.read_ppp_secrets().await?;
     Ok(!remaining.iter().any(|secret| {
         secret.name.as_deref() == Some(username) && secret.comment.as_deref() == Some(marker)
+    }))
+}
+
+fn is_managed_ppp_secret(secret: &RouterPppSecret, id: &str, username: &str, marker: &str) -> bool {
+    secret.id.as_deref() == Some(id)
+        && secret.name.as_deref() == Some(username)
+        && secret
+            .service
+            .as_deref()
+            .is_some_and(|service| service.eq_ignore_ascii_case("ovpn"))
+        && secret.comment.as_deref() == Some(marker)
+}
+
+async fn disable_and_verify_managed_secret(
+    routeros: &RouterOsClient,
+    id: &str,
+    username: &str,
+    marker: &str,
+) -> Result<bool, ()> {
+    let before = routeros.read_ppp_secrets().await?;
+    let Some(secret) = before
+        .iter()
+        .find(|secret| secret.id.as_deref() == Some(id))
+    else {
+        return Ok(false);
+    };
+    if !is_managed_ppp_secret(secret, id, username, marker) {
+        return Ok(false);
+    }
+    if secret.disabled.as_deref().and_then(parse_routeros_bool) != Some(true) {
+        let _ = routeros.set_ppp_secret_disabled(id, true).await;
+    }
+    let after = routeros.read_ppp_secrets().await?;
+    Ok(after.iter().any(|secret| {
+        is_managed_ppp_secret(secret, id, username, marker)
+            && secret.disabled.as_deref().and_then(parse_routeros_bool) == Some(true)
     }))
 }
 
@@ -2982,13 +3300,27 @@ async fn delete_and_verify_secret(
     username: &str,
     marker: &str,
 ) -> Result<bool, ()> {
+    if !disable_and_verify_managed_secret(routeros, id, username, marker).await? {
+        return Ok(false);
+    }
+    if !routeros.disconnect_openvpn_sessions(username).await? {
+        return Ok(false);
+    }
+    let before_delete = routeros.read_ppp_secrets().await?;
+    if !before_delete.iter().any(|secret| {
+        is_managed_ppp_secret(secret, id, username, marker)
+            && secret.disabled.as_deref().and_then(parse_routeros_bool) == Some(true)
+    }) {
+        return Ok(false);
+    }
     let _ = routeros.delete_ppp_secret(id).await;
     let remaining = routeros.read_ppp_secrets().await?;
-    Ok(!remaining.iter().any(|secret| {
+    let secret_absent = !remaining.iter().any(|secret| {
         secret.id.as_deref() == Some(id)
             || (secret.name.as_deref() == Some(username)
                 && secret.comment.as_deref() == Some(marker))
-    }))
+    });
+    Ok(secret_absent && routeros.disconnect_openvpn_sessions(username).await?)
 }
 
 fn map_certificate_revocation_status(
@@ -3237,7 +3569,7 @@ mod tests {
         extract::{ConnectInfo, Path, State},
         http::{Request, StatusCode, header},
         response::{IntoResponse, Response},
-        routing::{delete, get},
+        routing::{delete, get, patch},
     };
     use serde_json::json;
     use sqlx::sqlite::SqlitePoolOptions;
@@ -3338,6 +3670,7 @@ mod tests {
         operations: Arc<Mutex<Vec<String>>>,
         secret_queries: Arc<Mutex<Vec<String>>>,
         fail_create_after_save: Arc<Mutex<bool>>,
+        mutate_secret_identity_after_disable: Arc<Mutex<bool>>,
     }
 
     #[derive(Default)]
@@ -3353,6 +3686,13 @@ mod tests {
                 issuance_available: true,
                 revocation_available: true,
             }
+        }
+
+        fn profile_ca_pem<'a>(
+            &'a self,
+            _expected_remote_address: &'a str,
+        ) -> DeviceBackendFuture<'a, Result<String, DeviceBackendError>> {
+            Box::pin(async { Ok(std::str::from_utf8(PROFILE_TEST_CA).unwrap().to_owned()) })
         }
 
         fn issue<'a>(
@@ -3643,6 +3983,49 @@ mod tests {
         }
     }
 
+    async fn mock_patch_secret(
+        State(state): State<MockRouterState>,
+        Path(id): Path<String>,
+        axum::Json(update): axum::Json<serde_json::Value>,
+    ) -> StatusCode {
+        state.operations.lock().await.push(format!("PATCH {id}"));
+        let mut secrets = state.secrets.lock().await;
+        let Some(secret) = secrets
+            .iter_mut()
+            .find(|secret| secret[".id"].as_str() == Some(id.as_str()))
+        else {
+            return StatusCode::NOT_FOUND;
+        };
+        if let Some(disabled) = update.get("disabled") {
+            secret["disabled"] = json!(disabled.as_bool().unwrap_or(false).to_string());
+        }
+        if *state.mutate_secret_identity_after_disable.lock().await
+            && update.get("disabled").and_then(serde_json::Value::as_bool) == Some(true)
+        {
+            secret["comment"] = json!("changed-out-of-band");
+        }
+        StatusCode::OK
+    }
+
+    async fn mock_delete_active_session(
+        State(state): State<MockRouterState>,
+        Path(id): Path<String>,
+    ) -> StatusCode {
+        state
+            .operations
+            .lock()
+            .await
+            .push(format!("DELETE ACTIVE {id}"));
+        let mut sessions = state.active_sessions.lock().await;
+        let before = sessions.len();
+        sessions.retain(|session| session[".id"].as_str() != Some(id.as_str()));
+        if sessions.len() == before {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::NO_CONTENT
+        }
+    }
+
     async fn mock_unmatched(
         State(state): State<MockRouterState>,
         request: Request<Body>,
@@ -3696,7 +4079,11 @@ mod tests {
                 get(mock_list_webserver_settings),
             )
             .route("/rest/ppp/active", get(mock_list_active_sessions))
-            .route("/rest/ppp/secret/{id}", delete(mock_delete_secret))
+            .route(
+                "/rest/ppp/secret/{id}",
+                patch(mock_patch_secret).delete(mock_delete_secret),
+            )
+            .route("/rest/ppp/active/{id}", delete(mock_delete_active_session))
             .fallback(mock_unmatched)
             .with_state(state.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -4797,6 +5184,8 @@ mod tests {
     #[test]
     fn vpn_user_inputs_and_routeros_ids_are_narrowly_validated() {
         assert!(super::valid_vpn_username("client-01.test_name"));
+        assert!(super::valid_vpn_username("a".repeat(27).as_str()));
+        assert!(!super::valid_vpn_username("a".repeat(28).as_str()));
         assert!(!super::valid_vpn_username("../admin"));
         assert!(!super::valid_vpn_username("client name"));
         assert!(!super::valid_vpn_username(""));
@@ -4970,6 +5359,7 @@ mod tests {
     #[tokio::test]
     async fn owner_can_add_and_delete_a_client_and_old_sessions_stay_revoked_after_reuse() {
         let (routeros, mock_router, server_task) = start_mock_routeros().await;
+        mock_router.ovpn_servers.lock().await[0]["require-client-certificate"] = json!("false");
         let (app, database) = test_app_with_router(None, Some(routeros.clone())).await;
         let owner_password = test_credential();
         let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
@@ -5083,6 +5473,12 @@ mod tests {
             .execute(&database)
             .await
             .unwrap();
+        mock_router.active_sessions.lock().await.push(json!({
+            ".id": "*100",
+            "name": "client-one",
+            "service": "ovpn",
+            "uptime": "00:12:34"
+        }));
         let deleted = app
             .clone()
             .oneshot(
@@ -5107,7 +5503,11 @@ mod tests {
             String::from_utf8_lossy(&deleted_body)
         );
         assert!(mock_router.secrets.lock().await.is_empty());
-        assert_eq!(mock_operations, vec!["DELETE *1"]);
+        assert!(mock_router.active_sessions.lock().await.is_empty());
+        assert_eq!(
+            mock_operations,
+            vec!["PATCH *1", "DELETE ACTIVE *100", "DELETE *1"]
+        );
 
         let recreated = app
             .clone()
@@ -5175,9 +5575,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn owner_delete_refuses_a_secret_whose_marker_changes_after_disable() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        *mock.mutate_secret_identity_after_disable.lock().await = true;
+        let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let owner_password = test_credential();
+        let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
+            .bind(TEST_OWNER_EMAIL)
+            .bind(owner_hash)
+            .execute(&database)
+            .await
+            .unwrap();
+        let (owner_cookie, owner_csrf) =
+            authenticate(&app, TEST_OWNER_EMAIL, &owner_password).await;
+        let account_id = "managed-account";
+        add_mock_managed_vpn_user(&mock, "client-one", "*1", account_id, "false").await;
+        let client_password = test_credential();
+        let password_hash = hash_password(Zeroizing::new(client_password))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO vpn_account (username,email,password_hash,routeros_id,account_id,status) VALUES ('client-one','client@example.test',?,'*1',?,'active')",
+        )
+        .bind(password_hash)
+        .bind(account_id)
+        .execute(&database)
+        .await
+        .unwrap();
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/vpn-users/client-one")
+                    .header(header::COOKIE, owner_cookie)
+                    .header("x-csrf-token", owner_csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(error["error"], "vpn_user_delete_unverified");
+        let account_status: String =
+            sqlx::query_scalar("SELECT status FROM vpn_account WHERE account_id = ?")
+                .bind(account_id)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(account_status, "revoking");
+        assert_eq!(mock.operations.lock().await.as_slice(), ["PATCH *1"]);
+        assert_eq!(mock.secrets.lock().await[0][".id"], "*1");
+        server_task.abort();
+    }
+
+    #[tokio::test]
     async fn owner_add_compensates_when_routeros_saves_but_loses_the_create_response() {
         let (routeros, mock_router, server_task) = start_mock_routeros().await;
         *mock_router.fail_create_after_save.lock().await = true;
+        mock_router.ovpn_servers.lock().await[0]["require-client-certificate"] = json!("false");
+        *mock_router.active_sessions.lock().await = vec![json!({
+            ".id": "*100",
+            "name": "client-timeout",
+            "service": "ovpn",
+            "uptime": "00:00:30"
+        })];
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
         let owner_password = test_credential();
         let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
@@ -5215,6 +5682,16 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(mock_router.secrets.lock().await.is_empty());
+        let active_after = mock_router.active_sessions.lock().await.clone();
+        assert!(
+            active_after.is_empty(),
+            "sessions={active_after:?}; operations={:?}",
+            mock_router.operations.lock().await
+        );
+        assert_eq!(
+            mock_router.operations.lock().await.as_slice(),
+            ["PATCH *1", "DELETE ACTIVE *100", "DELETE *1"]
+        );
         let remaining_accounts: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM vpn_account WHERE username = 'client-timeout'",
         )
@@ -5345,12 +5822,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn incomplete_active_session_records_fail_closed() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        *mock.active_sessions.lock().await =
+            vec![json!({"name":"client-one","service":"ovpn","uptime":"00:00:10"})];
+        assert!(routeros.read_active_sessions().await.is_err());
+        assert_eq!(
+            routeros.disconnect_openvpn_sessions("client-one").await,
+            Err(())
+        );
+        server_task.abort();
+    }
+
+    #[tokio::test]
     async fn client_vpn_status_is_self_only_and_rejects_owner_inventory_access() {
         let (routeros, mock, server_task) = start_mock_routeros().await;
         *mock.active_sessions.lock().await = vec![
-            json!({"name":"client-one","service":"ovpn","uptime":"00:12:34"}),
-            json!({"name":"client-two","service":"ovpn","uptime":"00:01:00"}),
-            json!({"name":"client-one","service":"pppoe","uptime":"00:45:00"}),
+            json!({".id":"*101","name":"client-one","service":"ovpn","uptime":"00:12:34"}),
+            json!({".id":"*102","name":"client-two","service":"ovpn","uptime":"00:01:00"}),
+            json!({".id":"*103","name":"client-one","service":"pppoe","uptime":"00:45:00"}),
         ];
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
         let client_password = test_credential();
@@ -5394,7 +5884,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&body).contains("client-two"));
 
         *mock.active_sessions.lock().await =
-            vec![json!({"name":"client-two","service":"ovpn","uptime":"00:03:00"})];
+            vec![json!({".id":"*104","name":"client-two","service":"ovpn","uptime":"00:03:00"})];
         let response = app
             .clone()
             .oneshot(
@@ -5583,6 +6073,79 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn password_profile_download_is_client_authenticated_and_never_cached() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        mock.ovpn_servers.lock().await[0]["require-client-certificate"] =
+            serde_json::Value::String("false".to_owned());
+        let backend: Arc<dyn DeviceLifecycleBackend> =
+            Arc::new(MockDeviceLifecycleBackend::default());
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros), None, Some(backend)).await;
+        let password = test_credential();
+        let password_hash = hash_password(Zeroizing::new(password.clone()))
+            .await
+            .expect("client test password hash");
+        sqlx::query(
+            "INSERT INTO vpn_account \
+                (username,email,password_hash,routeros_id,account_id,status) \
+             VALUES ('client-one','one@example.test',?,'*1','account-one','active')",
+        )
+        .bind(password_hash)
+        .execute(&database)
+        .await
+        .expect("insert client account");
+        add_mock_managed_vpn_user(&mock, "client-one", "*1", "account-one", "false").await;
+        let (cookie, _) = authenticate(&app, "client-one", &password).await;
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("profile response");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/x-openvpn-profile"
+        );
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "no-store, private"
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"client-one.ovpn\""
+        );
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("profile bytes");
+        let profile_text = String::from_utf8(body.to_vec()).expect("UTF-8 profile");
+        assert!(profile_text.contains("remote vpn.example.test 1194\n"));
+        assert!(profile_text.contains("auth-user-pass\nsetenv CLIENT_CERT 0\n"));
+        assert!(profile_text.contains("remote-cert-tls server\n"));
+        assert!(!profile_text.contains("<cert>"));
+        assert!(!profile_text.contains("<key>"));
+        assert!(!profile_text.contains(&password));
+
+        let unauthenticated = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/profile")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("unauthenticated response");
+        assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
         server_task.abort();
     }
 
@@ -5912,6 +6475,16 @@ mod tests {
                 .as_str(),
             "https://router.lan/rest/"
         );
+    }
+
+    #[test]
+    fn routeros_device_lifecycle_requires_an_explicit_boolean_opt_in() {
+        assert_eq!(super::parse_optional_env_bool(None), Some(false));
+        assert_eq!(super::parse_optional_env_bool(Some("false")), Some(false));
+        assert_eq!(super::parse_optional_env_bool(Some("no")), Some(false));
+        assert_eq!(super::parse_optional_env_bool(Some("true")), Some(true));
+        assert_eq!(super::parse_optional_env_bool(Some("YES")), Some(true));
+        assert_eq!(super::parse_optional_env_bool(Some("enabled")), None);
     }
 
     #[test]

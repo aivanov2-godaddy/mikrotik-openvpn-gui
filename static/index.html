@@ -141,15 +141,27 @@
               <p id="notice-copy"></p>
             </div>
           </div>
-          <section class="client-devices" id="client-device-panel" aria-labelledby="client-devices-title" hidden>
+          <section class="client-profile" id="client-profile-panel" aria-labelledby="client-profile-title" hidden>
             <div class="section-heading">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3.5" width="14" height="10" rx="1.3"/><path d="M7 16.5h6M10 13.5v3"/></svg>
-              <h2 id="client-devices-title">Your devices</h2>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 9l3.5 3.5L13.5 9M3.5 13.5v3h13v-3"/></svg>
+              <h2 id="client-profile-title">OpenVPN profile</h2>
             </div>
-            <p class="client-devices-status" id="client-devices-status" role="status" aria-live="polite">Loading device list…</p>
-            <div class="users-table-wrap">
-              <table>
-                <thead><tr><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Added</th><th scope="col">Profile</th></tr></thead>
+            <p class="client-profile-copy">Import the downloaded file into OpenVPN Connect. Enter your VPN username and password when asked.</p>
+            <button class="primary-button client-profile-download" id="client-profile-download" type="button">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 9l3.5 3.5L13.5 9M3.5 13.5v3h13v-3"/></svg>
+              <span>Download profile</span>
+            </button>
+            <p class="client-profile-status" id="client-profile-status" role="status" aria-live="polite"></p>
+          </section>
+          <section class="client-device-panel" id="client-device-panel" aria-labelledby="client-device-title" hidden>
+            <div class="section-heading">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="1.5"/><path d="M8 5h4M8 14.5h4"/></svg>
+              <h2 id="client-device-title">Existing device profiles</h2>
+            </div>
+            <p class="client-devices-status" id="client-devices-status" role="status" aria-live="polite"></p>
+            <div class="users-table-wrap" hidden>
+              <table class="users-table">
+                <thead><tr><th>Device</th><th>Status</th><th>Added</th><th>Profile</th></tr></thead>
                 <tbody id="client-device-list"></tbody>
               </table>
             </div>
@@ -168,10 +180,6 @@
               <section class="server-status">
                 <div class="section-heading"><h2>OpenVPN server</h2><span class="server-readiness" id="server-readiness" data-state="unknown">Unknown</span></div>
                 <ul id="server-list"></ul>
-                <p class="certificate-revocation" id="certificate-revocation" data-state="unknown">
-                  <span>Certificate revocation</span><strong id="certificate-revocation-state">Unknown</strong>
-                </p>
-                <p class="certificate-revocation-copy" id="certificate-revocation-copy">Certificate revocation state has not been checked.</p>
               </section>
               <p class="session-count" id="session-count"></p>
             </section>
@@ -179,7 +187,7 @@
             <section class="view-panel" id="users-panel" data-view-panel="users" hidden>
               <form class="user-form" id="user-form" hidden>
                 <div class="user-form-grid">
-                  <label>Username<input name="username" type="text" autocomplete="off" minlength="1" maxlength="64" pattern="[A-Za-z0-9._-]+" required></label>
+                  <label>Username<input name="username" type="text" autocomplete="off" minlength="1" maxlength="27" pattern="[A-Za-z0-9._-]+" aria-describedby="username-hint" required><small id="username-hint">Up to 27 characters for RouterOS OpenVPN.</small></label>
                   <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
                   <label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
                   <label>Confirm password<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>

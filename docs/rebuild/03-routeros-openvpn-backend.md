@@ -1,25 +1,31 @@
 # Task 03 — RouterOS OpenVPN backend
 
-## Requirements
+## Safety requirements
 
-- Discover RouterOS version, routes and address ranges, certificates, PPP profiles, pools, existing OVPN server, and only the firewall facts needed for the plan.
-- Choose a VPN address pool only after checking for overlap. Preserve existing route, NAT, firewall, interface, and site-to-site configuration.
-- Generate an explicit plan; apply only named app-owned CA/server certificate, pool, PPP profile, OVPN listener, and narrowly scoped rules that are required and absent.
-- Make apply idempotent and verify every created/changed field by RouterOS readback. On conflict, stop and explain the exact issue.
-- Use verified TLS and an already-authorized write identity. Do not create RouterOS accounts. Do not save credentials in image layers, Git, logs, or diagnostics.
-- RouterOS must bootstrap the container, VETH, mounts, and host network before the app can run. The app can then configure the OVPN backend itself.
+- Use an already-authorized RouterOS identity over HTTPS with normal certificate validation. Never create a RouterOS account or log credentials.
+- Read routes, interface addresses, pools, PPP profiles, certificates, OVPN servers, and the relevant firewall path before proposing router changes.
+- Limit writes to clearly named project-owned objects. Stop on name or subnet conflicts and verify every change by RouterOS readback.
+- Do not change global certificate revocation settings, Cloudflare, or reverse-proxy services as part of OpenVPN setup.
 
-## Implemented read-only slice
+## Implemented portal behavior
 
-- Owner-only GET /api/routeros/inventory reads /rest/system/resource, /rest/interface/ovpn-server/server, /rest/ppp/active, /rest/ppp/secret, and /rest/certificate/settings. It best-effort reads `/rest/ip/service/webserver` for the HTTP CRL-serving toggle. OVPN server output is limited to name, enabled state, protocol, port, tunnel mode, TLS version, auth, cipher, configured certificate and PPP profile references, client-certificate policy, and a server-computed portal readiness result. Certificate inventory exposes only `crl-use`, `crl-download`, and `crl-plain` booleans; it does not claim that a CRL URL is reachable.
-- The adapter requires HTTPS, rejects embedded URL credentials and extra URL paths, disables redirects, enforces request timeouts and a response-size cap, verifies certificates, and optionally adds a mounted PEM CA through ROUTEROS_CA_CERT.
-- The PPP secret request uses RouterOS `.proplist` for `.id`, name, service, profile, disabled, and comment; it does not request the password field. The API returns an allowlisted device/server/OpenVPN-user/session projection and does not expose private keys, caller IPs, raw RouterOS responses, or RouterOS errors.
-- The UI polls this endpoint every 15 seconds while the owner session is active. Failed verification is shown as unavailable; it does not report guessed state.
-- The owner dashboard displays the server's read-back mode, TLS version, cipher, auth, certificate reference, PPP profile reference, backend readiness, and whether RouterOS CRL checks are enabled. It does not configure the server or CRL policy.
-- Adding a portal-managed client rereads all OVPN server rows and proceeds only when exactly one listener is enabled and RouterOS confirms a nonblank name, a valid nonzero port, IP mode, TCP or UDP, a configured certificate reference and PPP profile reference, `require-client-certificate=true`, TLS settings that exclude pre-1.2 negotiation, and cipher/auth values accepted by the local profile assembler. Unknown enabled flags, multiple enabled listeners, disabled-only, incomplete settings, and unsupported crypto fail before local account reservation or PPP secret writes. The check confirms configured references, not the existence or validity of their certificate/profile objects, listener reachability, certificate handshake, or client-profile issuance; those remain separate acceptance gates.
-- RouterOS documents REST as HTTPS Basic Auth over the REST wrapper and warns against HTTP; .proplist narrows returned fields; OpenVPN server settings are under /interface/ovpn-server/server, and PPP credentials are held under /ppp secret. See [MikroTik REST API](https://manual.mikrotik.com/docs/developer-guides/rest-api/), [OpenVPN](https://help.mikrotik.com/docs/spaces/ROS/pages/2031655/OpenVPN), and [PPP AAA](https://help.mikrotik.com/docs/spaces/ROS/pages/132350049/PPP%2BAAA).
-- The official [RouterOS certificate guide](https://manual.mikrotik.com/docs/authentication-authorization-accounting/certificates/) documents signing an uploaded CSR with `certificate/sign-certificate-request`, exporting the signed certificate, and removing temporary files. The [REST guide](https://manual.mikrotik.com/docs/developer-guides/rest-api/) documents file reads and policy requirements: file reads require `ftp,test`, while certificate export requires `sensitive`. The REST guide says its examples were verified on RouterOS 7.25, but this flow and the existing user’s policies have not been verified live on the target 7.25.3 router. Do not connect this flow to production until the CA key, permissions, certificate extensions, temporary-file cleanup, and CRL enforcement are read back on the target.
+- Owner-only `GET /api/routeros/inventory` returns a limited view of router resources, OVPN server settings, active OVPN sessions, PPP users, and certificate revocation flags. It excludes PPP passwords, raw RouterOS replies, private keys, and caller addresses.
+- The REST adapter uses HTTPS, rejects embedded URL credentials and extra URL paths, disables redirects, enforces request timeouts and response-size limits, verifies the RouterOS certificate, and can use a mounted CA root.
+- Owner-only user creation creates an OVPN-only PPP secret, reads back its exact name, service, marker, and `.id`, then activates the local account. Local login stores only an Argon2id hash.
+- User deletion is restricted to the exact portal-marked OVPN secret. It disables and verifies the secret, disconnects and verifies active OVPN sessions, rechecks ownership, deletes the secret, and verifies its absence before removing the local account. Uncertain changes remain in `revoking` for retry.
+- Client status is scoped to the signed-in client. Incomplete active-session records fail closed rather than being reported as disconnected.
+- Client profile download requires one unambiguous enabled server that is compatible with the configured host and profile builder. The builder validates the server settings and the public CA certificate, then emits a password-authenticated profile with no client certificate, private key, or embedded password.
+- RouterOS's certificate `ca` field names the issuing certificate; it is not a CA yes/no flag. The profile builder follows that name where available, verifies every certificate fingerprint and signature, validates CA constraints, and falls back to X.509 issuer matching for externally issued certificates.
 
-## Live verification blocker
+## Router OpenVPN prerequisites
 
-The current build environment has no RouterOS REST URL, identity, or CA configured, so a live portal connection is not verified. Historical read-only inspection of the original deployment found no OVPN listener and CRL checking disabled. Each operator must recheck their own router and keep certificate names, addresses, credentials, and runtime state in deployment configuration. The repository contains no production hostname or router identity. The owner inventory reports CRL settings read-only; it does not apply them.
+RouterOS must have one enabled IP-mode OVPN listener, a server certificate whose SAN matches the deployment's `OPENVPN_PUBLIC_HOST`, a PPP profile and client address pool, TLS 1.2, and a supported cipher/authentication pair. For the password-only profile path, set `require-client-certificate=no`. Usernames must fit RouterOS's 27-character limit.
+
+The portal does not automatically create or alter the server, pool, PPP profile, firewall rules, or certificate policy. Each operator must choose a non-overlapping tunnel subnet, matching local address and pool, an existing server certificate for their configured hostname, a listener port/protocol reachable from the internet, and only the LAN routes clients should receive. Apply a reviewed, idempotent RouterOS plan, then verify every field by readback and test a real client connection. Do not broaden firewall access when an existing rule already permits it.
+
+## References
+
+- [RouterOS 7.25 OpenVPN guide](https://manual.mikrotik.com/docs/7.25/virtual-private-networks/openvpn/)
+- [RouterOS 7.25 OVPN server properties](https://manual.mikrotik.com/docs/7.25/cli-reference/interface/ovpn-server/server/)
+- [RouterOS 7.25 PPP AAA](https://manual.mikrotik.com/docs/7.25/authentication-authorization-accounting/ppp-aaa/)
+- [RouterOS 7.25 REST API](https://manual.mikrotik.com/docs/7.25/developer-guides/rest-api/)
