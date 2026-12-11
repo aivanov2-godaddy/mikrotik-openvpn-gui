@@ -33,6 +33,8 @@ use tower_sessions_redis_store::{
 use tracing_subscriber::EnvFilter;
 use zeroize::Zeroizing;
 
+pub mod profile;
+
 const OWNER_EMAIL: &str = "wanted@wanted.sx";
 const SESSION_USER_ID: &str = "user_id";
 const SESSION_ACCOUNT_ID: &str = "account_id";
