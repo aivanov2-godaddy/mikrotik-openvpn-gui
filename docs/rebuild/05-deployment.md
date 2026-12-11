@@ -8,7 +8,7 @@ The project uses two containers: `portal` and private `redis`. SQLite is embedde
 
 RouterOS 7.22 or later can fetch the App catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Configure owner email, one-time setup token, public VPN hostname, and the existing RouterOS REST identity in the App environment. Keep `ROUTEROS_DEVICE_LIFECYCLE_ENABLED=false` for the password-only client profile model. The App publishes only portal TCP port 18888; Redis remains on the App network. Point the operator's existing reverse proxy at `http://<router-lan-address>:18888`. The repository does not change DNS, Cloudflare, certificates, or proxy settings.
 
-The App catalog and Compose file pin a versioned ARM64 portal image. Release changes must update both references to the exact published version; deployment acceptance records the immutable digest.
+The App catalog and Compose file pin immutable registry digests for both the ARM64 portal image and private Redis image. Comments retain their human-readable release versions. When preparing a release, update both portal digests to the exact published manifest and verify the image identity pulled by the target RouterOS architecture.
 
 ## Local ARM64 image
 
