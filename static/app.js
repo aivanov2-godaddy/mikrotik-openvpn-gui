@@ -59,6 +59,7 @@ const messages = {
   vpn_username_invalid: "Use 1–64 letters, numbers, dots, underscores, or hyphens for the username.",
   vpn_email_invalid: "Enter a valid email address.",
   vpn_user_not_found: "That VPN user no longer exists.",
+  vpn_user_devices_active: "Revoke this user's devices before deleting the VPN account.",
   vpn_user_routeros_mismatch: "RouterOS user state changed. No account was deleted; refresh and review it.",
   vpn_user_delete_unverified: "RouterOS could not verify the deletion. The user remains unavailable until state is checked.",
   vpn_user_partial_state: "The RouterOS change needs owner review before this account can be used.",

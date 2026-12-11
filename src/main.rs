@@ -824,6 +824,16 @@ async fn delete_vpn_user(
             "vpn_user_operation_in_progress",
         ));
     }
+    let active_devices: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM vpn_device WHERE account_id = ? AND status <> 'revoked')",
+    )
+    .bind(&account.account_id)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_device_unavailable"))?;
+    if active_devices != 0 {
+        return Err(api_error(StatusCode::CONFLICT, "vpn_user_devices_active"));
+    }
     let Some(routeros) = &state.routeros else {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2328,6 +2338,13 @@ mod tests {
         assert!(stored.0.len() > 20);
         assert_eq!(stored.1, "*1");
         assert_eq!(stored.2, "active");
+        sqlx::query(
+            "INSERT INTO vpn_device (id,account_id,device_name,certificate_id,certificate_fingerprint,status) VALUES ('device-one',?,'Work laptop','cert-one','sha256:test','active')",
+        )
+        .bind(&stored.0)
+        .execute(&database)
+        .await
+        .unwrap();
         let (client_cookie, client_csrf) =
             authenticate(&app, "client-one", "client-password-long").await;
         let client_delete = app
@@ -2345,6 +2362,38 @@ mod tests {
             .unwrap();
         assert_eq!(client_delete.status(), StatusCode::FORBIDDEN);
 
+        let blocked_delete = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/vpn-users/client-one")
+                    .header(header::COOKIE, &owner_cookie)
+                    .header("x-csrf-token", &owner_csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked_delete.status(), StatusCode::CONFLICT);
+        let blocked_body = to_bytes(blocked_delete.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let blocked_json: serde_json::Value = serde_json::from_slice(&blocked_body).unwrap();
+        assert_eq!(blocked_json["error"], "vpn_user_devices_active");
+        assert!(mock_router.operations.lock().await.is_empty());
+        let account_status: String =
+            sqlx::query_scalar("SELECT status FROM vpn_account WHERE account_id = ?")
+                .bind(&stored.0)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(account_status, "active");
+
+        sqlx::query("UPDATE vpn_device SET status = 'revoked' WHERE id = 'device-one'")
+            .execute(&database)
+            .await
+            .unwrap();
         let deleted = app
             .clone()
             .oneshot(
