@@ -310,6 +310,7 @@ struct ReadinessResponse {
     database: &'static str,
     sessions: &'static str,
     routeros_configured: bool,
+    routeros_connected: bool,
 }
 
 #[derive(Serialize)]
@@ -637,7 +638,12 @@ async fn readyz(State(state): State<AppState>) -> impl IntoResponse {
     } else {
         false
     };
-    let is_ready = database_ok && sessions_ok;
+    let routeros_connected = if let Some(routeros) = &state.routeros {
+        routeros.check_connectivity().await.is_ok()
+    } else {
+        false
+    };
+    let is_ready = database_ok && sessions_ok && routeros_connected;
     let code = if is_ready {
         StatusCode::OK
     } else {
@@ -650,6 +656,7 @@ async fn readyz(State(state): State<AppState>) -> impl IntoResponse {
             database: if database_ok { "ok" } else { "unavailable" },
             sessions: if sessions_ok { "ok" } else { "unavailable" },
             routeros_configured: state.routeros.is_some(),
+            routeros_connected,
         }),
     )
 }
@@ -1963,6 +1970,14 @@ async fn create_vpn_user(
             "ovpn_server_not_ready",
         ));
     }
+    let profile_backend = state
+        .device_backend
+        .as_ref()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready"))?;
+    profile_backend
+        .profile_ca_pem(&state.openvpn_public_host)
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready"))?;
     let username = request.username.trim().to_owned();
     let email = request.email.trim().to_ascii_lowercase();
     let account_id = uuid::Uuid::new_v4().to_string();
@@ -2986,6 +3001,21 @@ impl RouterOsClient {
         deserialize_single_routeros_record(value)
     }
 
+    async fn check_connectivity(&self) -> Result<(), ()> {
+        let resource = self
+            .get_single_json::<RouterResource>("system/resource", "board-name")
+            .await?;
+        if resource
+            .model
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty())
+        {
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+
     async fn write_json<T: Serialize>(
         &self,
         method: Method,
@@ -3678,6 +3708,7 @@ mod tests {
         issue_calls: AtomicUsize,
         reconcile_calls: AtomicUsize,
         revoke_calls: AtomicUsize,
+        profile_ca_fail: AtomicBool,
     }
 
     impl DeviceLifecycleBackend for MockDeviceLifecycleBackend {
@@ -3692,7 +3723,13 @@ mod tests {
             &'a self,
             _expected_remote_address: &'a str,
         ) -> DeviceBackendFuture<'a, Result<String, DeviceBackendError>> {
-            Box::pin(async { Ok(std::str::from_utf8(PROFILE_TEST_CA).unwrap().to_owned()) })
+            Box::pin(async move {
+                if self.profile_ca_fail.load(Ordering::SeqCst) {
+                    Err(DeviceBackendError::Unavailable)
+                } else {
+                    Ok(std::str::from_utf8(PROFILE_TEST_CA).unwrap().to_owned())
+                }
+            })
         }
 
         fn issue<'a>(
@@ -3933,6 +3970,10 @@ mod tests {
         axum::Json(state.ovpn_servers.lock().await.clone())
     }
 
+    async fn mock_system_resource() -> impl IntoResponse {
+        axum::Json(json!({"board-name":"RB5009"}))
+    }
+
     async fn mock_list_certificate_settings(
         State(state): State<MockRouterState>,
     ) -> impl IntoResponse {
@@ -4070,6 +4111,7 @@ mod tests {
                 "/rest/interface/ovpn-server/server",
                 get(mock_list_ovpn_servers),
             )
+            .route("/rest/system/resource", get(mock_system_resource))
             .route(
                 "/rest/certificate/settings",
                 get(mock_list_certificate_settings),
@@ -4319,6 +4361,45 @@ mod tests {
         assert_eq!(response.headers()["cache-control"], "no-store");
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(body.as_ref(), br#"{"status":"ok"}"#);
+    }
+
+    #[tokio::test]
+    async fn readiness_reports_database_sessions_and_live_routeros_connectivity() {
+        let (routeros, _, server_task) = start_mock_routeros().await;
+        let (app, _) = test_app_with_router(None, Some(routeros)).await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/readyz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let readiness: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(readiness["database"], "ok");
+        assert_eq!(readiness["sessions"], "unavailable");
+        assert_eq!(readiness["routeros_configured"], true);
+        assert_eq!(readiness["routeros_connected"], true);
+        server_task.abort();
+
+        let (unconfigured_app, _) = test_app(None).await;
+        let response = unconfigured_app
+            .oneshot(
+                Request::builder()
+                    .uri("/readyz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let readiness: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(readiness["routeros_configured"], false);
+        assert_eq!(readiness["routeros_connected"], false);
     }
 
     #[tokio::test]
@@ -5357,10 +5438,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn owner_add_is_rejected_before_routeros_write_when_profile_certificate_is_unverified() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        mock.ovpn_servers.lock().await[0]["require-client-certificate"] = json!("false");
+        let backend = Arc::new(MockDeviceLifecycleBackend::default());
+        backend.profile_ca_fail.store(true, Ordering::SeqCst);
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros), None, Some(backend)).await;
+        let owner_password = test_credential();
+        let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
+            .bind(TEST_OWNER_EMAIL)
+            .bind(owner_hash)
+            .execute(&database)
+            .await
+            .unwrap();
+        let (owner_cookie, owner_csrf) =
+            authenticate(&app, TEST_OWNER_EMAIL, &owner_password).await;
+        let client_password = test_credential();
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/vpn-users")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, owner_cookie)
+                    .header("x-csrf-token", owner_csrf)
+                    .body(Body::from(
+                        json!({
+                            "username":"client-unverified-cert",
+                            "email":"unverified-cert@example.test",
+                            "password":client_password,
+                            "password_confirmation":client_password
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(error["error"], "ovpn_server_not_ready");
+        assert!(mock.secrets.lock().await.is_empty());
+        assert!(mock.operations.lock().await.is_empty());
+        let remaining_accounts: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM vpn_account WHERE username = 'client-unverified-cert'",
+        )
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(remaining_accounts, 0);
+        server_task.abort();
+    }
+
+    #[tokio::test]
     async fn owner_can_add_and_delete_a_client_and_old_sessions_stay_revoked_after_reuse() {
         let (routeros, mock_router, server_task) = start_mock_routeros().await;
         mock_router.ovpn_servers.lock().await[0]["require-client-certificate"] = json!("false");
-        let (app, database) = test_app_with_router(None, Some(routeros.clone())).await;
+        let backend = Arc::new(MockDeviceLifecycleBackend::default());
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros.clone()), None, Some(backend)).await;
         let owner_password = test_credential();
         let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
@@ -5645,7 +5787,9 @@ mod tests {
             "service": "ovpn",
             "uptime": "00:00:30"
         })];
-        let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let backend = Arc::new(MockDeviceLifecycleBackend::default());
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros), None, Some(backend)).await;
         let owner_password = test_credential();
         let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
