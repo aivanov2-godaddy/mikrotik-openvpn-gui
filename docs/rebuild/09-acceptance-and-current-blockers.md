@@ -2,8 +2,8 @@
 
 ## Release checkpoint
 
-- Application baseline: commit `c71d15e9dd59e420b9ddb0bcbefff55f1f0e993c` (PR #1099).
-- GHCR image tag `v2.9.2` resolves to the Linux ARM64 manifest digest `sha256:85c188193d87cda30e13e4f909ebc1211ef614bf23ee3162a35fd32cac3bc972`.
+- Application baseline: commit `6276cdf3fc406db0d3bbd25b4fca13b6ed20ff36` (PR #1103).
+- GHCR image tag `v2.9.3` resolves to the Linux ARM64 manifest digest `sha256:006526850b32966e23c6faf85c9c8a3f7ef840fac4dd707febac020a52ef895b`.
 - The deployment definitions create two services: the portal and private Redis. SQLite is embedded in the portal and persists on `/data`, so no SQL container is required.
 - Runtime domains, owner details, RouterOS access, Redis credentials, and TLS material belong to the operator's deployment environment and must not be committed here.
 
@@ -23,4 +23,4 @@ The OpenVPN CLI handshake validates protocol negotiation and authentication. The
 
 Each operator supplies their own owner email, portal hostname, VPN hostname, RouterOS access, address pool, and network policy through private deployment configuration. The repository has no production domain, router address, certificate, or private deployment evidence. Redis, RouterOS access, setup tokens, CA roots, and TLS keys remain outside Git and images.
 
-The repository does not configure DNS, Cloudflare, or reverse proxies. Operators must point their own proxy to the portal and install a valid certificate for their chosen portal hostname.
+The repository does not configure operator-specific DNS or CDN rules. Direct RouterOS deployments install their chosen portal certificate and route only the portal hostname to the MikroTik listener.
