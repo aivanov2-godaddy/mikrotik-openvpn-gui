@@ -1554,7 +1554,10 @@ async fn revoke_vpn_device(
 
 async fn routeros_crl_ready(routeros: &RouterOsClient) -> bool {
     let settings = routeros
-        .get_json::<Vec<RouterCertificateSettings>>("certificate/settings", "crl-use,crl-download")
+        .get_single_json::<RouterCertificateSettings>(
+            "certificate/settings",
+            "crl-use,crl-download",
+        )
         .await;
     let webserver_settings = routeros
         .get_json::<serde_json::Value>("ip/service/webserver", "crl-plain")
@@ -1563,7 +1566,7 @@ async fn routeros_crl_ready(routeros: &RouterOsClient) -> bool {
     let Ok(settings) = settings else {
         return false;
     };
-    let status = map_certificate_revocation_status(settings, webserver_settings);
+    let status = map_certificate_revocation_status(vec![settings], webserver_settings);
     status.crl_use == Some(true)
         && status.crl_download == Some(true)
         && status.crl_http_enabled == Some(true)
@@ -2760,6 +2763,16 @@ impl RouterOsClient {
         serde_json::from_slice(&bytes).map_err(|_| ())
     }
 
+    async fn get_single_json<T>(&self, resource: &str, properties: &str) -> Result<T, ()>
+    where
+        T: for<'de> Deserialize<'de>,
+    {
+        let value = self
+            .get_json::<serde_json::Value>(resource, properties)
+            .await?;
+        deserialize_single_routeros_record(value)
+    }
+
     async fn write_json<T: Serialize>(
         &self,
         method: Method,
@@ -2834,8 +2847,8 @@ impl RouterOsClient {
     }
 
     async fn read_inventory(&self) -> Result<RouterInventoryResponse, ()> {
-        let (resources, servers, sessions, users, certificate_settings) = tokio::try_join!(
-            self.get_json::<Vec<RouterResource>>(
+        let (resource, servers, sessions, users, certificate_settings) = tokio::try_join!(
+            self.get_single_json::<RouterResource>(
                 "system/resource",
                 "board-name,architecture-name,version,uptime"
             ),
@@ -2848,7 +2861,7 @@ impl RouterOsClient {
                 "ppp/secret",
                 "name,service,profile,disabled,comment"
             ),
-            self.get_json::<Vec<RouterCertificateSettings>>(
+            self.get_single_json::<RouterCertificateSettings>(
                 "certificate/settings",
                 "crl-use,crl-download"
             ),
@@ -2861,11 +2874,11 @@ impl RouterOsClient {
             .await
             .ok();
         map_router_inventory(
-            resources,
+            vec![resource],
             servers,
             sessions,
             users,
-            certificate_settings,
+            vec![certificate_settings],
             webserver_settings,
         )
     }
@@ -3010,6 +3023,20 @@ fn single_routeros_record(value: &serde_json::Value) -> Option<&serde_json::Valu
         serde_json::Value::Array(records) if records.len() == 1 => records.first(),
         _ => None,
     }
+}
+
+fn deserialize_single_routeros_record<T>(value: serde_json::Value) -> Result<T, ()>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    let record = match value {
+        serde_json::Value::Object(object) if !object.is_empty() => {
+            serde_json::Value::Object(object)
+        }
+        serde_json::Value::Array(mut records) if records.len() == 1 => records.remove(0),
+        _ => return Err(()),
+    };
+    serde_json::from_value(record).map_err(|_| ())
 }
 
 fn routeros_json_bool(value: &serde_json::Value) -> Option<bool> {
@@ -6018,6 +6045,30 @@ mod tests {
             .unwrap();
         assert_eq!(inventory.status(), StatusCode::FORBIDDEN);
         server_task.abort();
+    }
+
+    #[test]
+    fn routeros_singleton_response_accepts_object_or_single_item_array() {
+        let resource: super::RouterResource = super::deserialize_single_routeros_record(json!({
+            "board-name": "RB5009UPr+S+",
+            "architecture-name": "arm64",
+            "version": "7.25.3",
+            "uptime": "1d2h"
+        }))
+        .unwrap();
+        assert_eq!(resource.model.as_deref(), Some("RB5009UPr+S+"));
+
+        let settings: super::RouterCertificateSettings =
+            super::deserialize_single_routeros_record(json!([{"crl-use":"yes"}])).unwrap();
+        assert_eq!(settings.crl_use.as_deref(), Some("yes"));
+
+        assert!(
+            super::deserialize_single_routeros_record::<super::RouterResource>(json!([])).is_err()
+        );
+        assert!(
+            super::deserialize_single_routeros_record::<super::RouterResource>(json!([{}, {}]))
+                .is_err()
+        );
     }
 
     #[test]
