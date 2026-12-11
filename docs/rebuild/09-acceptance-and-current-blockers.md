@@ -24,7 +24,7 @@
 
 ## Current source state
 
-The current `main` checkpoint is `9629a6f47b6fcbadc6e9d4fb250cebf3e71224ec` (PR #1094). That PR exposes optional RouterOS and mounted-secret settings in the RouterOS app catalog; its ARM64 build, Rust checks, and CodeQL checks passed before merge. The repository remains generic: owner identity, RouterOS access, public VPN hostname, and secret file paths are deployment configuration.
+The current `main` checkpoint is `24489565591273f3c319031d8d9cf9707e475575` (PR #1096), following PR #1094. PR #1096 adds an optional private RouterOS connect address while keeping the HTTPS hostname and certificate validation intact. Both changes passed their ARM64, Rust, and CodeQL checks before merge. The repository remains generic: owner identity, RouterOS access, public VPN hostname, and secret file paths are deployment configuration.
 
 The application has owner/client authentication, Redis-backed sessions, persistent SQLite metadata, owner-only RouterOS inventory, managed OVPN user add/delete readback, client-scoped status and device lists, encrypted profile storage, and profile validation. Production still has no RouterOS device-issuance/revocation backend configured, so new client certificates and downloadable profiles are not production-ready.
 

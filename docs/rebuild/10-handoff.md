@@ -9,9 +9,9 @@ The public repository should let another operator clone the same app and configu
 ## Repository checkpoint
 
 - Canonical source: https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui
-- Current `main` checkpoint: `9629a6f47b6fcbadc6e9d4fb250cebf3e71224ec` (PR #1094).
+- Current `main` checkpoint: `24489565591273f3c319031d8d9cf9707e475575` (PR #1096; private RouterOS connect-address support).
 - Issue #1077 tracks the rebuild. Fetch current `main` and inspect the active branch before changing or publishing source.
-- PR #1094 passed the ARM64 build, Rust checks, and CodeQL checks before merge. Its app catalog exposes optional RouterOS access and read-only mounted secret-file settings.
+- PRs #1094 and #1096 passed the ARM64 build, Rust checks, and CodeQL checks before merge. The app catalog exposes optional RouterOS access and mounted-secret settings, and the portal can pin HTTPS connections to a private router address while validating the configured hostname.
 
 ## Deployment and safety requirements
 

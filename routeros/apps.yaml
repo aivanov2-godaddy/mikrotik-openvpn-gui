@@ -13,7 +13,7 @@
         - "6379"
       restart: unless-stopped
     portal:
-      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.8.0
+      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.9.0
       container_name: mikrotik-openvpn-gui
       depends_on:
         - redis
