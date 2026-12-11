@@ -18,10 +18,9 @@
         </svg>
         <span class="brand-copy"><strong>MikroTik</strong><small>VPN PORTAL</small></span>
       </a>
-      <div class="workspace-select" aria-label="Workspace">
+      <div class="workspace-select" aria-label="Workspace OpenVPN">
         <span>Workspace:</span>
-        <strong>RB5009</strong>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        <strong>OpenVPN</strong>
       </div>
       <div class="topbar-actions">
         <div class="router-label" aria-label="Router model RB5009">
@@ -38,7 +37,6 @@
 
     <main class="application" id="application">
       <aside class="sidebar" id="sidebar" aria-label="Portal navigation" hidden>
-        <div class="sidebar-caption">MENU</div>
         <nav class="sidebar-nav" id="sidebar-nav">
           <button class="nav-item is-active" type="button" data-view="overview" aria-current="page">
             <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M2.5 7.5h15M6 5.5h.01M9 5.5h.01"/></svg>
@@ -130,6 +128,10 @@
             </div>
             <span class="toolbar-spacer"></span>
             <span class="toolbar-hint" id="toolbar-hint">Router summary</span>
+            <button class="action-button" id="add-user-button" type="button" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+              <span>Add user</span>
+            </button>
           </div>
           <div class="portal-notice" id="portal-notice" role="status" data-state="unknown">
             <span class="notice-led" aria-hidden="true"></span>
@@ -157,16 +159,6 @@
             </section>
 
             <section class="view-panel" id="users-panel" data-view-panel="users" hidden>
-              <div class="users-heading">
-                <div>
-                  <h2>VPN users</h2>
-                  <span>Live RouterOS list</span>
-                </div>
-                <button class="action-button" id="add-user-button" type="button">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
-                  <span>Add user</span>
-                </button>
-              </div>
               <form class="user-form" id="user-form" hidden>
                 <div class="user-form-grid">
                   <label>Username<input name="username" type="text" autocomplete="off" minlength="1" maxlength="64" pattern="[A-Za-z0-9._-]+" required></label>
@@ -194,7 +186,10 @@
 
     <footer class="statusbar">
       <span class="statusbar-brand">VPN PORTAL</span>
-      <span class="statusbar-message" id="footer-status">MikroTik RouterOS</span>
+      <span class="statusbar-message" id="footer-status" data-state="unknown">
+        <span class="statusbar-led" aria-hidden="true"></span>
+        <span id="footer-status-copy">Router status not checked</span>
+      </span>
     </footer>
     <script src="/app.js" defer></script>
   </body>

@@ -25,6 +25,8 @@ const sidebarStatusLabel = document.querySelector("#sidebar-status-label");
 const userCount = document.querySelector("#user-count");
 const portalNotice = document.querySelector("#portal-notice");
 const routerLed = document.querySelector(".router-led");
+const footerStatus = document.querySelector("#footer-status");
+const footerStatusCopy = document.querySelector("#footer-status-copy");
 const viewPanels = document.querySelectorAll("[data-view-panel]");
 const viewButtons = document.querySelectorAll("[data-view]");
 const addUserButton = document.querySelector("#add-user-button");
@@ -98,6 +100,7 @@ function setActiveView(view) {
   const isUsers = view === "users";
   viewTitle.textContent = isUsers ? "VPN users" : "Overview";
   toolbarHint.textContent = isUsers ? "Live RouterOS list" : "Router summary";
+  addUserButton.hidden = !isUsers;
 }
 
 for (const button of viewButtons) {
@@ -108,6 +111,11 @@ function setRouterState(state, label) {
   sidebarStatus.dataset.state = state;
   sidebarStatusLabel.textContent = label;
   routerLed.dataset.state = state;
+}
+
+function setFooterStatus(state, message) {
+  footerStatus.dataset.state = state;
+  footerStatusCopy.textContent = message;
 }
 
 async function initializePortal() {
@@ -130,6 +138,7 @@ async function initializePortal() {
   setFormEnabled(signInForm, false);
   setFormEnabled(setupForm, false);
   setStatus("Checking portal status…");
+  setFooterStatus("unknown", "Portal status checking");
 
   try {
     const setupResponse = await fetch("/api/setup", { cache: "no-store" });
@@ -189,6 +198,7 @@ function showPortal(session) {
   noticeCopy.textContent = isOwner
     ? "Reading router status securely."
     : "Checking your OpenVPN connection status.";
+  setFooterStatus("unknown", isOwner ? "Router status checking" : "VPN status checking");
 }
 
 async function refreshClientStatus() {
@@ -206,15 +216,18 @@ async function refreshClientStatus() {
       noticeCopy.textContent = status.uptime
         ? "Connected for " + status.uptime + ". Checked just now."
         : "Your OpenVPN connection is active. Checked just now.";
+      setFooterStatus("ready", status.uptime ? "VPN connected · " + status.uptime : "VPN connected");
     } else {
       noticeTitle.textContent = "VPN not connected";
       portalNotice.dataset.state = "ready";
       noticeCopy.textContent = "No active OpenVPN connection for this account. Checked just now.";
+      setFooterStatus("ready", "VPN not connected · checked just now");
     }
   } catch {
     noticeTitle.textContent = "VPN status unavailable";
     portalNotice.dataset.state = "error";
     noticeCopy.textContent = "Your connection could not be verified. Try again shortly.";
+    setFooterStatus("error", "VPN status unavailable · unverified");
   }
 }
 
@@ -291,6 +304,9 @@ async function refreshInventory() {
     portalNotice.dataset.state = "ready";
     setRouterState("ready", "RouterOS connected");
     noticeCopy.textContent = "Status checked just now.";
+    const model = router.model || "MikroTik router";
+    const version = router.version || "RouterOS version unknown";
+    setFooterStatus("ready", model + " · " + version + " · status current");
     routerSummary.hidden = false;
   } catch {
     routerSummary.hidden = true;
@@ -298,6 +314,7 @@ async function refreshInventory() {
     portalNotice.dataset.state = "error";
     setRouterState("error", "RouterOS unavailable");
     noticeCopy.textContent = "The router could not be verified. User management stays unavailable until a secure connection is restored.";
+    setFooterStatus("error", "RouterOS unavailable · state unverified");
   }
 }
 

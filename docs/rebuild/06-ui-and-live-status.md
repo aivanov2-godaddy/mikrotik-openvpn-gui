@@ -15,6 +15,7 @@
 
 ## Current UI checkpoint
 
-- The authenticated owner workspace now follows the supplied WinBox reference: charcoal surfaces, compact top/workspace bars, icon sidebar, open-section tabs, a short action toolbar, and dense bordered RouterOS-style tables. Overview and VPN users are separate, working navigation views; the client sees a focused connection-status page.
-- A local, loopback-only mock preview rendered sign-in, client status, owner overview, and the VPN users list. Owner tab navigation worked and the browser console had no errors. This verifies these views with synthetic data; mobile-device rendering and comparison against the live portal are still pending.
+- The authenticated owner workspace follows the supplied WinBox reference: a compact MikroTik wordmark/header, charcoal surfaces, icon sidebar, open-section tabs, restrained action toolbar, dense RouterOS-style tables, and a bottom status bar. The workspace selector names the OpenVPN workspace and the router identity appears once.
+- A local, loopback-only preview rendered the owner overview and VPN user table with synthetic RouterOS data at a 1440px desktop viewport and a 320px narrow viewport. The sidebar collapses on narrow screens so the view tabs remain the single visible navigation row; the 320px document width matched the viewport width, and the browser console had no errors. This is synthetic-data browser evidence, not a physical-device or live-portal acceptance.
+- The owner toolbar shows the current section once and places the primary Add user action alongside it. The bottom status bar reports router/version details only after a successful inventory response; failures are labeled unverified. The client still sees a focused connection-status page.
 - A dedicated SVG favicon uses the router mark and accent color.
