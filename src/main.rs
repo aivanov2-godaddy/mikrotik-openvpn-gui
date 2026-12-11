@@ -4122,8 +4122,8 @@ mod tests {
             }),
         ];
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
-        let owner_password = "owner-test-password-long";
-        let owner_hash = hash_password(Zeroizing::new(owner_password.to_owned()))
+        let owner_password = test_credential();
+        let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
             .unwrap();
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
@@ -4132,7 +4132,8 @@ mod tests {
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, owner_password).await;
+        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, &owner_password).await;
+        let client_password = test_credential();
 
         let response = app
             .oneshot(
@@ -4146,8 +4147,8 @@ mod tests {
                         json!({
                             "username":"client-not-ready",
                             "email":"not-ready@example.test",
-                            "password":"client-password-long",
-                            "password_confirmation":"client-password-long"
+                            "password":client_password,
+                            "password_confirmation":client_password
                         })
                         .to_string(),
                     ))
@@ -4175,8 +4176,8 @@ mod tests {
     async fn owner_can_add_and_delete_a_client_and_old_sessions_stay_revoked_after_reuse() {
         let (routeros, mock_router, server_task) = start_mock_routeros().await;
         let (app, database) = test_app_with_router(None, Some(routeros.clone())).await;
-        let owner_password = "owner-test-password-long";
-        let owner_hash = hash_password(Zeroizing::new(owner_password.to_owned()))
+        let owner_password = test_credential();
+        let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
             .unwrap();
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
@@ -4185,7 +4186,8 @@ mod tests {
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, owner_password).await;
+        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, &owner_password).await;
+        let client_password = test_credential();
 
         let create = |password: &str, email: &str| {
             Request::builder()
@@ -4207,12 +4209,12 @@ mod tests {
         };
         let created = app
             .clone()
-            .oneshot(create("client-password-long", "client@example.test"))
+            .oneshot(create(&client_password, "client@example.test"))
             .await
             .unwrap();
         assert_eq!(created.status(), StatusCode::CREATED);
         let created_body = to_bytes(created.into_body(), usize::MAX).await.unwrap();
-        assert!(!String::from_utf8_lossy(&created_body).contains("client-password-long"));
+        assert!(!String::from_utf8_lossy(&created_body).contains(&client_password));
         let stored = sqlx::query_as::<_, (String, String, String)>(
             "SELECT account_id, routeros_id, status FROM vpn_account WHERE username = 'client-one'",
         )
@@ -4237,8 +4239,7 @@ mod tests {
         .execute(&database)
         .await
         .unwrap();
-        let (client_cookie, client_csrf) =
-            authenticate(&app, "client-one", "client-password-long").await;
+        let (client_cookie, client_csrf) = authenticate(&app, "client-one", &client_password).await;
         let client_delete = app
             .clone()
             .oneshot(
@@ -4314,7 +4315,7 @@ mod tests {
 
         let recreated = app
             .clone()
-            .oneshot(create("new-client-password-long", "client@example.test"))
+            .oneshot(create(&test_credential(), "client@example.test"))
             .await
             .unwrap();
         assert_eq!(recreated.status(), StatusCode::CREATED);
@@ -4382,8 +4383,8 @@ mod tests {
         let (routeros, mock_router, server_task) = start_mock_routeros().await;
         *mock_router.fail_create_after_save.lock().await = true;
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
-        let owner_password = "owner-test-password-long";
-        let owner_hash = hash_password(Zeroizing::new(owner_password.to_owned()))
+        let owner_password = test_credential();
+        let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
             .unwrap();
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
@@ -4392,7 +4393,8 @@ mod tests {
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, owner_password).await;
+        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, &owner_password).await;
+        let client_password = test_credential();
         let response = app
             .oneshot(
                 Request::builder()
@@ -4405,8 +4407,8 @@ mod tests {
                         serde_json::json!({
                             "username":"client-timeout",
                             "email":"timeout@example.test",
-                            "password":"client-password-long",
-                            "password_confirmation":"client-password-long"
+                            "password":client_password,
+                            "password_confirmation":client_password
                         })
                         .to_string(),
                     ))
@@ -4469,11 +4471,12 @@ mod tests {
 
     #[test]
     fn client_email_cannot_reuse_the_owner_sign_in_identity() {
+        let password = test_credential();
         let request = CreateVpnUserRequest {
             username: "client-one".to_owned(),
             email: "WANTED@WANTED.SX".to_owned(),
-            password: Zeroizing::new("client-password-long".to_owned()),
-            password_confirmation: Zeroizing::new("client-password-long".to_owned()),
+            password: Zeroizing::new(password.clone()),
+            password_confirmation: Zeroizing::new(password),
         };
         let (status, error) = validate_vpn_user_request(&request).unwrap_err();
         assert_eq!(status, StatusCode::CONFLICT);
@@ -4485,7 +4488,8 @@ mod tests {
         let (routeros, mock, server_task) = start_mock_routeros().await;
         add_mock_managed_vpn_user(&mock, "client-one", "*1", "account-one", "true").await;
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
-        let password_hash = hash_password(Zeroizing::new("client-password-long".to_owned()))
+        let client_password = test_credential();
+        let password_hash = hash_password(Zeroizing::new(client_password.clone()))
             .await
             .expect("client password hash");
         sqlx::query(
@@ -4528,7 +4532,7 @@ mod tests {
                     .body(Body::from(
                         json!({
                             "identity":"client-one",
-                            "password":"client-password-long"
+                            "password":client_password
                         })
                         .to_string(),
                     ))
@@ -4552,11 +4556,12 @@ mod tests {
             json!({"name":"client-one","service":"pppoe","uptime":"00:45:00"}),
         ];
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let client_password = test_credential();
         for (username, email, account_id) in [
             ("client-one", "one@example.test", "account-one"),
             ("client-two", "two@example.test", "account-two"),
         ] {
-            let password_hash = hash_password(Zeroizing::new("client-password-long".to_owned()))
+            let password_hash = hash_password(Zeroizing::new(client_password.clone()))
                 .await
                 .expect("client password hash");
             sqlx::query(
@@ -4573,7 +4578,7 @@ mod tests {
             add_mock_managed_vpn_user(&mock, username, "*1", account_id, "false").await;
         }
 
-        let (client_cookie, _) = authenticate(&app, "client-one", "client-password-long").await;
+        let (client_cookie, _) = authenticate(&app, "client-one", &client_password).await;
         let response = app
             .clone()
             .oneshot(
@@ -4644,11 +4649,12 @@ mod tests {
     async fn client_device_list_is_bound_to_active_session_account() {
         let (routeros, mock, server_task) = start_mock_routeros().await;
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let client_password = test_credential();
         for (username, email, account_id) in [
             ("client-one", "one@example.test", "account-one"),
             ("client-two", "two@example.test", "account-two"),
         ] {
-            let password_hash = hash_password(Zeroizing::new("client-password-long".to_owned()))
+            let password_hash = hash_password(Zeroizing::new(client_password.clone()))
                 .await
                 .expect("client password hash");
             sqlx::query(
@@ -4697,7 +4703,7 @@ mod tests {
             .unwrap();
         assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 
-        let (client_one_cookie, _) = authenticate(&app, "client-one", "client-password-long").await;
+        let (client_one_cookie, _) = authenticate(&app, "client-one", &client_password).await;
         let response = app
             .clone()
             .oneshot(
@@ -4723,7 +4729,8 @@ mod tests {
         assert!(!body_text.contains("router-cert-one"));
         assert!(!body_text.contains("sha256:test"));
 
-        let owner_password_hash = hash_password(Zeroizing::new("owner-password-long".to_owned()))
+        let owner_password = test_credential();
+        let owner_password_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
             .expect("owner password hash");
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
@@ -4732,8 +4739,7 @@ mod tests {
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, _) =
-            authenticate(&app, "owner@example.test", "owner-password-long").await;
+        let (owner_cookie, _) = authenticate(&app, "owner@example.test", &owner_password).await;
         let owner_response = app
             .clone()
             .oneshot(
@@ -4747,7 +4753,7 @@ mod tests {
             .unwrap();
         assert_eq!(owner_response.status(), StatusCode::FORBIDDEN);
 
-        let (client_two_cookie, _) = authenticate(&app, "client-two", "client-password-long").await;
+        let (client_two_cookie, _) = authenticate(&app, "client-two", &client_password).await;
         let response = app
             .clone()
             .oneshot(
