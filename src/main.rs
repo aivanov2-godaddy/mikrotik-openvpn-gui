@@ -5827,6 +5827,10 @@ mod tests {
         *mock.active_sessions.lock().await =
             vec![json!({"name":"client-one","service":"ovpn","uptime":"00:00:10"})];
         assert!(routeros.read_active_sessions().await.is_err());
+        assert_eq!(
+            routeros.disconnect_openvpn_sessions("client-one").await,
+            Err(())
+        );
         server_task.abort();
     }
 
