@@ -38,4 +38,5 @@ x509-parser = { version = "0.18.1", default-features = false, features = ["verif
 zeroize = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 tower = { version = "0.5", features = ["util"] }
