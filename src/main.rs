@@ -590,6 +590,16 @@ async fn create_vpn_user(
             "routeros_unavailable",
         ));
     };
+    let ovpn_servers = routeros
+        .read_ovpn_servers()
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    if select_ovpn_server(&ovpn_servers).is_none() {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ovpn_server_not_ready",
+        ));
+    }
     let username = request.username.trim().to_owned();
     let email = request.email.trim().to_ascii_lowercase();
     let account_id = uuid::Uuid::new_v4().to_string();
@@ -1438,6 +1448,14 @@ impl RouterOsClient {
         self.get_json("ppp/active", "name,service,uptime").await
     }
 
+    async fn read_ovpn_servers(&self) -> Result<Vec<RouterOpenVpnServer>, ()> {
+        self.get_json(
+            "interface/ovpn-server/server",
+            "name,disabled,protocol,port,require-client-certificate",
+        )
+        .await
+    }
+
     async fn create_ppp_secret(
         &self,
         username: &str,
@@ -1482,6 +1500,34 @@ impl RouterOsClient {
         )?;
         map_router_inventory(resources, servers, sessions, users)
     }
+}
+
+fn select_ovpn_server(servers: &[RouterOpenVpnServer]) -> Option<&RouterOpenVpnServer> {
+    let mut enabled = servers
+        .iter()
+        .filter(|server| server.disabled.as_deref().and_then(parse_routeros_bool) == Some(false));
+    let server = enabled.next()?;
+    if enabled.next().is_some()
+        || servers.iter().any(|server| {
+            server
+                .disabled
+                .as_deref()
+                .and_then(parse_routeros_bool)
+                .is_none()
+        })
+        || server
+            .name
+            .as_deref()
+            .is_none_or(|name| name.trim().is_empty())
+        || server
+            .require_client_certificate
+            .as_deref()
+            .and_then(parse_routeros_bool)
+            != Some(true)
+    {
+        return None;
+    }
+    Some(server)
 }
 
 async fn cleanup_marked_secrets(
@@ -1699,6 +1745,7 @@ mod tests {
     struct MockRouterState {
         secrets: Arc<Mutex<Vec<serde_json::Value>>>,
         active_sessions: Arc<Mutex<Vec<serde_json::Value>>>,
+        ovpn_servers: Arc<Mutex<Vec<serde_json::Value>>>,
         next_id: Arc<Mutex<u64>>,
         operations: Arc<Mutex<Vec<String>>>,
         fail_create_after_save: Arc<Mutex<bool>>,
@@ -1710,6 +1757,10 @@ mod tests {
 
     async fn mock_list_active_sessions(State(state): State<MockRouterState>) -> impl IntoResponse {
         axum::Json(state.active_sessions.lock().await.clone())
+    }
+
+    async fn mock_list_ovpn_servers(State(state): State<MockRouterState>) -> impl IntoResponse {
+        axum::Json(state.ovpn_servers.lock().await.clone())
     }
 
     async fn mock_create_secret(
@@ -1759,11 +1810,22 @@ mod tests {
 
     async fn start_mock_routeros() -> (Arc<RouterOsClient>, MockRouterState, JoinHandle<()>) {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let state = MockRouterState::default();
+        let state = MockRouterState {
+            ovpn_servers: Arc::new(Mutex::new(vec![json!({
+                "name": "ovpn-main",
+                "disabled": "false",
+                "require-client-certificate": "true"
+            })])),
+            ..MockRouterState::default()
+        };
         let service = axum::Router::new()
             .route(
                 "/rest/ppp/secret",
                 get(mock_list_secrets).put(mock_create_secret),
+            )
+            .route(
+                "/rest/interface/ovpn-server/server",
+                get(mock_list_ovpn_servers),
             )
             .route("/rest/ppp/active", get(mock_list_active_sessions))
             .route("/rest/ppp/secret/{id}", delete(mock_delete_secret))
@@ -2044,6 +2106,110 @@ mod tests {
         assert!(!super::valid_email("client..name@example.test"));
         assert!(!super::valid_email("client@-example.test"));
         assert!(!super::valid_email("client @example.test"));
+    }
+
+    #[test]
+    fn ovpn_server_selection_requires_one_unambiguous_enabled_certificate_server() {
+        let cases = [
+            (json!([]), false),
+            (
+                json!([{"name":"disabled","disabled":"true","require-client-certificate":"true"}]),
+                false,
+            ),
+            (
+                json!([{"name":"main","disabled":"false","require-client-certificate":"true"},{"name":"old","disabled":"true","require-client-certificate":"false"}]),
+                true,
+            ),
+            (
+                json!([{"name":"main","disabled":"false","require-client-certificate":"true"},{"name":"legacy","disabled":"false","require-client-certificate":"false"}]),
+                false,
+            ),
+            (
+                json!([{"name":"main","disabled":"false","require-client-certificate":"true"},{"name":"second","disabled":"false","require-client-certificate":"true"}]),
+                false,
+            ),
+            (
+                json!([{"name":"main","require-client-certificate":"true"}]),
+                false,
+            ),
+            (
+                json!([{"disabled":"false","require-client-certificate":"true"}]),
+                false,
+            ),
+        ];
+        for (value, expected_ready) in cases {
+            let servers: Vec<super::RouterOpenVpnServer> =
+                serde_json::from_value(value).expect("valid RouterOS server fixture");
+            assert_eq!(
+                super::select_ovpn_server(&servers).is_some(),
+                expected_ready
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn owner_add_is_rejected_before_routeros_write_when_server_is_not_ready() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        *mock.ovpn_servers.lock().await = vec![
+            json!({
+                "name": "ovpn-main",
+                "disabled": "false",
+                "require-client-certificate": "true"
+            }),
+            json!({
+                "name": "legacy-password-server",
+                "disabled": "false",
+                "require-client-certificate": "false"
+            }),
+        ];
+        let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let owner_password = "owner-test-password-long";
+        let owner_hash = hash_password(Zeroizing::new(owner_password.to_owned()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
+            .bind(OWNER_EMAIL)
+            .bind(owner_hash)
+            .execute(&database)
+            .await
+            .unwrap();
+        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, owner_password).await;
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/vpn-users")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, owner_cookie)
+                    .header("x-csrf-token", owner_csrf)
+                    .body(Body::from(
+                        json!({
+                            "username":"client-not-ready",
+                            "email":"not-ready@example.test",
+                            "password":"client-password-long",
+                            "password_confirmation":"client-password-long"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(error["error"], "ovpn_server_not_ready");
+        assert!(mock.secrets.lock().await.is_empty());
+        assert!(mock.operations.lock().await.is_empty());
+        let remaining_accounts: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM vpn_account WHERE username = 'client-not-ready'",
+        )
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(remaining_accounts, 0);
+        server_task.abort();
     }
 
     #[tokio::test]

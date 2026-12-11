@@ -12,6 +12,7 @@ const routerModel = document.querySelector("#router-model");
 const routerVersion = document.querySelector("#router-version");
 const routerUptime = document.querySelector("#router-uptime");
 const serverList = document.querySelector("#server-list");
+const serverReadiness = document.querySelector("#server-readiness");
 const userList = document.querySelector("#user-list");
 const sessionCount = document.querySelector("#session-count");
 const sidebar = document.querySelector("#sidebar");
@@ -37,6 +38,7 @@ let csrfToken = null;
 let inventoryTimer = null;
 let activeView = "overview";
 let currentRole = null;
+let ovpnServerReady = false;
 
 const messages = {
   credentials_invalid: "Email, username, or password is incorrect.",
@@ -58,6 +60,7 @@ const messages = {
   vpn_user_delete_unverified: "RouterOS could not verify the deletion. The user remains unavailable until state is checked.",
   vpn_user_partial_state: "The RouterOS change needs owner review before this account can be used.",
   vpn_user_operation_in_progress: "Another operation is already changing this user. Try again shortly.",
+  ovpn_server_not_ready: "No enabled OpenVPN server requires a client certificate. No VPN user was created.",
   routeros_readback_failed: "RouterOS did not confirm the new user. The portal did not report success.",
   vpn_user_unavailable: "The VPN user could not be saved. Try again after checking the router.",
   routeros_unavailable: "RouterOS is unavailable. No verified change was made.",
@@ -101,6 +104,28 @@ function setActiveView(view) {
   viewTitle.textContent = isUsers ? "VPN users" : "Overview";
   toolbarHint.textContent = isUsers ? "Live RouterOS list" : "Router summary";
   addUserButton.hidden = !isUsers;
+  addUserButton.disabled = isUsers && !ovpnServerReady;
+}
+
+function setServerReadiness(ready, label, state, message) {
+  ovpnServerReady = ready;
+  addUserButton.disabled = currentRole === "owner" && activeView === "users" && !ready;
+  addUserButton.title = ready ? "" : message;
+  serverReadiness.textContent = label;
+  serverReadiness.dataset.state = state;
+  if (!ready && currentRole === "owner") {
+    if (!userForm.hidden) {
+      userForm.reset();
+      userForm.hidden = true;
+      addUserButton.hidden = false;
+      setFormEnabled(userForm, true);
+    }
+    setUsersStatus(message, "error");
+    usersStatus.dataset.readiness = "blocked";
+  } else if (ready && usersStatus.dataset.readiness === "blocked") {
+    setUsersStatus("");
+    delete usersStatus.dataset.readiness;
+  }
 }
 
 for (const button of viewButtons) {
@@ -246,6 +271,32 @@ async function refreshInventory() {
     routerUptime.textContent = router.uptime || "Unknown";
     serverList.replaceChildren();
     const servers = Array.isArray(inventory.ovpn_servers) ? inventory.ovpn_servers : [];
+    const enabledServers = servers.filter(server => server.enabled === true);
+    const hasUnknownServerState = servers.some(server => server.enabled !== true && server.enabled !== false);
+    const selectedServer = enabledServers.length === 1 ? enabledServers[0] : null;
+    const readyServer = !hasUnknownServerState
+      && selectedServer !== null
+      && typeof selectedServer.name === "string"
+      && selectedServer.name.trim() !== ""
+      && selectedServer.requires_client_certificate === true;
+    const readinessLabel = servers.length === 0
+      ? "Not configured"
+      : hasUnknownServerState
+        ? "Unknown"
+        : enabledServers.length > 1
+          ? "Multiple enabled"
+          : enabledServers.length === 0
+            ? "Disabled"
+            : selectedServer.requires_client_certificate === false
+              ? "Client cert off"
+              : readyServer
+                ? "Ready"
+                : "Unknown";
+    const readinessState = readyServer ? "ready" : hasUnknownServerState || readinessLabel === "Unknown" ? "unknown" : "blocked";
+    const readinessMessage = servers.length === 0
+      ? "No OpenVPN server is configured. Add user is unavailable until RouterOS has one enabled server that requires client certificates."
+      : "Add user is unavailable until RouterOS confirms exactly one enabled OpenVPN server that requires client certificates.";
+    setServerReadiness(readyServer, readinessLabel, readinessState, readinessMessage);
     if (servers.length === 0) {
       const item = document.createElement("li");
       item.textContent = "No OpenVPN server is configured.";
@@ -255,7 +306,12 @@ async function refreshInventory() {
         const item = document.createElement("li");
         const state = server.enabled === true ? "Enabled" : server.enabled === false ? "Disabled" : "State unknown";
         const endpoint = [server.protocol, server.port].filter(Boolean).join(" · ");
-        item.textContent = [server.name || "OpenVPN", state, endpoint].filter(Boolean).join(" — ");
+        const certificatePolicy = server.requires_client_certificate === true
+          ? "Client certificate required"
+          : server.requires_client_certificate === false
+            ? "Client certificate not required"
+            : "Certificate policy unknown";
+        item.textContent = [server.name || "OpenVPN", state, endpoint, certificatePolicy].filter(Boolean).join(" — ");
         serverList.append(item);
       }
     }
@@ -309,6 +365,7 @@ async function refreshInventory() {
     setFooterStatus("ready", model + " · " + version + " · status current");
     routerSummary.hidden = false;
   } catch {
+    setServerReadiness(false, "Unknown", "unknown", "OpenVPN server readiness could not be verified.");
     routerSummary.hidden = true;
     noticeTitle.textContent = "RouterOS connection unavailable";
     portalNotice.dataset.state = "error";

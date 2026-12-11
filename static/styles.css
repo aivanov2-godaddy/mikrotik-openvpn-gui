@@ -123,6 +123,10 @@ body.owner-mode .portal-heading { display: none; }
 .session-count { margin: 13px 0 0; color: #97a5ae; font-size: 10px; }
 .action-button { border-color: #168acb; background: #167db9; color: #fff; }
 .action-button:hover, .primary-button:hover { border-color: #35a9eb; background: #168acb; }
+.action-button:disabled { border-color: #3b4852; background: #252f37; color: #788791; cursor: not-allowed; }
+.server-readiness { margin-left: auto; padding: 3px 7px; border: 1px solid #53616b; border-radius: 2px; color: #b7c1c8; font-size: 10px; font-weight: 600; }
+.server-readiness[data-state="ready"] { border-color: #377c5d; color: #83d2aa; }
+.server-readiness[data-state="blocked"] { border-color: #8a6940; color: #e4bd7f; }
 .primary-button { border-color: #168acb; background: #167db9; color: #fff; }
 .secondary-button { background: #2a3741; }
 .delete-button { min-height: 27px; border-color: #704249; background: #3c2a30; color: #ff9aa0; }
