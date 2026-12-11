@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <meta name="theme-color" content="#202a32">
+    <title>VPN Portal · MikroTik RouterOS</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="VPN Portal home">
+        <svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M4 10.5 16 4l12 6.5v11L16 28 4 21.5z" />
+          <path d="M10 13.5h12M10 18.5h8" />
+        </svg>
+        <span class="brand-copy"><strong>MikroTik</strong><small>VPN PORTAL</small></span>
+      </a>
+      <div class="workspace-select" aria-label="Workspace OpenVPN">
+        <span>Workspace:</span>
+        <strong>OpenVPN</strong>
+      </div>
+      <div class="topbar-actions">
+        <div class="router-label" aria-label="Router model RB5009">
+          <span class="router-led" aria-hidden="true"></span>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><path d="M5.5 8h9M5.5 11h5M14.5 12h.01"/></svg>
+          <span>RB5009</span>
+        </div>
+        <button class="signout-button" id="signout-button" type="button" aria-label="Sign out" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3.5H4.5v13H8M11 6l4 4-4 4M7 10h8"/></svg>
+          <span>Sign out</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="application" id="application">
+      <aside class="sidebar" id="sidebar" aria-label="Portal navigation" hidden>
+        <nav class="sidebar-nav" id="sidebar-nav">
+          <button class="nav-item is-active" type="button" data-view="overview" aria-current="page">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M2.5 7.5h15M6 5.5h.01M9 5.5h.01"/></svg>
+            <span>Overview</span>
+          </button>
+          <button class="nav-item" type="button" data-view="users">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="7" r="3"/><path d="M2.5 16a4.5 4.5 0 0 1 9 0M14 6h3.5M14 10h3.5M14 14h3.5"/></svg>
+            <span>VPN users</span>
+          </button>
+        </nav>
+        <div class="sidebar-bottom" id="sidebar-status" data-state="unknown">
+          <span class="sidebar-led" aria-hidden="true"></span>
+          <span id="sidebar-status-label">RouterOS not checked</span>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <section class="login-card" id="auth-card" aria-labelledby="page-title">
+          <div class="card-heading">
+            <span class="access-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z"/><path d="M12 14v3"/></svg>
+            </span>
+            <div>
+              <p class="eyebrow">SECURE ACCESS</p>
+              <h1 id="page-title">Sign in</h1>
+            </div>
+          </div>
+          <p class="intro">Manage VPN users and access for your MikroTik router.</p>
+
+          <form class="signin-form" id="signin-form" aria-describedby="setup-status" hidden>
+            <label for="identity">Email or username</label>
+            <div class="field-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1z"/></svg>
+              <input id="identity" name="identity" type="text" autocomplete="username" placeholder="Enter your email or username" required>
+            </div>
+            <label for="password">Password</label>
+            <div class="field-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg>
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+            </div>
+            <button type="submit"><span>Sign in</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h12M10 4.5l5.5 5.5-5.5 5.5"/></svg></button>
+          </form>
+
+          <form class="signin-form" id="setup-form" aria-describedby="setup-status" hidden>
+            <label for="setup-token">One-time setup token</label>
+            <div class="field-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg>
+              <input id="setup-token" name="token" type="password" autocomplete="off" placeholder="Enter the setup token" required>
+            </div>
+            <label for="setup-password">Create owner password</label>
+            <div class="field-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg>
+              <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="12" placeholder="At least 12 characters" required>
+            </div>
+            <label for="setup-confirmation">Confirm password</label>
+            <div class="field-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg>
+              <input id="setup-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="12" placeholder="Enter the password again" required>
+            </div>
+            <button type="submit"><span>Set up owner account</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h12M10 4.5l5.5 5.5-5.5 5.5"/></svg></button>
+          </form>
+
+          <p class="setup-status" id="setup-status" role="status">Checking portal status…</p>
+        </section>
+
+        <section class="portal-card" id="portal-card" aria-labelledby="portal-title" hidden>
+          <div class="portal-heading">
+            <div>
+              <p class="eyebrow">VPN PORTAL</p>
+              <h1 id="portal-title">Your VPN access</h1>
+            </div>
+            <p class="account-label" id="account-label"></p>
+          </div>
+          <div class="workspace-tabs" id="workspace-tabs" aria-label="Open sections" hidden>
+            <button class="workspace-tab is-active" type="button" data-view="overview" aria-current="page">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M2.5 7.5h15"/></svg>
+              <span>Overview</span>
+            </button>
+            <button class="workspace-tab" type="button" data-view="users">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="7" r="3"/><path d="M2.5 16a4.5 4.5 0 0 1 9 0M14 6h3.5M14 10h3.5M14 14h3.5"/></svg>
+              <span>VPN users</span>
+              <span class="tab-count" id="user-count" hidden>0</span>
+            </button>
+          </div>
+          <div class="content-toolbar" id="content-toolbar" hidden>
+            <div class="toolbar-title">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg>
+              <span id="view-title">Overview</span>
+            </div>
+            <span class="toolbar-spacer"></span>
+            <span class="toolbar-hint" id="toolbar-hint">Router summary</span>
+            <button class="action-button" id="add-user-button" type="button" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+              <span>Add user</span>
+            </button>
+          </div>
+          <div class="portal-notice" id="portal-notice" role="status" data-state="unknown">
+            <span class="notice-led" aria-hidden="true"></span>
+            <div>
+              <strong id="notice-title">Router connection is not verified</strong>
+              <p id="notice-copy"></p>
+            </div>
+          </div>
+          <section class="client-devices" id="client-device-panel" aria-labelledby="client-devices-title" hidden>
+            <div class="section-heading">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3.5" width="14" height="10" rx="1.3"/><path d="M7 16.5h6M10 13.5v3"/></svg>
+              <h2 id="client-devices-title">Your devices</h2>
+            </div>
+            <p class="client-devices-status" id="client-devices-status" role="status" aria-live="polite">Loading device list…</p>
+            <div class="users-table-wrap">
+              <table>
+                <thead><tr><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Added</th></tr></thead>
+                <tbody id="client-device-list"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="router-summary" id="router-summary" aria-label="Router information" hidden>
+            <section class="view-panel" id="overview-panel" data-view-panel="overview">
+              <div class="section-heading">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><path d="M5.5 8h9M5.5 11h5"/></svg>
+                <h2>Router</h2>
+              </div>
+              <dl class="router-details">
+                <div><dt>Model</dt><dd id="router-model">—</dd></div>
+                <div><dt>RouterOS</dt><dd id="router-version">—</dd></div>
+                <div><dt>Uptime</dt><dd id="router-uptime">—</dd></div>
+              </dl>
+              <section class="server-status">
+                <div class="section-heading"><h2>OpenVPN server</h2><span class="server-readiness" id="server-readiness" data-state="unknown">Unknown</span></div>
+                <ul id="server-list"></ul>
+              </section>
+              <p class="session-count" id="session-count"></p>
+            </section>
+
+            <section class="view-panel" id="users-panel" data-view-panel="users" hidden>
+              <form class="user-form" id="user-form" hidden>
+                <div class="user-form-grid">
+                  <label>Username<input name="username" type="text" autocomplete="off" minlength="1" maxlength="64" pattern="[A-Za-z0-9._-]+" required></label>
+                  <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+                  <label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+                  <label>Confirm password<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+                </div>
+                <div class="user-form-actions">
+                  <button class="secondary-button" id="cancel-user-button" type="button">Cancel</button>
+                  <button class="primary-button" type="submit">Create VPN user</button>
+                </div>
+              </form>
+              <p class="users-status" id="users-status" role="status" aria-live="polite"></p>
+              <div class="users-table-wrap">
+                <table>
+                  <thead><tr><th scope="col">Username</th><th scope="col">Profile</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                  <tbody id="user-list"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+        </section>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <span class="statusbar-brand">VPN PORTAL</span>
+      <span class="statusbar-message" id="footer-status" data-state="unknown">
+        <span class="statusbar-led" aria-hidden="true"></span>
+        <span id="footer-status-copy">Router status not checked</span>
+      </span>
+    </footer>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

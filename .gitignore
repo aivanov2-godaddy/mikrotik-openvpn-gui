@@ -1,0 +1,7 @@
+/target/
+/data/
+/coverage/
+*.log
+.env
+.env.*
+/work/
