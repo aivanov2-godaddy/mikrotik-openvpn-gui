@@ -23,6 +23,7 @@
 - RouterOS creation explicitly sets PPP `service=ovpn`; it never accepts the RouterOS default `service=any`. Activation follows fresh readback of exact username, service, marker, and `.id`.
 - Deletion is limited to the exact `.id` associated with the local account and a matching portal marker. The database first changes to `revoking`; deletion is reported only after readback confirms absence. Retrying a stale `revoking` operation can finish cleanup, and a deleted account's session UUID does not become valid if the username is later reused.
 - Account deletion fails before any RouterOS read/write while any owned device is pending, active, or revoking. Only devices already verified as revoked permit PPP secret deletion; their metadata is then removed with the owning account.
+- Owner device issue/revoke routes now drive the device lifecycle through an injectable backend. The owner UI shows add/revoke controls only when the corresponding verified capability is available. Production has no issuer/revoker configured yet, so the controls remain unavailable and requests fail closed before mutation.
 - The owner UI now has a compact Add user form and exact-name delete confirmation. Inventory shows Delete only when local account UUID, username, RouterOS `.id`, and marker all match. Passwords and RouterOS `.id` values are not returned to the browser.
 - This slice is tested against a local mock REST server only. It has not been run against the RB5009.
 

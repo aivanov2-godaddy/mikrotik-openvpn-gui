@@ -47,7 +47,9 @@ Replace the empty `mikrotik-openvpn-gui` repository with a small, working Rust p
 - Unrelated Nginx Proxy Manager or Cloudflare changes.
 - RouterOS account creation or Redis password rotation.
 
-## Current verified checkpoint — 2026-12-11
+## Historical checkpoint — initial implementation (2026-12-11)
+
+The checkpoint below records the first local implementation before the current device-profile work. For current implementation and release evidence, see [acceptance and current blockers](./09-acceptance-and-current-blockers.md).
 
 - Goal tracker: active in this chat; objective is the Rust rebuild.
 - Tracking issue: [#1077](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1077), open.

@@ -23,10 +23,11 @@
         <strong>OpenVPN</strong>
       </div>
       <div class="topbar-actions">
-        <div class="router-label" aria-label="Router model RB5009">
+        <div class="router-label" aria-label="RouterOS connection status">
           <span class="router-led" aria-hidden="true"></span>
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><path d="M5.5 8h9M5.5 11h5M14.5 12h.01"/></svg>
           <span>RB5009</span>
+          <span class="router-state" id="router-connection-label">Not checked</span>
         </div>
         <button class="signout-button" id="signout-button" type="button" aria-label="Sign out" hidden>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3.5H4.5v13H8M11 6l4 4-4 4M7 10h8"/></svg>
@@ -148,7 +149,7 @@
             <p class="client-devices-status" id="client-devices-status" role="status" aria-live="polite">Loading device list…</p>
             <div class="users-table-wrap">
               <table>
-                <thead><tr><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Added</th></tr></thead>
+                <thead><tr><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Added</th><th scope="col">Profile</th></tr></thead>
                 <tbody id="client-device-list"></tbody>
               </table>
             </div>
@@ -167,6 +168,10 @@
               <section class="server-status">
                 <div class="section-heading"><h2>OpenVPN server</h2><span class="server-readiness" id="server-readiness" data-state="unknown">Unknown</span></div>
                 <ul id="server-list"></ul>
+                <p class="certificate-revocation" id="certificate-revocation" data-state="unknown">
+                  <span>Certificate revocation</span><strong id="certificate-revocation-state">Unknown</strong>
+                </p>
+                <p class="certificate-revocation-copy" id="certificate-revocation-copy">Certificate revocation state has not been checked.</p>
               </section>
               <p class="session-count" id="session-count"></p>
             </section>

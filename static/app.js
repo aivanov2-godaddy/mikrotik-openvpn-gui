@@ -13,6 +13,9 @@ const routerVersion = document.querySelector("#router-version");
 const routerUptime = document.querySelector("#router-uptime");
 const serverList = document.querySelector("#server-list");
 const serverReadiness = document.querySelector("#server-readiness");
+const certificateRevocation = document.querySelector("#certificate-revocation");
+const certificateRevocationState = document.querySelector("#certificate-revocation-state");
+const certificateRevocationCopy = document.querySelector("#certificate-revocation-copy");
 const userList = document.querySelector("#user-list");
 const sessionCount = document.querySelector("#session-count");
 const sidebar = document.querySelector("#sidebar");
@@ -28,7 +31,9 @@ const portalNotice = document.querySelector("#portal-notice");
 const clientDevicePanel = document.querySelector("#client-device-panel");
 const clientDevicesStatus = document.querySelector("#client-devices-status");
 const clientDeviceList = document.querySelector("#client-device-list");
+const clientDeviceTableWrap = document.querySelector("#client-device-panel .users-table-wrap");
 const routerLed = document.querySelector(".router-led");
+const routerConnectionLabel = document.querySelector("#router-connection-label");
 const footerStatus = document.querySelector("#footer-status");
 const footerStatusCopy = document.querySelector("#footer-status-copy");
 const viewPanels = document.querySelectorAll("[data-view-panel]");
@@ -42,6 +47,7 @@ let inventoryTimer = null;
 let activeView = "overview";
 let currentRole = null;
 let ovpnServerReady = false;
+let openDevicesUsername = null;
 
 const messages = {
   credentials_invalid: "Email, username, or password is incorrect.",
@@ -64,10 +70,23 @@ const messages = {
   vpn_user_delete_unverified: "RouterOS could not verify the deletion. The user remains unavailable until state is checked.",
   vpn_user_partial_state: "The RouterOS change needs owner review before this account can be used.",
   vpn_user_operation_in_progress: "Another operation is already changing this user. Try again shortly.",
-  ovpn_server_not_ready: "No enabled OpenVPN server requires a client certificate. No VPN user was created.",
+  ovpn_server_not_ready: "The RouterOS OpenVPN server is not ready for a verified client profile.",
   routeros_readback_failed: "RouterOS did not confirm the new user. The portal did not report success.",
   vpn_user_unavailable: "The VPN user could not be saved. Try again after checking the router.",
   routeros_unavailable: "RouterOS is unavailable. No verified change was made.",
+  device_name_invalid: "Use a device name of 1–64 characters without control characters.",
+  device_issuance_unavailable: "Device profile issuance is not available until RouterOS signing is verified.",
+  device_issue_unverified: "Issuance is still being reconciled. Retry this same request; do not start another device.",
+  device_pending_exists: "Another device issue is still being reconciled. Resolve it before adding another device.",
+  device_operation_in_progress: "A device operation is still being reconciled. Check the device list and retry after it finishes.",
+  device_idempotency_conflict: "This request key is already tied to a different device name. Refresh the device list before retrying.",
+  device_profile_unavailable: "The device profile is not available yet. Keep this request and retry after storage is checked.",
+  profile_storage_unavailable: "Secure profile storage could not be verified. Keep this request and retry after storage is checked.",
+  device_revocation_unavailable: "Device revocation is not available until RouterOS certificate revocation is verified.",
+  certificate_revocation_not_ready: "RouterOS certificate revocation and CRL delivery are not verified yet.",
+  device_revoke_unverified: "Revocation could not be verified. The profile remains unavailable while RouterOS is checked.",
+  device_not_found: "That device no longer exists.",
+  vpn_device_not_found: "That device no longer exists.",
 };
 
 function setFormEnabled(form, enabled) {
@@ -140,6 +159,13 @@ function setRouterState(state, label) {
   sidebarStatus.dataset.state = state;
   sidebarStatusLabel.textContent = label;
   routerLed.dataset.state = state;
+  routerConnectionLabel.textContent = state === "ready"
+    ? "Connected"
+    : state === "error"
+      ? "Unavailable"
+      : label.toLowerCase().includes("checking")
+        ? "Checking"
+        : "Not checked";
 }
 
 function setFooterStatus(state, message) {
@@ -150,6 +176,9 @@ function setFooterStatus(state, message) {
 async function initializePortal() {
   csrfToken = null;
   currentRole = null;
+  openDevicesUsername = null;
+  userList.replaceChildren();
+  setRouterState("unknown", "RouterOS not checked");
   document.body.classList.remove("owner-mode");
   signInForm.hidden = true;
   setupForm.hidden = true;
@@ -224,6 +253,12 @@ function showPortal(session) {
   signoutButton.hidden = false;
   routerSummary.hidden = true;
   clientDevicePanel.hidden = isOwner;
+  certificateRevocation.dataset.state = "unknown";
+  certificateRevocationState.textContent = "Unknown";
+  certificateRevocationCopy.textContent = isOwner
+    ? "Checking certificate revocation settings."
+    : "Certificate revocation state has not been checked.";
+  setRouterState("unknown", isOwner ? "RouterOS status checking" : "RouterOS not checked");
   portalTitle.textContent = isOwner ? "Router management" : "Your VPN connection";
   accountLabel.textContent = isOwner ? "Signed in as the owner" : "Signed in as " + (session.user_id || "VPN client");
   if (isOwner) setActiveView("overview");
@@ -274,27 +309,39 @@ async function refreshClientDevices() {
     const devices = Array.isArray(result.devices) ? result.devices : [];
     clientDeviceList.replaceChildren();
     if (devices.length === 0) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 3;
-      cell.textContent = "No device profiles have been issued.";
-      row.append(cell);
-      clientDeviceList.append(row);
-      clientDevicesStatus.textContent = "No devices yet.";
+      clientDeviceTableWrap.hidden = true;
+      clientDevicesStatus.textContent = "No devices registered.";
     } else {
+      clientDeviceTableWrap.hidden = false;
+      const deviceStatuses = {
+        pending: "Issuing…",
+        active: "Ready",
+        revoking: "Revoking…",
+        revoked: "Revoked",
+      };
       for (const device of devices) {
         const row = document.createElement("tr");
         const name = document.createElement("td");
         const status = document.createElement("td");
         const added = document.createElement("td");
+        const profile = document.createElement("td");
         name.textContent = device.device_name || "VPN device";
-        status.textContent = device.status || "Unknown";
+        status.textContent = deviceStatuses[device.status] || "Unknown";
         const createdAt = typeof device.created_at === "string" ? device.created_at : "";
         const parsedDate = new Date(createdAt.replace(" ", "T") + "Z");
         added.textContent = createdAt && !Number.isNaN(parsedDate.getTime())
           ? parsedDate.toLocaleDateString()
           : createdAt || "—";
-        row.append(name, status, added);
+        if (device.status === "active" && device.profile_available === true) {
+          const download = document.createElement("a");
+          download.className = "device-profile-download";
+          download.href = "/api/me/devices/" + encodeURIComponent(device.id) + "/profile";
+          download.download = "vpn-profile.ovpn";
+          download.textContent = "Download profile";
+          download.setAttribute("aria-label", "Download profile for " + (device.device_name || "VPN device"));
+          profile.append(download);
+        }
+        row.append(name, status, added, profile);
         clientDeviceList.append(row);
       }
       clientDevicesStatus.textContent = devices.length === 1
@@ -304,8 +351,214 @@ async function refreshClientDevices() {
     clientDevicesStatus.dataset.state = "ready";
   } catch {
     clientDeviceList.replaceChildren();
+    clientDeviceTableWrap.hidden = true;
     clientDevicesStatus.textContent = "Device list unavailable. Try again shortly.";
     clientDevicesStatus.dataset.state = "error";
+  }
+}
+
+function formattedDeviceDate(value) {
+  if (typeof value !== "string" || value.length === 0) return "Added date unknown";
+  const parsedDate = new Date(value.replace(" ", "T") + "Z");
+  return Number.isNaN(parsedDate.getTime())
+    ? "Added " + value
+    : "Added " + parsedDate.toLocaleDateString();
+}
+
+function clearOwnerDeviceRows() {
+  for (const row of userList.querySelectorAll(".vpn-user-devices-row")) row.remove();
+  for (const button of userList.querySelectorAll(".user-devices-button")) {
+    button.setAttribute("aria-expanded", "false");
+  }
+}
+
+async function toggleVpnUserDevices(username, userRow, button) {
+  const normalizedUsername = username.toLowerCase();
+  if (button.getAttribute("aria-expanded") === "true") {
+    userRow.nextElementSibling?.classList.contains("vpn-user-devices-row") && userRow.nextElementSibling.remove();
+    button.setAttribute("aria-expanded", "false");
+    openDevicesUsername = null;
+    return;
+  }
+
+  clearOwnerDeviceRows();
+  openDevicesUsername = normalizedUsername;
+  button.setAttribute("aria-expanded", "true");
+
+  const detailsRow = document.createElement("tr");
+  detailsRow.className = "vpn-user-devices-row";
+  const detailsCell = document.createElement("td");
+  detailsCell.colSpan = 4;
+  const panel = document.createElement("div");
+  panel.className = "vpn-user-devices";
+  const status = document.createElement("p");
+  status.className = "vpn-user-devices-status";
+  status.setAttribute("role", "status");
+  status.textContent = "Verifying RouterOS account and loading devices…";
+  const list = document.createElement("ul");
+  list.className = "vpn-user-devices-list";
+  panel.append(status, list);
+  detailsCell.append(panel);
+  detailsRow.append(detailsCell);
+  userRow.after(detailsRow);
+
+  try {
+    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username) + "/devices", { cache: "no-store" });
+    if (!response.ok) throw new Error("device_list_unavailable");
+    const result = await responseJson(response);
+    const devices = Array.isArray(result.devices) ? result.devices : [];
+    const issuanceAvailable = result.issuance_available === true;
+    const revocationAvailable = result.revocation_available === true;
+    list.replaceChildren();
+    if (issuanceAvailable) {
+      const form = document.createElement("form");
+      form.className = "vpn-device-form";
+      const label = document.createElement("label");
+      label.textContent = "Device name";
+      const input = document.createElement("input");
+      input.name = "device_name";
+      input.type = "text";
+      input.autocomplete = "off";
+      input.maxLength = 64;
+      input.required = true;
+      input.placeholder = "For example, Work laptop";
+      const submit = document.createElement("button");
+      submit.className = "action-button";
+      submit.type = "submit";
+      submit.textContent = "Add device";
+      label.append(input);
+      form.append(label, submit);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        void createVpnDevice(username, status, form);
+      });
+      panel.insertBefore(form, status);
+    } else {
+      const availability = document.createElement("p");
+      availability.className = "vpn-device-capability";
+      availability.textContent = messages.device_issuance_unavailable;
+      panel.insertBefore(availability, status);
+    }
+    if (!revocationAvailable && devices.some(device => device.status === "active")) {
+      const availability = document.createElement("p");
+      availability.className = "vpn-device-capability";
+      availability.textContent = messages.device_revoke_unavailable;
+      panel.insertBefore(availability, status);
+    }
+    if (devices.length === 0) {
+      status.textContent = "No devices registered for this user.";
+      status.dataset.state = "ready";
+      return;
+    }
+
+    const deviceStatuses = {
+      pending: "Issuing",
+      active: "Ready",
+      revoking: "Revoking",
+      revoked: "Revoked",
+    };
+    for (const device of devices) {
+      const item = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = device.device_name || "VPN device";
+      const state = document.createElement("span");
+      state.textContent = deviceStatuses[device.status] || "Unknown";
+      const added = document.createElement("span");
+      added.textContent = formattedDeviceDate(device.created_at);
+      const profile = document.createElement("span");
+      profile.textContent = device.profile_available === true ? "Profile ready" : "No profile";
+      if (revocationAvailable && device.status === "active") {
+        const actions = document.createElement("span");
+        actions.className = "vpn-device-actions";
+        const revoke = document.createElement("button");
+        revoke.className = "delete-button";
+        revoke.type = "button";
+        revoke.textContent = "Revoke";
+        revoke.setAttribute("aria-label", "Revoke device " + (device.device_name || "VPN device"));
+        revoke.addEventListener("click", () => {
+          void revokeVpnDevice(username, device.id, device.device_name || "VPN device", status);
+        });
+        actions.append(revoke);
+        item.append(name, state, added, profile, actions);
+      } else {
+        item.append(name, state, added, profile);
+      }
+      list.append(item);
+    }
+    status.textContent = devices.length === 1 ? "1 registered device." : devices.length + " registered devices.";
+    status.dataset.state = "ready";
+  } catch {
+    list.replaceChildren();
+    status.textContent = "Device list could not be verified. Try again shortly.";
+    status.dataset.state = "error";
+  }
+}
+
+async function createVpnDevice(username, status, form) {
+  if (!form.reportValidity()) return;
+  const input = form.querySelector('input[name="device_name"]');
+  if (!input) return;
+  const deviceName = input.value.trim();
+  if (!deviceName || deviceName.length > 64 || /[\u0000-\u001f\u007f]/u.test(deviceName)) {
+    status.textContent = messages.device_name_invalid;
+    status.dataset.state = "error";
+    return;
+  }
+
+  form.dataset.idempotencyKey ||= crypto.randomUUID();
+  for (const control of form.querySelectorAll("input, button")) control.disabled = true;
+  status.textContent = "Creating the device profile and verifying RouterOS…";
+  status.dataset.state = "info";
+  try {
+    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username) + "/devices", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-csrf-token": csrfToken || "",
+        "idempotency-key": form.dataset.idempotencyKey,
+      },
+      body: JSON.stringify({ device_name: deviceName }),
+    });
+    const body = await responseJson(response);
+    if (!response.ok) throw new Error(body.error || "device_issue_unverified");
+    form.dataset.idempotencyKey = "";
+    openDevicesUsername = username.toLowerCase();
+    setUsersStatus("Device profile issued and verified.", "success");
+    await refreshInventory();
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    status.textContent = messages[code] || "Device issuance could not be verified. Retry the same request after checking its status.";
+    status.dataset.state = "error";
+    input.disabled = Boolean(form.dataset.idempotencyKey);
+    const submit = form.querySelector("button[type=submit]");
+    if (submit) {
+      submit.disabled = false;
+      submit.textContent = form.dataset.idempotencyKey ? "Retry same issue" : "Add device";
+    }
+    if (code === "csrf_token_invalid") await initializePortal();
+  }
+}
+
+async function revokeVpnDevice(username, deviceId, deviceName, status) {
+  if (!window.confirm("Revoke VPN access for \"" + deviceName + "\"? Its profile will stop being available.")) return;
+  status.textContent = "Revoking the device and checking RouterOS…";
+  status.dataset.state = "info";
+  try {
+    const response = await fetch(
+      "/api/vpn-users/" + encodeURIComponent(username) + "/devices/" + encodeURIComponent(deviceId),
+      { method: "DELETE", headers: { "x-csrf-token": csrfToken || "" } },
+    );
+    const body = await responseJson(response);
+    if (!response.ok) throw new Error(body.error || "device_revoke_unverified");
+    openDevicesUsername = username.toLowerCase();
+    setUsersStatus("Device revocation verified.", "success");
+    await refreshInventory();
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    setUsersStatus(messages[code] || "Revocation could not be verified. This device remains unavailable while RouterOS is checked.", "error");
+    openDevicesUsername = username.toLowerCase();
+    await refreshInventory();
+    if (code === "csrf_token_invalid") await initializePortal();
   }
 }
 
@@ -322,16 +575,30 @@ async function refreshInventory() {
     routerModel.textContent = router.model || "MikroTik router";
     routerVersion.textContent = router.version || "Unknown";
     routerUptime.textContent = router.uptime || "Unknown";
+    const certificateSettings = inventory.certificate_revocation || {};
+    const settingLabel = value => value === true ? "On" : value === false ? "Off" : "Unknown";
+    if (certificateSettings.crl_use === true) {
+      certificateRevocation.dataset.state = "ready";
+      certificateRevocationState.textContent = "Enabled";
+    } else if (certificateSettings.crl_use === false) {
+      certificateRevocation.dataset.state = "blocked";
+      certificateRevocationState.textContent = "Disabled";
+    } else {
+      certificateRevocation.dataset.state = "unknown";
+      certificateRevocationState.textContent = "Unknown";
+    }
+    certificateRevocationCopy.textContent = [
+      "Enforcement " + settingLabel(certificateSettings.crl_use),
+      "auto-download " + settingLabel(certificateSettings.crl_download),
+      "HTTP serving " + settingLabel(certificateSettings.crl_http_enabled),
+      "public reachability unverified",
+    ].join(" · ");
     serverList.replaceChildren();
     const servers = Array.isArray(inventory.ovpn_servers) ? inventory.ovpn_servers : [];
     const enabledServers = servers.filter(server => server.enabled === true);
     const hasUnknownServerState = servers.some(server => server.enabled !== true && server.enabled !== false);
-    const selectedServer = enabledServers.length === 1 ? enabledServers[0] : null;
-    const readyServer = !hasUnknownServerState
-      && selectedServer !== null
-      && typeof selectedServer.name === "string"
-      && selectedServer.name.trim() !== ""
-      && selectedServer.requires_client_certificate === true;
+    const readyServers = servers.filter(server => server.portal_ready === true);
+    const readyServer = !hasUnknownServerState && readyServers.length === 1;
     const readinessLabel = servers.length === 0
       ? "Not configured"
       : hasUnknownServerState
@@ -340,15 +607,15 @@ async function refreshInventory() {
           ? "Multiple enabled"
           : enabledServers.length === 0
             ? "Disabled"
-            : selectedServer.requires_client_certificate === false
-              ? "Client cert off"
-              : readyServer
-                ? "Ready"
-                : "Unknown";
+            : readyServer
+              ? "Ready"
+              : "Setup required";
     const readinessState = readyServer ? "ready" : hasUnknownServerState || readinessLabel === "Unknown" ? "unknown" : "blocked";
     const readinessMessage = servers.length === 0
-      ? "No OpenVPN server is configured. Add user is unavailable until RouterOS has one enabled server that requires client certificates."
-      : "Add user is unavailable until RouterOS confirms exactly one enabled OpenVPN server that requires client certificates.";
+      ? "No OpenVPN server is configured. Add user is unavailable until RouterOS confirms one supported server configuration."
+      : readyServer
+        ? "RouterOS readback confirms one enabled server with the settings required for portal-managed accounts."
+        : "Add user is unavailable until RouterOS confirms one enabled IP-mode server, a certificate and PPP profile, required client certificates, secure TLS, and supported transport and cipher settings.";
     setServerReadiness(readyServer, readinessLabel, readinessState, readinessMessage);
     if (servers.length === 0) {
       const item = document.createElement("li");
@@ -357,14 +624,24 @@ async function refreshInventory() {
     } else {
       for (const server of servers) {
         const item = document.createElement("li");
-        const state = server.enabled === true ? "Enabled" : server.enabled === false ? "Disabled" : "State unknown";
+        const state = server.enabled === true
+          ? server.portal_ready === true ? "Ready" : "Setup required"
+          : server.enabled === false ? "Disabled" : "State unknown";
         const endpoint = [server.protocol, server.port].filter(Boolean).join(" · ");
         const certificatePolicy = server.requires_client_certificate === true
           ? "Client certificate required"
           : server.requires_client_certificate === false
             ? "Client certificate not required"
             : "Certificate policy unknown";
-        item.textContent = [server.name || "OpenVPN", state, endpoint, certificatePolicy].filter(Boolean).join(" — ");
+        const transport = [
+          server.mode ? `Mode ${server.mode}` : "",
+          server.tls_version ? `TLS ${server.tls_version}` : "",
+          server.cipher || "",
+          server.auth ? `Auth ${server.auth}` : "",
+          server.certificate ? `Certificate ${server.certificate}` : "",
+          server.default_profile ? `Profile ${server.default_profile}` : "",
+        ].filter(Boolean).join(" · ");
+        item.textContent = [server.name || "OpenVPN", state, endpoint, certificatePolicy, transport].filter(Boolean).join(" — ");
         serverList.append(item);
       }
     }
@@ -374,6 +651,7 @@ async function refreshInventory() {
     userCount.hidden = false;
     userList.replaceChildren();
     if (users.length === 0) {
+      openDevicesUsername = null;
       const row = document.createElement("tr");
       const cell = document.createElement("td");
       cell.colSpan = 4;
@@ -392,6 +670,13 @@ async function refreshInventory() {
         status.textContent = user.active ? "Connected · " + enabled : "Offline · " + enabled;
         const actions = document.createElement("td");
         if (user.managed_by_portal && user.username) {
+          const devices = document.createElement("button");
+          devices.className = "action-button user-devices-button";
+          devices.type = "button";
+          devices.textContent = "Devices";
+          devices.setAttribute("aria-expanded", "false");
+          devices.addEventListener("click", () => toggleVpnUserDevices(user.username, row, devices));
+          actions.append(devices);
           const remove = document.createElement("button");
           remove.className = "delete-button";
           remove.type = "button";
@@ -402,8 +687,13 @@ async function refreshInventory() {
         } else {
           actions.textContent = "—";
         }
+        actions.className = "user-row-actions";
         row.append(username, profile, status, actions);
         userList.append(row);
+        if (user.managed_by_portal && user.username?.toLowerCase() === openDevicesUsername) {
+          const devicesButton = actions.querySelector(".user-devices-button");
+          if (devicesButton) void toggleVpnUserDevices(user.username, row, devicesButton);
+        }
       }
     }
     sessionCount.textContent = sessions.length === 1
@@ -419,6 +709,9 @@ async function refreshInventory() {
     routerSummary.hidden = false;
   } catch {
     setServerReadiness(false, "Unknown", "unknown", "OpenVPN server readiness could not be verified.");
+    certificateRevocation.dataset.state = "unknown";
+    certificateRevocationState.textContent = "Unknown";
+    certificateRevocationCopy.textContent = "RouterOS certificate settings could not be verified.";
     routerSummary.hidden = true;
     noticeTitle.textContent = "RouterOS connection unavailable";
     portalNotice.dataset.state = "error";
@@ -579,6 +872,7 @@ async function deleteVpnUser(username) {
     });
     const body = await responseJson(response);
     if (!response.ok) throw new Error(body.error || "vpn_user_unavailable");
+    if (openDevicesUsername === username.toLowerCase()) openDevicesUsername = null;
     setUsersStatus(username + " was deleted and verified absent.", "success");
     await refreshInventory();
   } catch (error) {
