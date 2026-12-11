@@ -593,3 +593,75 @@ body { font-size: 16px; }
   .openvpn-setup-actions { display: grid; grid-template-columns: 1fr; }
   .openvpn-setup-actions button { width: 100%; }
 }
+
+/* A consistent, readable type scale across desktop, tablet, and mobile. */
+body { font-size: 15px; }
+.brand-copy strong { font-size: 16px; }
+.brand-copy small, .eyebrow, .portal-heading .eyebrow,
+.user-form-grid small, .vpn-device-label, .sidebar-bottom, .statusbar-brand { font-size: 13px; }
+.workspace-label, .router-label, .router-state, .account-label,
+.workspace-tab, .toolbar-title, .toolbar-hint, .portal-notice strong,
+.portal-notice p, .client-profile-copy, .client-profile-status,
+.client-devices-status, .section-heading h2, .router-details dt,
+.router-details dd, .server-status li, .session-count, .server-readiness,
+.user-form-grid label, .user-form-grid input, .vpn-device-form label,
+.vpn-device-form input, .vpn-device-capability, .vpn-user-devices-list li,
+.users-status, .vpn-user-devices-status, .users-table-wrap th,
+.users-table-wrap td, .statusbar, .statusbar-message, .setup-status,
+.signin-form label, .field-wrap input, .signin-form button,
+.signout-button, .action-button, .primary-button, .secondary-button,
+.delete-button, .device-profile-download { font-size: 15px; }
+.tab-count { font-size: 13px; }
+.portal-heading h1 { font-size: 20px; }
+.section-heading h2 { font-size: 16px; }
+.openvpn-setup-copy, .openvpn-setup-list h3 { font-size: 15px; }
+.openvpn-setup-list ul { font-size: 14px; }
+.user-devices-button { font-size: 15px; }
+.router-details dt, .toolbar-hint, .router-state { color: #b0bec8; }
+.field-wrap input, .user-form-grid input, .vpn-device-form input { min-height: 42px; }
+.signout-button, .action-button, .primary-button, .secondary-button,
+.delete-button, .user-devices-button { min-height: 40px; }
+.nav-item { min-height: 42px; font-size: 16px; }
+.users-table-wrap { -webkit-overflow-scrolling: touch; }
+
+@media (min-width: 681px) and (max-width: 920px) {
+  .router-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vpn-user-devices-list li { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .router-summary, .client-devices { padding: 20px; }
+  .client-profile, .client-device-panel { padding: 22px 20px; }
+  .content-toolbar { padding-right: 14px; padding-left: 14px; }
+}
+
+@media (max-width: 680px) {
+  body { font-size: 15px; }
+  .brand-copy strong { font-size: 14px; }
+  .brand-copy small { font-size: 11px; }
+  .workspace-label, .router-label, .workspace-tab, .account-label,
+  .toolbar-title, .portal-notice strong, .portal-notice p,
+  .client-profile-copy, .client-profile-status, .client-devices-status,
+  .section-heading h2, .router-details dt, .router-details dd,
+  .server-status li, .session-count, .server-readiness,
+  .user-form-grid label, .users-status, .vpn-user-devices-status,
+  .users-table-wrap th, .users-table-wrap td, .setup-status,
+  .signin-form label, .signin-form button, .signout-button,
+  .action-button, .primary-button, .secondary-button, .delete-button,
+  .device-profile-download { font-size: 15px; }
+  .user-form-grid small, .vpn-device-label, .vpn-device-capability,
+  .sidebar-bottom, .statusbar-brand { font-size: 13px; }
+  .router-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .user-form-grid { grid-template-columns: 1fr; }
+  .workspace-tab { min-width: 120px; min-height: 48px; }
+  .user-form-actions button, .user-row-actions button,
+  .vpn-device-form button { min-height: 46px; }
+  .users-table-wrap th, .users-table-wrap td { padding: 11px 12px; }
+  .statusbar { min-height: 42px; }
+}
+
+@media (max-width: 430px) {
+  .brand-copy strong { font-size: 13px; }
+  .workspace-label, .workspace-tab, .account-label { font-size: 14px; }
+  .portal-heading h1 { font-size: 20px; }
+  .router-details { grid-template-columns: 1fr; }
+  .user-form-actions { grid-template-columns: 1fr; }
+  .statusbar-message { font-size: 13px; }
+}
