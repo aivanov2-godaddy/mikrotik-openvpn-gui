@@ -16,7 +16,7 @@ Build a small, working Rust portal that an operator can clone and configure for 
 
 ## Architecture
 
-- Rust stable, Axum/Tokio web service, SQLx with persistent SQLite, Argon2id password hashes, and server-side sessions backed by the existing private Redis service.
+- Rust stable, Axum/Tokio web service, SQLx with persistent SQLite, Argon2id password hashes, and server-side sessions backed by a private Redis service deployed alongside the portal.
 - A typed RouterOS REST client uses HTTPS certificate verification and a pre-existing, already-authorized RouterOS identity. Never create an account.
 - RouterOS remains authoritative for server configuration, VPN users, certificates, and live sessions. SQLite stores only website auth hashes, profile metadata, and UI settings. Redis holds ephemeral sessions, rate limits, and live-event coordination only.
 - The container can configure OpenVPN after RouterOS has created and started the container. RouterOS must bootstrap the container definition, VETH, mounts, and host networking first; provide this as one documented/importable step.

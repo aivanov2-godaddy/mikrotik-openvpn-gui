@@ -1,5 +1,15 @@
 # Task 05 — Runtime image and configuration
 
+## Docker Compose
+
+Copy `.env.example` to `.env`, replace the owner email, setup token, and OpenVPN hostname with values for the deployment, then run `docker compose up -d`. The Compose file runs Redis on the private project network without publishing its port and binds the portal to localhost port 18888 for a local reverse proxy.
+
+## RouterOS Apps
+
+RouterOS 7.22 or later can fetch the custom app catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Before enabling the app, enter `OWNER_EMAIL`, a unique high-entropy `OWNER_SETUP_TOKEN`, and `OPENVPN_PUBLIC_HOST` in the App environment. The App's Redis service is private to the app network; only the portal is port-mapped (TCP 18888 to container port 8080). Configure the operator's existing reverse proxy to use `http://<router-lan-address>:18888` as its upstream. The repository does not change DNS, Cloudflare, or reverse-proxy settings.
+
+The RouterOS catalog pins the portal to a versioned ARM64 image tag. The release workflow also records the immutable OCI digest in the release job summary. Keep the app catalog's version synchronized with the next published Git tag.
+
 ## Local ARM64 image
 
 Build the image for the RB5009's ARM64 Linux environment with:
@@ -10,7 +20,7 @@ The runtime image runs as UID/GID 10001 and expects a persistent writable volume
 
 ## Runtime configuration
 
-- Set REDIS_URL to the existing private Redis endpoint from the deployment secret store. Do not rotate or copy its password into this document.
+- Set `REDIS_URL` to a private Redis endpoint. The supplied Docker Compose and RouterOS App definitions create a private Redis service for the portal and do not publish its port.
 - To enable encrypted profile storage/downloads, mount a separate, read-only secret file containing exactly 32 random bytes and set `PROFILE_ENCRYPTION_KEY_FILE` to its in-container path. Keep the key stable and back it up separately from `/data`; losing it makes stored profiles unrecoverable. Do not place it in Git or image layers. If unset, profile download stays unavailable.
 - Set a high-entropy OWNER_SETUP_TOKEN only for first-owner setup. Remove it after the owner is created.
 - Set `OWNER_EMAIL` for the deployment owner and `OPENVPN_PUBLIC_HOST` for the public VPN hostname. The VPN hostname must match the RouterOS server certificate identity; generated profiles use it with the verified RouterOS listener port. These values are required and have no production defaults.
@@ -20,4 +30,4 @@ The runtime image runs as UID/GID 10001 and expects a persistent writable volume
 - An earlier live health probe returned HTTP 525 while the portal origin listener was absent. Recheck `/healthz` and `/readyz` on the operator-configured portal URL after deployment; a certificate alone does not create an origin listener or route.
 - Do not place secrets in the Dockerfile, image layers, Git, command-line arguments, browser pages, or logs.
 
-No container build or deployment has been completed in this VM; Docker and Docker Buildx are not installed here. Canary and production release gates are listed in 08-image-and-rollout.md.
+This Windows build host does not have Docker or Docker Buildx; CI builds the published ARM64 image. Verify RouterOS container health and the configured portal URL separately before declaring a live rollout complete. Canary and production release gates are listed in 08-image-and-rollout.md.
