@@ -13,7 +13,7 @@
         - "6379"
       restart: unless-stopped
     portal:
-      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:85c188193d87cda30e13e4f909ebc1211ef614bf23ee3162a35fd32cac3bc972 # v2.9.2 linux/arm64
+      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:006526850b32966e23c6faf85c9c8a3f7ef840fac4dd707febac020a52ef895b # v2.9.3 linux/arm64
       container_name: mikrotik-openvpn-gui
       depends_on:
         - redis
@@ -41,5 +41,7 @@
       user: "10001:10001"
       volumes:
         - portal-data:/data
+        - portal-secrets:/run/secrets:ro
   volumes:
     portal-data: {}
+    portal-secrets: {}
