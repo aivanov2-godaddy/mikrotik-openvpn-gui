@@ -1,20 +1,19 @@
 # MikroTik OpenVPN Portal
 
-A simple, single-router OpenVPN portal for one MikroTik RB5009. The Rust service will provide owner and client sign-in, straightforward VPN user management, and ready-to-import OpenVPN profiles for Windows, macOS, Android, and iPhone/iPad.
+A single-router Rust portal for managing MikroTik OpenVPN users and client profiles. Clone this repository to run the same application with your own router, owner email, portal hostname, and VPN endpoint. No production domain or router address is baked into the application.
 
-The production web address remains `https://vpn.wanted.sx`.
+## Configure a clone
 
-## Rebuild status
+- Set `OWNER_EMAIL` to the repository clone owner's email address. First-run setup also needs a unique, high-entropy `OWNER_SETUP_TOKEN`.
+- Set `OPENVPN_PUBLIC_HOST` to the public DNS hostname clients should use to reach the VPN server. It must match the RouterOS server certificate identity and resolve to the VPN listener.
+- Set `REDIS_URL` to a private Redis service for sessions and login rate limits.
+- Configure the RouterOS HTTPS REST endpoint and an existing authorized identity with `ROUTEROS_URL`, `ROUTEROS_USERNAME`, `ROUTEROS_PASSWORD`, and, for a private CA, `ROUTEROS_CA_CERT`.
+- Mount a stable 32-byte secret file and set `PROFILE_ENCRYPTION_KEY_FILE` to enable encrypted profile storage.
+- Configure DNS, reverse proxy, and the TLS certificate for the portal hostname you control. The web UI uses relative URLs and host-only session cookies, so the app follows the hostname that serves it without a hard-coded portal domain.
+- The portal hostname and `OPENVPN_PUBLIC_HOST` can be different domains. Client profiles use `OPENVPN_PUBLIC_HOST` and the RouterOS listener port; issuance fails closed if the server certificate identity does not match the configured VPN hostname.
 
-The repository history was reset on 2026-12-10. This is a new implementation, not a working release. The last recorded RouterOS inspection found no containers; the last public checks returned Cloudflare 525 for production and 502 for development. These are historical observations, not current health checks. Do not treat this README, issue #1077, or a successful local test as deployment evidence.
+Keep credentials, private keys, and deployment-specific domains out of Git and image layers. Start from [`.env.example`](.env.example), replace every placeholder, and keep the real `.env` out of Git. See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md) for runtime settings and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md) for ARM64 release gates.
 
-The project goal and work breakdown are in [`docs/rebuild/00-product-plan.md`](docs/rebuild/00-product-plan.md). The ready-to-paste context for another chat is in [`docs/rebuild/10-handoff.md`](docs/rebuild/10-handoff.md).
+## Current project status
 
-## Core rules
-
-- RouterOS is authoritative for the OpenVPN listener, VPN users, certificates, and active sessions.
-- The portal is single-router and excludes multi-tenancy.
-- Do not create RouterOS accounts or rotate the existing Redis password.
-- Keep Redis private; keep durable account metadata in persistent storage.
-- Add/delete must verify RouterOS state before reporting success.
-- Publish and canary-test immutable ARM64 images before production promotion.
+This project is still under active rebuild. The current source and acceptance checklist are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md). A successful local test or image build does not prove live RouterOS behavior or production deployment.

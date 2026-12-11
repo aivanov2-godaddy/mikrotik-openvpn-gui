@@ -42,7 +42,8 @@ pub mod device_profile;
 pub mod profile;
 pub mod profile_vault;
 
-const OWNER_EMAIL: &str = "wanted@wanted.sx";
+#[cfg(test)]
+const TEST_OWNER_EMAIL: &str = "owner@example.test";
 const SESSION_USER_ID: &str = "user_id";
 const SESSION_ACCOUNT_ID: &str = "account_id";
 const SESSION_ROLE: &str = "role";
@@ -58,6 +59,8 @@ struct AppState {
     database: SqlitePool,
     redis: Option<Pool>,
     routeros: Option<Arc<RouterOsClient>>,
+    owner_email: String,
+    openvpn_public_host: String,
     profile_vault: Option<Arc<profile_vault::ProfileVault>>,
     device_backend: Option<Arc<dyn device_http::DeviceLifecycleBackend>>,
     setup_token: Arc<Mutex<Option<Zeroizing<String>>>>,
@@ -72,6 +75,8 @@ struct Config {
     database_url: String,
     database_path: PathBuf,
     redis_url: String,
+    owner_email: String,
+    openvpn_public_host: String,
     setup_token: Option<Zeroizing<String>>,
     routeros: Option<RouterOsSettings>,
     profile_encryption_key_file: Option<PathBuf>,
@@ -106,6 +111,10 @@ enum ConfigError {
     InvalidDatabaseUrl,
     #[error("REDIS_URL must use redis:// or rediss://")]
     InvalidRedisUrl,
+    #[error("OWNER_EMAIL must be a valid email address")]
+    OwnerEmailInvalid,
+    #[error("OPENVPN_PUBLIC_HOST must be a valid public hostname")]
+    OpenVpnPublicHostInvalid,
     #[error("Redis configuration is invalid")]
     InvalidRedisConfig,
     #[error("Redis session storage is unavailable")]
@@ -147,6 +156,17 @@ impl Config {
             return Err(ConfigError::InvalidRedisUrl);
         }
 
+        let owner_email = env::var("OWNER_EMAIL")
+            .ok()
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| valid_email(value))
+            .ok_or(ConfigError::OwnerEmailInvalid)?;
+
+        let openvpn_public_host = env::var("OPENVPN_PUBLIC_HOST")
+            .ok()
+            .and_then(|value| parse_openvpn_public_host(&value))
+            .ok_or(ConfigError::OpenVpnPublicHostInvalid)?;
+
         let setup_token = env::var("OWNER_SETUP_TOKEN")
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -181,11 +201,18 @@ impl Config {
             database_url,
             database_path,
             redis_url,
+            owner_email,
+            openvpn_public_host,
             setup_token,
             routeros,
             profile_encryption_key_file,
         })
     }
+}
+
+fn parse_openvpn_public_host(value: &str) -> Option<String> {
+    let host = value.trim();
+    profile::valid_remote_address(host).then(|| host.to_ascii_lowercase())
 }
 
 fn tls_settings(
@@ -1135,6 +1162,7 @@ async fn create_vpn_device(
         operation_id: operation_id.clone(),
         common_name: common_name.clone(),
         csr_pem: pending.csr_pem().to_owned(),
+        expected_remote_address: state.openvpn_public_host.clone(),
     };
     let certificate = if pending.sign_requested() {
         backend.reconcile_issue(issue_request).await
@@ -1159,6 +1187,16 @@ async fn create_vpn_device(
         }
     }
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "device_issue_unverified"))?;
+
+    if !certificate
+        .remote_address
+        .eq_ignore_ascii_case(&state.openvpn_public_host)
+    {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ovpn_public_host_certificate_mismatch",
+        ));
+    }
 
     let certificate_id = certificate.certificate_id.as_str();
     let certificate_fingerprint = certificate.certificate_fingerprint.as_str();
@@ -1203,7 +1241,7 @@ async fn create_vpn_device(
         .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready"))?;
     let options =
         profile::ProfileOptions {
-            remote_address: &certificate.remote_address,
+            remote_address: &state.openvpn_public_host,
             port,
             protocol: server.protocol.as_deref().ok_or_else(|| {
                 api_error(StatusCode::SERVICE_UNAVAILABLE, "ovpn_server_not_ready")
@@ -1743,7 +1781,7 @@ async fn create_vpn_user(
 ) -> Result<(StatusCode, Json<VpnUserMutationResponse>), (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
     require_owner(&session).await?;
-    validate_vpn_user_request(&request)?;
+    validate_vpn_user_request(&request, &state.owner_email)?;
 
     let _operation = state.account_lifecycle_lock.lock().await;
     let exists = sqlx::query_scalar::<_, bool>(
@@ -2096,6 +2134,7 @@ async fn require_owner(session: &Session) -> Result<(), (StatusCode, Json<ApiErr
 
 fn validate_vpn_user_request(
     request: &CreateVpnUserRequest,
+    owner_email: &str,
 ) -> Result<(), (StatusCode, Json<ApiError>)> {
     if !valid_vpn_username(request.username.trim()) {
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_username_invalid"));
@@ -2103,7 +2142,7 @@ fn validate_vpn_user_request(
     if !valid_email(request.email.trim()) {
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_email_invalid"));
     }
-    if request.email.trim().eq_ignore_ascii_case(OWNER_EMAIL) {
+    if request.email.trim().eq_ignore_ascii_case(owner_email) {
         return Err(api_error(StatusCode::CONFLICT, "vpn_email_reserved"));
     }
     if request.password != request.password_confirmation {
@@ -2235,7 +2274,7 @@ async fn setup_owner(
         .await
         .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "password_hash_failed"))?;
     sqlx::query("INSERT INTO owner_account (id, email, password_hash) VALUES (1, ?, ?)")
-        .bind(OWNER_EMAIL)
+        .bind(&state.owner_email)
         .bind(password_hash)
         .execute(&state.database)
         .await
@@ -2629,6 +2668,8 @@ async fn build_state(
         database,
         redis: Some(redis),
         routeros,
+        owner_email: config.owner_email.clone(),
+        openvpn_public_host: config.openvpn_public_host.clone(),
         profile_vault,
         device_backend: None,
         setup_token: Arc::new(Mutex::new(config.setup_token.clone())),
@@ -3157,7 +3198,7 @@ mod tests {
         DeviceLifecycleCapabilities, DeviceRevokeRequest, IssuedDeviceCertificate,
     };
     use super::{
-        AppState, ConfigError, CreateVpnUserRequest, OWNER_EMAIL, RouterOsClient, app,
+        AppState, ConfigError, CreateVpnUserRequest, RouterOsClient, TEST_OWNER_EMAIL, app,
         hash_password, login_attempt_limit_exceeded, login_attempt_ttl_needed,
         login_rate_limit_key, login_source_rate_limit_key, new_csrf_token, tls_settings,
         validate_vpn_user_request,
@@ -3185,7 +3226,7 @@ mod tests {
 
     fn validated_test_profile() -> super::profile::ValidatedProfile {
         let options = super::profile::ProfileOptions {
-            remote_address: "vpn.wanted.sx",
+            remote_address: "vpn.example.test",
             port: 1194,
             protocol: "tcp",
             mode: "ip",
@@ -3299,6 +3340,7 @@ mod tests {
         issue_calls: AtomicUsize,
         revoke_calls: AtomicUsize,
         issued_identity: Mutex<Option<(String, String)>>,
+        remote_address_override: Mutex<Option<String>>,
         revocation_verified: AtomicBool,
     }
 
@@ -3316,7 +3358,10 @@ mod tests {
         ) -> DeviceBackendFuture<'a, Result<IssuedDeviceCertificate, DeviceBackendError>> {
             Box::pin(async move {
                 self.issue_calls.fetch_add(1, Ordering::SeqCst);
-                let certificate = sign_mock_client_csr(&request)?;
+                let mut certificate = sign_mock_client_csr(&request)?;
+                if let Some(remote_address) = self.remote_address_override.lock().await.clone() {
+                    certificate.remote_address = remote_address;
+                }
                 *self.issued_identity.lock().await = Some((
                     certificate.certificate_id.clone(),
                     certificate.certificate_fingerprint.clone(),
@@ -3350,6 +3395,89 @@ mod tests {
                 self.revocation_verified.store(true, Ordering::SeqCst);
                 Ok(())
             })
+        }
+    }
+
+    #[derive(Clone)]
+    struct MockStoredDeviceIssue {
+        request: DeviceIssueRequest,
+        reconciled_common_name: String,
+        certificate: IssuedDeviceCertificate,
+    }
+
+    #[derive(Default)]
+    struct LostResponseMockDeviceLifecycleBackend {
+        issue_calls: AtomicUsize,
+        reconcile_calls: AtomicUsize,
+        issued: Mutex<Option<MockStoredDeviceIssue>>,
+    }
+
+    impl LostResponseMockDeviceLifecycleBackend {
+        async fn mismatch_reconciled_common_name(&self) {
+            if let Some(issued) = self.issued.lock().await.as_mut() {
+                issued.reconciled_common_name = "unexpected-device-certificate".to_owned();
+            }
+        }
+    }
+
+    impl DeviceLifecycleBackend for LostResponseMockDeviceLifecycleBackend {
+        fn capabilities(&self) -> DeviceLifecycleCapabilities {
+            DeviceLifecycleCapabilities {
+                issuance_available: true,
+                revocation_available: true,
+            }
+        }
+
+        fn issue<'a>(
+            &'a self,
+            request: DeviceIssueRequest,
+        ) -> DeviceBackendFuture<'a, Result<IssuedDeviceCertificate, DeviceBackendError>> {
+            Box::pin(async move {
+                if self.issue_calls.fetch_add(1, Ordering::SeqCst) != 0 {
+                    return Err(DeviceBackendError::Rejected);
+                }
+                let certificate = sign_mock_client_csr(&request)?;
+                *self.issued.lock().await = Some(MockStoredDeviceIssue {
+                    reconciled_common_name: request.common_name.clone(),
+                    request,
+                    certificate,
+                });
+                // Simulate RouterOS committing the signature while its response
+                // is lost before the portal can persist the certificate identity.
+                Err(DeviceBackendError::Uncertain)
+            })
+        }
+
+        fn reconcile_issue<'a>(
+            &'a self,
+            request: DeviceIssueRequest,
+        ) -> DeviceBackendFuture<'a, Result<IssuedDeviceCertificate, DeviceBackendError>> {
+            Box::pin(async move {
+                self.reconcile_calls.fetch_add(1, Ordering::SeqCst);
+                let issued = self
+                    .issued
+                    .lock()
+                    .await
+                    .clone()
+                    .ok_or(DeviceBackendError::Uncertain)?;
+                if issued.request.device_id != request.device_id
+                    || issued.request.operation_id != request.operation_id
+                    || issued.request.common_name != request.common_name
+                    || issued.request.csr_pem != request.csr_pem
+                    || issued.request.expected_remote_address != request.expected_remote_address
+                    || issued.reconciled_common_name != request.common_name
+                {
+                    return Err(DeviceBackendError::Rejected);
+                }
+                Ok(issued.certificate)
+            })
+        }
+
+        fn revoke_and_verify<'a>(
+            &'a self,
+            _request: DeviceRevokeRequest,
+        ) -> DeviceBackendFuture<'a, Result<(), DeviceBackendError>> {
+            Box::pin(async { Ok(()) })
         }
     }
 
@@ -3390,7 +3518,7 @@ mod tests {
             certificate_fingerprint: format!("sha256:{fingerprint}"),
             ca_pem: issuer.pem(),
             client_certificate_pem: certificate.pem(),
-            remote_address: "vpn.example.test".to_owned(),
+            remote_address: request.expected_remote_address.clone(),
         })
     }
 
@@ -3570,12 +3698,12 @@ mod tests {
             .await
             .expect("owner test password hash");
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
-            .bind(OWNER_EMAIL)
+            .bind(TEST_OWNER_EMAIL)
             .bind(password_hash)
             .execute(database)
             .await
             .expect("insert test owner");
-        authenticate(app, OWNER_EMAIL, &password).await
+        authenticate(app, TEST_OWNER_EMAIL, &password).await
     }
 
     async fn insert_test_vpn_account(
@@ -3690,6 +3818,23 @@ mod tests {
         profile_vault: Option<Arc<super::profile_vault::ProfileVault>>,
         device_backend: Option<Arc<dyn super::device_http::DeviceLifecycleBackend>>,
     ) -> (axum::Router, sqlx::SqlitePool) {
+        test_app_with_device_backend_and_host(
+            setup_token,
+            routeros,
+            profile_vault,
+            device_backend,
+            "vpn.example.test",
+        )
+        .await
+    }
+
+    async fn test_app_with_device_backend_and_host(
+        setup_token: Option<&str>,
+        routeros: Option<Arc<RouterOsClient>>,
+        profile_vault: Option<Arc<super::profile_vault::ProfileVault>>,
+        device_backend: Option<Arc<dyn super::device_http::DeviceLifecycleBackend>>,
+        openvpn_public_host: &str,
+    ) -> (axum::Router, sqlx::SqlitePool) {
         let database = SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
@@ -3707,6 +3852,8 @@ mod tests {
             database: database.clone(),
             redis: None,
             routeros,
+            owner_email: TEST_OWNER_EMAIL.to_owned(),
+            openvpn_public_host: openvpn_public_host.to_owned(),
             profile_vault,
             device_backend,
             setup_token: Arc::new(Mutex::new(
@@ -3931,14 +4078,312 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn uncertain_issue_reconciles_matching_certificate_without_signing_twice() {
+        let (routeros, router_state, server_task) = start_mock_routeros().await;
+        enable_mock_crl_enforcement(&router_state).await;
+        let vault = Arc::new(super::profile_vault::ProfileVault::new(&[0x5a; 32]).unwrap());
+        let backend = Arc::new(LostResponseMockDeviceLifecycleBackend::default());
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros), Some(vault), Some(backend.clone()))
+                .await;
+        let (owner_cookie, owner_csrf) = insert_test_owner(&app, &database).await;
+        let client_password = test_credential();
+        let client_password_hash = hash_password(Zeroizing::new(client_password.clone()))
+            .await
+            .unwrap();
+        let account_id = uuid::Uuid::new_v4().simple().to_string();
+        sqlx::query(
+            "INSERT INTO vpn_account \
+                (username,email,password_hash,routeros_id,account_id,status) \
+             VALUES ('client-one','client-one@example.test',?,'*CAFE',?,'active')",
+        )
+        .bind(client_password_hash)
+        .bind(&account_id)
+        .execute(&database)
+        .await
+        .unwrap();
+        add_mock_managed_vpn_user(&router_state, "client-one", "*CAFE", &account_id, "false").await;
+        let (client_cookie, _) = authenticate(&app, "client-one", &client_password).await;
+
+        let idempotency_key = uuid::Uuid::new_v4().to_string();
+        let create_request = |key: &str| {
+            Request::builder()
+                .method("POST")
+                .uri("/api/vpn-users/client-one/devices")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &owner_cookie)
+                .header("x-csrf-token", &owner_csrf)
+                .header("idempotency-key", key)
+                .body(Body::from(json!({"device_name":"Work laptop"}).to_string()))
+                .unwrap()
+        };
+
+        let first = app
+            .clone()
+            .oneshot(create_request(&idempotency_key))
+            .await
+            .unwrap();
+        assert_eq!(first.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(backend.issue_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.reconcile_calls.load(Ordering::SeqCst), 0);
+        let pending = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
+            "SELECT id,status,certificate_id,certificate_fingerprint FROM vpn_device \
+             WHERE account_id = ?",
+        )
+        .bind(&account_id)
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(pending.1, "pending");
+        assert_eq!(pending.2, None);
+        assert_eq!(pending.3, None);
+        let sign_requested: i64 = sqlx::query_scalar(
+            "SELECT sign_requested FROM vpn_device_issuance_material WHERE device_id = ?",
+        )
+        .bind(&pending.0)
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(sign_requested, 1);
+        let profiles_before_reconciliation: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM vpn_device_profile WHERE device_id = ?")
+                .bind(&pending.0)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(profiles_before_reconciliation, 0);
+
+        let different_key = uuid::Uuid::new_v4().to_string();
+        let duplicate = app
+            .clone()
+            .oneshot(create_request(&different_key))
+            .await
+            .unwrap();
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        let retry = app
+            .clone()
+            .oneshot(create_request(&idempotency_key))
+            .await
+            .unwrap();
+        assert_eq!(retry.status(), StatusCode::OK);
+        let retry_body = to_bytes(retry.into_body(), usize::MAX).await.unwrap();
+        let retry_json: serde_json::Value = serde_json::from_slice(&retry_body).unwrap();
+        assert_eq!(retry_json["id"], pending.0);
+        assert_eq!(retry_json["status"], "active");
+        assert_eq!(retry_json["profile_available"], true);
+        assert_eq!(backend.issue_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.reconcile_calls.load(Ordering::SeqCst), 1);
+
+        let stored = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+            "SELECT status,certificate_id,certificate_fingerprint FROM vpn_device \
+             WHERE id = ? AND account_id = ?",
+        )
+        .bind(&pending.0)
+        .bind(&account_id)
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        let issued = backend.issued.lock().await.clone().unwrap();
+        assert_eq!(stored.0, "active");
+        assert_eq!(
+            stored.1.as_deref(),
+            Some(issued.certificate.certificate_id.as_str())
+        );
+        assert_eq!(
+            stored.2.as_deref(),
+            Some(issued.certificate.certificate_fingerprint.as_str())
+        );
+
+        let downloaded = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/me/devices/{}/profile", pending.0))
+                    .header(header::COOKIE, &client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(downloaded.status(), StatusCode::OK);
+        let profile_bytes = to_bytes(downloaded.into_body(), usize::MAX).await.unwrap();
+        let profile_text = std::str::from_utf8(&profile_bytes).unwrap();
+        assert!(profile_text.contains("remote vpn.example.test 1194\n"));
+        assert!(profile_text.contains("<cert>\n"));
+        assert!(profile_text.contains("<key>\n"));
+
+        let idempotent_retry = app.oneshot(create_request(&idempotency_key)).await.unwrap();
+        assert_eq!(idempotent_retry.status(), StatusCode::OK);
+        assert_eq!(backend.issue_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.reconcile_calls.load(Ordering::SeqCst), 1);
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn mismatched_reconciliation_identity_keeps_device_pending_without_profile() {
+        let (routeros, router_state, server_task) = start_mock_routeros().await;
+        enable_mock_crl_enforcement(&router_state).await;
+        let vault = Arc::new(super::profile_vault::ProfileVault::new(&[0x5a; 32]).unwrap());
+        let backend = Arc::new(LostResponseMockDeviceLifecycleBackend::default());
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros), Some(vault), Some(backend.clone()))
+                .await;
+        let (owner_cookie, owner_csrf) = insert_test_owner(&app, &database).await;
+        let client_password = test_credential();
+        let client_password_hash = hash_password(Zeroizing::new(client_password.clone()))
+            .await
+            .unwrap();
+        let account_id = uuid::Uuid::new_v4().simple().to_string();
+        sqlx::query(
+            "INSERT INTO vpn_account \
+                (username,email,password_hash,routeros_id,account_id,status) \
+             VALUES ('client-one','client-one@example.test',?,'*CAFE',?,'active')",
+        )
+        .bind(client_password_hash)
+        .bind(&account_id)
+        .execute(&database)
+        .await
+        .unwrap();
+        add_mock_managed_vpn_user(&router_state, "client-one", "*CAFE", &account_id, "false").await;
+        let (client_cookie, _) = authenticate(&app, "client-one", &client_password).await;
+        let idempotency_key = uuid::Uuid::new_v4().to_string();
+        let create_request = || {
+            Request::builder()
+                .method("POST")
+                .uri("/api/vpn-users/client-one/devices")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &owner_cookie)
+                .header("x-csrf-token", &owner_csrf)
+                .header("idempotency-key", &idempotency_key)
+                .body(Body::from(json!({"device_name":"Work laptop"}).to_string()))
+                .unwrap()
+        };
+
+        let first = app.clone().oneshot(create_request()).await.unwrap();
+        assert_eq!(first.status(), StatusCode::SERVICE_UNAVAILABLE);
+        backend.mismatch_reconciled_common_name().await;
+
+        let retry = app.clone().oneshot(create_request()).await.unwrap();
+        assert_eq!(retry.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(backend.issue_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.reconcile_calls.load(Ordering::SeqCst), 1);
+        let pending = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
+            "SELECT id,status,certificate_id,certificate_fingerprint FROM vpn_device \
+             WHERE account_id = ?",
+        )
+        .bind(&account_id)
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(pending.1, "pending");
+        assert_eq!(pending.2, None);
+        assert_eq!(pending.3, None);
+        let profile_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM vpn_device_profile WHERE device_id = ?")
+                .bind(&pending.0)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(profile_count, 0);
+        let download = app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/me/devices/{}/profile", pending.0))
+                    .header(header::COOKIE, &client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(download.status(), StatusCode::NOT_FOUND);
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn profile_issuance_fails_when_server_identity_does_not_match_configured_vpn_host() {
+        let (routeros, router_state, server_task) = start_mock_routeros().await;
+        enable_mock_crl_enforcement(&router_state).await;
+        let vault = Arc::new(super::profile_vault::ProfileVault::new(&[0x5a; 32]).unwrap());
+        let backend = Arc::new(SuccessfulMockDeviceLifecycleBackend::default());
+        *backend.remote_address_override.lock().await = Some("vpn.example.test".to_owned());
+        let (app, database) = test_app_with_device_backend_and_host(
+            None,
+            Some(routeros),
+            Some(vault),
+            Some(backend.clone()),
+            "other.example.test",
+        )
+        .await;
+        let (owner_cookie, owner_csrf) = insert_test_owner(&app, &database).await;
+
+        let client_password = test_credential();
+        let client_password_hash = hash_password(Zeroizing::new(client_password))
+            .await
+            .unwrap();
+        let account_id = uuid::Uuid::new_v4().simple().to_string();
+        sqlx::query(
+            "INSERT INTO vpn_account \
+                (username,email,password_hash,routeros_id,account_id,status) \
+             VALUES ('client-one','client-one@example.test',?,'*CAFE',?,'active')",
+        )
+        .bind(client_password_hash)
+        .bind(&account_id)
+        .execute(&database)
+        .await
+        .unwrap();
+        add_mock_managed_vpn_user(&router_state, "client-one", "*CAFE", &account_id, "false").await;
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/vpn-users/client-one/devices")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, &owner_cookie)
+                    .header("x-csrf-token", &owner_csrf)
+                    .header("idempotency-key", uuid::Uuid::new_v4().to_string())
+                    .body(Body::from(json!({"device_name":"Work laptop"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(error["error"], "ovpn_public_host_certificate_mismatch");
+        assert_eq!(backend.issue_calls.load(Ordering::SeqCst), 1);
+
+        let (status, certificate_id): (String, Option<String>) =
+            sqlx::query_as("SELECT status,certificate_id FROM vpn_device WHERE account_id = ?")
+                .bind(&account_id)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(status, "pending");
+        assert_eq!(certificate_id, None);
+        let profile_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM vpn_device_profile")
+            .fetch_one(&database)
+            .await
+            .unwrap();
+        assert_eq!(profile_count, 0);
+        server_task.abort();
+    }
+
+    #[tokio::test]
     async fn successful_device_issue_download_and_confirmed_revocation_follow_lifecycle() {
         let (routeros, router_state, server_task) = start_mock_routeros().await;
         enable_mock_crl_enforcement(&router_state).await;
         let vault = Arc::new(super::profile_vault::ProfileVault::new(&[0x5a; 32]).unwrap());
         let backend = Arc::new(SuccessfulMockDeviceLifecycleBackend::default());
-        let (app, database) =
-            test_app_with_device_backend(None, Some(routeros), Some(vault), Some(backend.clone()))
-                .await;
+        let (app, database) = test_app_with_device_backend_and_host(
+            None,
+            Some(routeros),
+            Some(vault),
+            Some(backend.clone()),
+            "vpn.owner-domain.example.com",
+        )
+        .await;
         let (owner_cookie, owner_csrf) = insert_test_owner(&app, &database).await;
 
         let client_password = test_credential();
@@ -4027,7 +4472,7 @@ mod tests {
         );
         let profile_bytes = to_bytes(downloaded.into_body(), usize::MAX).await.unwrap();
         let profile_text = std::str::from_utf8(&profile_bytes).unwrap();
-        assert!(profile_text.contains("remote vpn.example.test 1194\n"));
+        assert!(profile_text.contains("remote vpn.owner-domain.example.com 1194\n"));
         assert!(profile_text.contains("<ca>\n"));
         assert!(profile_text.contains("<cert>\n"));
         assert!(profile_text.contains("<key>\n"));
@@ -4183,7 +4628,7 @@ mod tests {
         let stored_hash = sqlx::query_scalar::<_, String>(
             "SELECT password_hash FROM owner_account WHERE email = ?",
         )
-        .bind(OWNER_EMAIL)
+        .bind(TEST_OWNER_EMAIL)
         .fetch_one(&database)
         .await
         .unwrap();
@@ -4219,7 +4664,7 @@ mod tests {
             .await
             .expect("test password hash");
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
-            .bind(OWNER_EMAIL)
+            .bind(TEST_OWNER_EMAIL)
             .bind(hash)
             .execute(&database)
             .await
@@ -4259,7 +4704,7 @@ mod tests {
                     .header(header::CONTENT_TYPE, "application/json")
                     .header(header::COOKIE, &cookie)
                     .body(Body::from(
-                        json!({"identity":OWNER_EMAIL,"password":password}).to_string(),
+                        json!({"identity":TEST_OWNER_EMAIL,"password":password}).to_string(),
                     ))
                     .unwrap(),
             )
@@ -4277,7 +4722,7 @@ mod tests {
                     .header(header::COOKIE, &cookie)
                     .header("x-csrf-token", csrf)
                     .body(Body::from(
-                        json!({"identity":OWNER_EMAIL,"password":password}).to_string(),
+                        json!({"identity":TEST_OWNER_EMAIL,"password":password}).to_string(),
                     ))
                     .unwrap(),
             )
@@ -4425,12 +4870,13 @@ mod tests {
             .await
             .unwrap();
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
-            .bind(OWNER_EMAIL)
+            .bind(TEST_OWNER_EMAIL)
             .bind(owner_hash)
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, &owner_password).await;
+        let (owner_cookie, owner_csrf) =
+            authenticate(&app, TEST_OWNER_EMAIL, &owner_password).await;
         let client_password = test_credential();
 
         let response = app
@@ -4479,12 +4925,13 @@ mod tests {
             .await
             .unwrap();
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
-            .bind(OWNER_EMAIL)
+            .bind(TEST_OWNER_EMAIL)
             .bind(owner_hash)
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, &owner_password).await;
+        let (owner_cookie, owner_csrf) =
+            authenticate(&app, TEST_OWNER_EMAIL, &owner_password).await;
         let client_password = test_credential();
 
         let create = |password: &str, email: &str| {
@@ -4686,12 +5133,13 @@ mod tests {
             .await
             .unwrap();
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
-            .bind(OWNER_EMAIL)
+            .bind(TEST_OWNER_EMAIL)
             .bind(owner_hash)
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, owner_csrf) = authenticate(&app, OWNER_EMAIL, &owner_password).await;
+        let (owner_cookie, owner_csrf) =
+            authenticate(&app, TEST_OWNER_EMAIL, &owner_password).await;
         let client_password = test_credential();
         let response = app
             .oneshot(
@@ -4728,9 +5176,9 @@ mod tests {
 
     #[test]
     fn login_rate_limit_keys_are_case_normalized_and_do_not_expose_identity() {
-        let key = login_rate_limit_key("Owner@wanted.sx");
-        assert_eq!(key, login_rate_limit_key("owner@wanted.sx"));
-        assert!(!key.contains("wanted.sx"));
+        let key = login_rate_limit_key("Owner@example.test");
+        assert_eq!(key, login_rate_limit_key("owner@example.test"));
+        assert!(!key.contains("example.test"));
     }
 
     #[test]
@@ -4772,11 +5220,11 @@ mod tests {
         let password = test_credential();
         let request = CreateVpnUserRequest {
             username: "client-one".to_owned(),
-            email: "WANTED@WANTED.SX".to_owned(),
+            email: "OWNER@EXAMPLE.TEST".to_owned(),
             password: Zeroizing::new(password.clone()),
             password_confirmation: Zeroizing::new(password),
         };
-        let (status, error) = validate_vpn_user_request(&request).unwrap_err();
+        let (status, error) = validate_vpn_user_request(&request, TEST_OWNER_EMAIL).unwrap_err();
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error.0.error, "vpn_email_reserved");
     }
@@ -5413,6 +5861,24 @@ mod tests {
                 .as_str(),
             "https://router.lan/rest/"
         );
+    }
+
+    #[test]
+    fn configured_openvpn_public_host_is_normalized_and_rejects_invalid_values() {
+        assert_eq!(
+            super::parse_openvpn_public_host(" VPN.Example.Test "),
+            Some("vpn.example.test".to_owned())
+        );
+        for invalid in [
+            "",
+            "vpn..example.test",
+            "-vpn.example.test",
+            "vpn.example.test:1194",
+            "vpn.example.test/other",
+            "vpn.example.test\nremote attacker.example 443",
+        ] {
+            assert!(super::parse_openvpn_public_host(invalid).is_none());
+        }
     }
 
     #[tokio::test]

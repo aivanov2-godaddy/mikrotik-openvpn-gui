@@ -25,12 +25,16 @@ pub struct DeviceIssueRequest {
     pub operation_id: String,
     pub common_name: String,
     pub csr_pem: String,
+    /// Operator-configured endpoint expected in the RouterOS server
+    /// certificate identity. The backend must verify this before signing.
+    pub expected_remote_address: String,
 }
 
-/// A certificate read back from RouterOS plus an explicitly verified public
-/// OVPN transport hostname or IP. The transport address must not be inferred
-/// from the portal URL. `issue` or `reconcile_issue` must return it only after
-/// matching the certificate to the requested common name.
+/// A certificate read back from RouterOS plus the public OVPN transport
+/// hostname verified against the RouterOS server certificate identity. The
+/// transport address must not be inferred from the portal URL. `issue` or
+/// `reconcile_issue` must return it only after matching the certificate to the
+/// requested common name and `expected_remote_address`.
 #[derive(Debug, Clone)]
 pub struct IssuedDeviceCertificate {
     pub certificate_id: String,
