@@ -140,6 +140,19 @@
               <p id="notice-copy"></p>
             </div>
           </div>
+          <section class="client-devices" id="client-device-panel" aria-labelledby="client-devices-title" hidden>
+            <div class="section-heading">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3.5" width="14" height="10" rx="1.3"/><path d="M7 16.5h6M10 13.5v3"/></svg>
+              <h2 id="client-devices-title">Your devices</h2>
+            </div>
+            <p class="client-devices-status" id="client-devices-status" role="status" aria-live="polite">Loading device list…</p>
+            <div class="users-table-wrap">
+              <table>
+                <thead><tr><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Added</th></tr></thead>
+                <tbody id="client-device-list"></tbody>
+              </table>
+            </div>
+          </section>
           <section class="router-summary" id="router-summary" aria-label="Router information" hidden>
             <section class="view-panel" id="overview-panel" data-view-panel="overview">
               <div class="section-heading">

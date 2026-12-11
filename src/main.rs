@@ -287,6 +287,20 @@ struct ClientVpnStatusResponse {
     uptime: Option<String>,
 }
 
+#[derive(Serialize)]
+struct ClientDevicesResponse {
+    devices: Vec<ClientDeviceSummary>,
+}
+
+#[derive(FromRow, Serialize)]
+struct ClientDeviceSummary {
+    id: String,
+    device_name: String,
+    status: String,
+    created_at: String,
+    revoked_at: Option<String>,
+}
+
 #[derive(FromRow)]
 struct ClientStatusAccount {
     username: String,
@@ -400,6 +414,7 @@ where
         .route("/api/csrf", get(csrf_token))
         .route("/api/routeros/inventory", get(routeros_inventory))
         .route("/api/me/vpn-status", get(client_vpn_status))
+        .route("/api/me/devices", get(client_devices))
         .route("/api/vpn-users", post(create_vpn_user))
         .route("/api/vpn-users/{username}", delete(delete_vpn_user))
         .fallback_service(ServeDir::new("static").append_index_html_on_directories(true))
@@ -559,6 +574,56 @@ async fn client_vpn_status(
         connected: current.is_some(),
         uptime: current.and_then(|active| active.uptime),
     }))
+}
+
+async fn client_devices(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Json<ClientDevicesResponse>, (StatusCode, Json<ApiError>)> {
+    let (_, role) = session_user(&session).await?;
+    match role.as_deref() {
+        Some("client") => {}
+        Some(_) => return Err(api_error(StatusCode::FORBIDDEN, "client_access_required")),
+        None => {
+            return Err(api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+            ));
+        }
+    }
+
+    let account_id = session
+        .get::<String>(SESSION_ACCOUNT_ID)
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
+    let Some(account_id) = account_id else {
+        return Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        ));
+    };
+    let active: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM vpn_account WHERE account_id = ? AND status = 'active')",
+    )
+    .bind(&account_id)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?;
+    if active != 1 {
+        return Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        ));
+    }
+
+    let devices = sqlx::query_as::<_, ClientDeviceSummary>(
+        "SELECT id, device_name, status, created_at, revoked_at FROM vpn_device WHERE account_id = ? ORDER BY created_at DESC, id",
+    )
+    .bind(account_id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_device_unavailable"))?;
+    Ok(Json(ClientDevicesResponse { devices }))
 }
 
 async fn create_vpn_user(
@@ -2521,6 +2586,146 @@ mod tests {
             .unwrap();
         assert_eq!(revoked_status.status(), StatusCode::UNAUTHORIZED);
         server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn client_device_list_is_bound_to_active_session_account() {
+        let (app, database) = test_app(None).await;
+        for (username, email, account_id) in [
+            ("client-one", "one@example.test", "account-one"),
+            ("client-two", "two@example.test", "account-two"),
+        ] {
+            let password_hash = hash_password(Zeroizing::new("client-password-long".to_owned()))
+                .await
+                .expect("client password hash");
+            sqlx::query(
+                "INSERT INTO vpn_account (username,email,password_hash,routeros_id,account_id,status) VALUES (?,?,?,?,?,'active')",
+            )
+            .bind(username)
+            .bind(email)
+            .bind(password_hash)
+            .bind("*1")
+            .bind(account_id)
+            .execute(&database)
+            .await
+            .unwrap();
+        }
+        for (id, account_id, name, certificate_id) in [
+            (
+                "device-one",
+                "account-one",
+                "Work laptop",
+                "router-cert-one",
+            ),
+            ("device-two", "account-two", "Phone", "router-cert-two"),
+        ] {
+            sqlx::query(
+                "INSERT INTO vpn_device (id,account_id,device_name,certificate_id,certificate_fingerprint,status) VALUES (?,?,?,?,'sha256:test','active')",
+            )
+            .bind(id)
+            .bind(account_id)
+            .bind(name)
+            .bind(certificate_id)
+            .execute(&database)
+            .await
+            .unwrap();
+        }
+
+        let anonymous = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/devices")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+        let (client_one_cookie, _) = authenticate(&app, "client-one", "client-password-long").await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/devices")
+                    .header(header::COOKIE, &client_one_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let devices: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(devices["devices"].as_array().unwrap().len(), 1);
+        assert_eq!(devices["devices"][0]["id"], "device-one");
+        assert_eq!(devices["devices"][0]["device_name"], "Work laptop");
+        assert_eq!(devices["devices"][0]["status"], "active");
+        assert!(devices["devices"][0]["created_at"].is_string());
+        assert!(devices["devices"][0]["revoked_at"].is_null());
+        let body_text = String::from_utf8_lossy(&body);
+        assert!(!body_text.contains("device-two"));
+        assert!(!body_text.contains("router-cert-one"));
+        assert!(!body_text.contains("sha256:test"));
+
+        let owner_password_hash = hash_password(Zeroizing::new("owner-password-long".to_owned()))
+            .await
+            .expect("owner password hash");
+        sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
+            .bind("owner@example.test")
+            .bind(owner_password_hash)
+            .execute(&database)
+            .await
+            .unwrap();
+        let (owner_cookie, _) =
+            authenticate(&app, "owner@example.test", "owner-password-long").await;
+        let owner_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/devices")
+                    .header(header::COOKIE, owner_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(owner_response.status(), StatusCode::FORBIDDEN);
+
+        let (client_two_cookie, _) = authenticate(&app, "client-two", "client-password-long").await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/devices")
+                    .header(header::COOKIE, &client_two_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let devices: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(devices["devices"][0]["id"], "device-two");
+        assert!(!String::from_utf8_lossy(&body).contains("device-one"));
+
+        sqlx::query("UPDATE vpn_account SET status = 'revoking' WHERE account_id = 'account-one'")
+            .execute(&database)
+            .await
+            .unwrap();
+        let revoked = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/devices")
+                    .header(header::COOKIE, client_one_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[test]

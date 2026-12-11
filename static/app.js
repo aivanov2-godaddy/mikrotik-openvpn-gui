@@ -25,6 +25,9 @@ const sidebarStatus = document.querySelector("#sidebar-status");
 const sidebarStatusLabel = document.querySelector("#sidebar-status-label");
 const userCount = document.querySelector("#user-count");
 const portalNotice = document.querySelector("#portal-notice");
+const clientDevicePanel = document.querySelector("#client-device-panel");
+const clientDevicesStatus = document.querySelector("#client-devices-status");
+const clientDeviceList = document.querySelector("#client-device-list");
 const routerLed = document.querySelector(".router-led");
 const footerStatus = document.querySelector("#footer-status");
 const footerStatusCopy = document.querySelector("#footer-status-copy");
@@ -151,6 +154,7 @@ async function initializePortal() {
   setupForm.hidden = true;
   authCard.hidden = false;
   portalCard.hidden = true;
+  clientDevicePanel.hidden = true;
   sidebar.hidden = true;
   workspaceTabs.hidden = true;
   contentToolbar.hidden = true;
@@ -187,8 +191,11 @@ async function initializePortal() {
         await refreshInventory();
         inventoryTimer = setInterval(refreshInventory, 15000);
       } else if (session.role === "client") {
-        await refreshClientStatus();
-        inventoryTimer = setInterval(refreshClientStatus, 15000);
+        await Promise.all([refreshClientStatus(), refreshClientDevices()]);
+        inventoryTimer = setInterval(() => {
+          refreshClientStatus();
+          refreshClientDevices();
+        }, 15000);
       }
       return;
     }
@@ -215,6 +222,7 @@ function showPortal(session) {
   contentToolbar.hidden = !isOwner;
   signoutButton.hidden = false;
   routerSummary.hidden = true;
+  clientDevicePanel.hidden = isOwner;
   portalTitle.textContent = isOwner ? "Router management" : "Your VPN connection";
   accountLabel.textContent = isOwner ? "Signed in as the owner" : "Signed in as " + (session.user_id || "VPN client");
   if (isOwner) setActiveView("overview");
@@ -253,6 +261,50 @@ async function refreshClientStatus() {
     portalNotice.dataset.state = "error";
     noticeCopy.textContent = "Your connection could not be verified. Try again shortly.";
     setFooterStatus("error", "VPN status unavailable · unverified");
+  }
+}
+
+async function refreshClientDevices() {
+  try {
+    const response = await fetch("/api/me/devices", { cache: "no-store" });
+    if (response.status === 401) return;
+    if (!response.ok) throw new Error("device_list_unavailable");
+    const result = await responseJson(response);
+    const devices = Array.isArray(result.devices) ? result.devices : [];
+    clientDeviceList.replaceChildren();
+    if (devices.length === 0) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 3;
+      cell.textContent = "No device profiles have been issued.";
+      row.append(cell);
+      clientDeviceList.append(row);
+      clientDevicesStatus.textContent = "No devices yet.";
+    } else {
+      for (const device of devices) {
+        const row = document.createElement("tr");
+        const name = document.createElement("td");
+        const status = document.createElement("td");
+        const added = document.createElement("td");
+        name.textContent = device.device_name || "VPN device";
+        status.textContent = device.status || "Unknown";
+        const createdAt = typeof device.created_at === "string" ? device.created_at : "";
+        const parsedDate = new Date(createdAt.replace(" ", "T") + "Z");
+        added.textContent = createdAt && !Number.isNaN(parsedDate.getTime())
+          ? parsedDate.toLocaleDateString()
+          : createdAt || "—";
+        row.append(name, status, added);
+        clientDeviceList.append(row);
+      }
+      clientDevicesStatus.textContent = devices.length === 1
+        ? "1 registered device."
+        : devices.length + " registered devices.";
+    }
+    clientDevicesStatus.dataset.state = "ready";
+  } catch {
+    clientDeviceList.replaceChildren();
+    clientDevicesStatus.textContent = "Device list unavailable. Try again shortly.";
+    clientDevicesStatus.dataset.state = "error";
   }
 }
 

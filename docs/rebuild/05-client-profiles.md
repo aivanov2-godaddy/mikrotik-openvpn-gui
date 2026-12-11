@@ -21,3 +21,9 @@ References: [OpenVPN export command](https://manual.mikrotik.com/docs/cli-refere
 ## Acceptance
 
 Import and connect from each target platform. At minimum, one disposable Android or iOS device must connect over a mobile/external network and RouterOS must show the expected active session.
+
+## Current implementation checkpoint
+
+- The SQLite device record is account-ID-bound and tracks lifecycle state plus an operation marker.
+- `GET /api/me/devices` returns only the active signed-in client's device ID, name, state, and timestamps. It excludes RouterOS certificate IDs/fingerprints and all profile/private-key material. The client view displays this list in a compact WinBox-style table and refreshes it with connection status.
+- Self-scope, active-account gating, and owner/anonymous rejection have local regression coverage. Device issuance, profile download, and certificate revocation are not yet implemented; no live RouterOS behavior is implied by this endpoint.
