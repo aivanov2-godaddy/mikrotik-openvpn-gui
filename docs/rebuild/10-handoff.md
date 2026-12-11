@@ -4,7 +4,7 @@
 
 Build a simple, polished, single-router MikroTik OpenVPN portal with secure owner and client login, user add/list/delete, password-authenticated OpenVPN Connect profiles, and live status. Keep the supplied WinBox-inspired look compact and intuitive. The deployment hostname and operator's VPN hostname belong in private configuration, not in this cloneable repository.
 
-The public repository should let another operator clone the same app and configure their own domain, owner identity, router, Redis, and certificates. `OWNER_EMAIL` identifies the deployment owner. `OPENVPN_PUBLIC_HOST` is the public VPN hostname inserted in profiles and must match the RouterOS server certificate identity. The portal website hostname follows the operator's DNS, reverse proxy, and TLS configuration; app URLs remain relative.
+The public repository should let another operator clone the same app and configure their own domain, owner identity, router, Redis, and certificates. `OWNER_EMAIL` identifies the deployment owner. `OPENVPN_PUBLIC_HOST` is the public VPN hostname inserted in profiles and must match the RouterOS server certificate identity. The portal website hostname follows the operator's DNS/CDN and TLS configuration; direct RouterOS hosting must route that hostname to the MikroTik portal listener. App URLs remain relative.
 
 ## Repository and release checkpoint
 
@@ -28,6 +28,6 @@ The public repository should let another operator clone the same app and configu
 
 - Complete a full data-plane client tunnel test from a client with a usable TUN/Wintun interface. The current CLI acceptance validated the profile-based OpenVPN handshake using a null device; it did not route client traffic.
 - Review the responsive UI in desktop and mobile browsers.
-- Verify public TLS and reverse-proxy health in the operator's deployment environment. This repository does not configure Cloudflare, DNS, or NPM.
+- Verify public TLS and CDN-to-MikroTik origin health in the operator's deployment environment. The repository does not contain operator-specific DNS, CDN rules, or certificate material.
 
 Do not add private production status, domains, router addresses, credentials, certificate material, or other operator-specific evidence to this handoff.

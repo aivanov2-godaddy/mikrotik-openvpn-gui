@@ -6,7 +6,7 @@ The project uses two containers: `portal` and private `redis`. SQLite is embedde
 
 ## RouterOS Apps
 
-RouterOS 7.22 or later can fetch the App catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Configure owner email, one-time setup token, public VPN hostname, and the existing RouterOS REST identity in the App environment. Keep `ROUTEROS_DEVICE_LIFECYCLE_ENABLED=false` for the password-only client profile model. The App publishes only portal TCP port 18888; Redis remains on the App network. Point the operator's existing reverse proxy at `http://<router-lan-address>:18888`. The repository does not change DNS, Cloudflare, certificates, or proxy settings.
+RouterOS 7.22 or later can fetch the App catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Configure owner email, one-time setup token, public VPN hostname, existing RouterOS REST identity, and TLS secret paths in the App environment. Keep `ROUTEROS_DEVICE_LIFECYCLE_ENABLED=false` for the password-only client profile model. The App publishes only portal TCP port 2053 to the container's HTTPS listener on 8443; Redis remains private on the App network. For direct MikroTik hosting behind a CDN, configure a host-specific origin-port override for the operator's portal hostname and forward that port to this RouterOS mapping. Do not send the portal hostname through a NAS proxy.
 
 The App catalog and Compose file pin immutable registry digests for both the ARM64 portal image and private Redis image. Comments retain their human-readable release versions. When preparing a release, update both portal digests to the exact published manifest and verify the image identity pulled by the target RouterOS architecture.
 
@@ -27,7 +27,7 @@ The image runs as UID/GID 10001, stores SQLite on `/data`, and contains the appl
 - `ROUTEROS_CONNECT_ADDRESS` can pin connection routing to a private router address while TLS continues to validate the hostname in `ROUTEROS_URL`.
 - If RouterOS uses a private TLS CA, mount its public root certificate read-only and set `ROUTEROS_CA_CERT` to the in-container path.
 - `ROUTEROS_DEVICE_LIFECYCLE_ENABLED` remains `false` for the password-only profile path. A separate profile-encryption key is not needed for this path because no private key/profile is persisted.
-- Portal TLS can terminate at the operator's existing reverse proxy. If the app serves HTTPS directly, mount the certificate chain and matching private key read-only, set `TLS_CERT_FILE` and `TLS_KEY_FILE`, and use `LISTEN_ADDR=0.0.0.0:8443`.
-- Verify `/healthz` and `/readyz` on the router's private container network and through the configured portal URL. Local health does not prove public proxy/TLS health.
+- The portal serves HTTPS directly when configured with `TLS_CERT_FILE` and either a plaintext `TLS_KEY_FILE`, or `TLS_ENCRYPTED_KEY_FILE` plus `TLS_KEY_PASSWORD_FILE`. Mount all secret files read-only. The entrypoint decrypts an encrypted key into `/dev/shm` with mode 0600 before launching the portal. Use `LISTEN_ADDR=0.0.0.0:8443`.
+- Verify `/healthz` and `/readyz` on the router's private container network and through the configured portal URL. Local health does not prove public CDN/origin TLS health.
 
 Keep secrets out of Git, image layers, URLs, command-line arguments, browser pages, and logs.

@@ -15,7 +15,7 @@
 - [ ] In each operator deployment, confirm that the portal and Redis start on boot and that `/readyz` reports SQLite, Redis sessions, and RouterOS connectivity ready.
 - [ ] Complete a full data-plane client tunnel test from a client with a usable TUN/Wintun interface and verify the active RouterOS session and post-revocation reconnect failure.
 - [ ] Review the responsive UI in desktop and mobile browsers.
-- [ ] Verify public TLS and reverse-proxy health in each operator's deployment environment.
+- [ ] Verify public TLS and direct CDN-to-MikroTik origin health in each operator's deployment environment.
 
 The OpenVPN CLI handshake validates protocol negotiation and authentication. The null device does not create a client network interface, so it does not prove a full data-plane tunnel.
 

@@ -18,7 +18,7 @@
       depends_on:
         - redis
       environment:
-        LISTEN_ADDR: "0.0.0.0:8080"
+        LISTEN_ADDR: "0.0.0.0:8443"
         DATABASE_URL: "sqlite:///data/portal.sqlite?mode=rwc"
         REDIS_URL: "redis://redis:6379"
         OWNER_EMAIL: "[env:OWNER_EMAIL]"
@@ -33,8 +33,10 @@
         PROFILE_ENCRYPTION_KEY_FILE: "[env:PROFILE_ENCRYPTION_KEY_FILE]"
         TLS_CERT_FILE: "[env:TLS_CERT_FILE]"
         TLS_KEY_FILE: "[env:TLS_KEY_FILE]"
+        TLS_ENCRYPTED_KEY_FILE: "[env:TLS_ENCRYPTED_KEY_FILE]"
+        TLS_KEY_PASSWORD_FILE: "[env:TLS_KEY_PASSWORD_FILE]"
       ports:
-        - "18888:8080:portal"
+        - "2053:8443:portal"
       restart: unless-stopped
       user: "10001:10001"
       volumes:
