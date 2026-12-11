@@ -2488,6 +2488,10 @@ mod tests {
         }));
     }
 
+    fn test_credential() -> String {
+        format!("test-{}", uuid::Uuid::new_v4().simple())
+    }
+
     async fn authenticate(app: &axum::Router, identity: &str, password: &str) -> (String, String) {
         let initial = app
             .clone()
@@ -3532,11 +3536,12 @@ mod tests {
     async fn owner_device_inventory_is_owner_only_and_hides_certificate_identity() {
         let (routeros, mock, server_task) = start_mock_routeros().await;
         let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let client_password = test_credential();
         for (username, email, account_id, routeros_id) in [
             ("client-one", "one@example.test", "account-one", "*1"),
             ("client-two", "two@example.test", "account-two", "*2"),
         ] {
-            let password_hash = hash_password(Zeroizing::new("client-password-long".to_owned()))
+            let password_hash = hash_password(Zeroizing::new(client_password.clone()))
                 .await
                 .expect("client password hash");
             sqlx::query(
@@ -3585,17 +3590,17 @@ mod tests {
             .unwrap();
         assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 
-        let client_hash = hash_password(Zeroizing::new("owner-password-long".to_owned()))
+        let owner_password = test_credential();
+        let owner_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
             .expect("owner password hash");
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
             .bind("owner@example.test")
-            .bind(client_hash)
+            .bind(owner_hash)
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, _) =
-            authenticate(&app, "owner@example.test", "owner-password-long").await;
+        let (owner_cookie, _) = authenticate(&app, "owner@example.test", &owner_password).await;
         let response = app
             .clone()
             .oneshot(
@@ -3620,7 +3625,7 @@ mod tests {
         assert!(!body_text.contains("router-cert-one"));
         assert!(!body_text.contains("sha256:test"));
 
-        let (client_cookie, _) = authenticate(&app, "client-one", "client-password-long").await;
+        let (client_cookie, _) = authenticate(&app, "client-one", &client_password).await;
         let forbidden = app
             .oneshot(
                 Request::builder()
@@ -3641,11 +3646,12 @@ mod tests {
         let (routeros, mock, server_task) = start_mock_routeros().await;
         let (app, database) =
             test_app_with_router_and_vault(None, Some(routeros), Some(Arc::clone(&vault))).await;
+        let client_password = test_credential();
         for (username, email, account_id) in [
             ("client-one", "one@example.test", "account-one"),
             ("client-two", "two@example.test", "account-two"),
         ] {
-            let password_hash = hash_password(Zeroizing::new("client-password-long".to_owned()))
+            let password_hash = hash_password(Zeroizing::new(client_password.clone()))
                 .await
                 .expect("client password hash");
             sqlx::query(
@@ -3693,7 +3699,7 @@ mod tests {
             .await
             .unwrap();
 
-        let (client_cookie, _) = authenticate(&app, "client-one", "client-password-long").await;
+        let (client_cookie, _) = authenticate(&app, "client-one", &client_password).await;
         let listing = app
             .clone()
             .oneshot(
@@ -3768,7 +3774,8 @@ mod tests {
             .unwrap();
         assert_eq!(disabled_account_profile.status(), StatusCode::UNAUTHORIZED);
 
-        let owner_password_hash = hash_password(Zeroizing::new("owner-password-long".to_owned()))
+        let owner_password = test_credential();
+        let owner_password_hash = hash_password(Zeroizing::new(owner_password.clone()))
             .await
             .expect("owner password hash");
         sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
@@ -3777,8 +3784,7 @@ mod tests {
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, _) =
-            authenticate(&app, "owner@example.test", "owner-password-long").await;
+        let (owner_cookie, _) = authenticate(&app, "owner@example.test", &owner_password).await;
         let owner = app
             .clone()
             .oneshot(
