@@ -546,7 +546,9 @@ where
             headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
             headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
             headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
-            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            if !headers.contains_key(header::CACHE_CONTROL) {
+                headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            }
             headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
                 "default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self'",
             ));
@@ -3165,7 +3167,7 @@ mod tests {
         net::SocketAddr,
         sync::{
             Arc,
-            atomic::{AtomicUsize, Ordering},
+            atomic::{AtomicBool, AtomicUsize, Ordering},
         },
     };
     use tokio::{net::TcpListener, sync::Mutex, task::JoinHandle};
@@ -3290,6 +3292,106 @@ mod tests {
                 Err(DeviceBackendError::Uncertain)
             })
         }
+    }
+
+    #[derive(Default)]
+    struct SuccessfulMockDeviceLifecycleBackend {
+        issue_calls: AtomicUsize,
+        revoke_calls: AtomicUsize,
+        issued_identity: Mutex<Option<(String, String)>>,
+        revocation_verified: AtomicBool,
+    }
+
+    impl DeviceLifecycleBackend for SuccessfulMockDeviceLifecycleBackend {
+        fn capabilities(&self) -> DeviceLifecycleCapabilities {
+            DeviceLifecycleCapabilities {
+                issuance_available: true,
+                revocation_available: true,
+            }
+        }
+
+        fn issue<'a>(
+            &'a self,
+            request: DeviceIssueRequest,
+        ) -> DeviceBackendFuture<'a, Result<IssuedDeviceCertificate, DeviceBackendError>> {
+            Box::pin(async move {
+                self.issue_calls.fetch_add(1, Ordering::SeqCst);
+                let certificate = sign_mock_client_csr(&request)?;
+                *self.issued_identity.lock().await = Some((
+                    certificate.certificate_id.clone(),
+                    certificate.certificate_fingerprint.clone(),
+                ));
+                Ok(certificate)
+            })
+        }
+
+        fn reconcile_issue<'a>(
+            &'a self,
+            _request: DeviceIssueRequest,
+        ) -> DeviceBackendFuture<'a, Result<IssuedDeviceCertificate, DeviceBackendError>> {
+            Box::pin(async { Err(DeviceBackendError::Uncertain) })
+        }
+
+        fn revoke_and_verify<'a>(
+            &'a self,
+            request: DeviceRevokeRequest,
+        ) -> DeviceBackendFuture<'a, Result<(), DeviceBackendError>> {
+            Box::pin(async move {
+                self.revoke_calls.fetch_add(1, Ordering::SeqCst);
+                let identity_matches = self.issued_identity.lock().await.as_ref().is_some_and(
+                    |(certificate_id, fingerprint)| {
+                        certificate_id == &request.certificate_id
+                            && fingerprint == &request.certificate_fingerprint
+                    },
+                );
+                if !identity_matches {
+                    return Err(DeviceBackendError::Rejected);
+                }
+                self.revocation_verified.store(true, Ordering::SeqCst);
+                Ok(())
+            })
+        }
+    }
+
+    fn sign_mock_client_csr(
+        request: &DeviceIssueRequest,
+    ) -> Result<IssuedDeviceCertificate, DeviceBackendError> {
+        use rcgen::{
+            BasicConstraints, CertificateParams, CertificateSigningRequestParams, CertifiedIssuer,
+            IsCa, KeyPair, KeyUsagePurpose,
+        };
+        use sha2::Digest;
+
+        let now = time::OffsetDateTime::now_utc();
+        let mut ca_params = CertificateParams::default();
+        ca_params.not_before = now - time::Duration::days(1);
+        ca_params.not_after = now + time::Duration::days(3650);
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        let ca_key = KeyPair::generate().map_err(|_| DeviceBackendError::Rejected)?;
+        let issuer = CertifiedIssuer::self_signed(ca_params, ca_key)
+            .map_err(|_| DeviceBackendError::Rejected)?;
+
+        let mut csr = CertificateSigningRequestParams::from_pem(&request.csr_pem)
+            .map_err(|_| DeviceBackendError::Rejected)?;
+        csr.params.not_before = now - time::Duration::days(1);
+        csr.params.not_after = now + time::Duration::days(365);
+        let certificate = csr
+            .signed_by(&issuer)
+            .map_err(|_| DeviceBackendError::Rejected)?;
+        let fingerprint = sha2::Sha256::digest(certificate.der().as_ref());
+        let fingerprint = fingerprint
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+
+        Ok(IssuedDeviceCertificate {
+            certificate_id: format!("mock-cert-{}", request.device_id),
+            certificate_fingerprint: format!("sha256:{fingerprint}"),
+            ca_pem: issuer.pem(),
+            client_certificate_pem: certificate.pem(),
+            remote_address: "vpn.example.test".to_owned(),
+        })
     }
 
     async fn mock_list_secrets(
@@ -3825,6 +3927,154 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(pending_count, 1);
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn successful_device_issue_download_and_confirmed_revocation_follow_lifecycle() {
+        let (routeros, router_state, server_task) = start_mock_routeros().await;
+        enable_mock_crl_enforcement(&router_state).await;
+        let vault = Arc::new(super::profile_vault::ProfileVault::new(&[0x5a; 32]).unwrap());
+        let backend = Arc::new(SuccessfulMockDeviceLifecycleBackend::default());
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros), Some(vault), Some(backend.clone()))
+                .await;
+        let (owner_cookie, owner_csrf) = insert_test_owner(&app, &database).await;
+
+        let client_password = test_credential();
+        let client_password_hash = hash_password(Zeroizing::new(client_password.clone()))
+            .await
+            .unwrap();
+        let account_id = uuid::Uuid::new_v4().simple().to_string();
+        sqlx::query(
+            "INSERT INTO vpn_account \
+                (username,email,password_hash,routeros_id,account_id,status) \
+             VALUES ('client-one','client-one@example.test',?,'*CAFE',?,'active')",
+        )
+        .bind(client_password_hash)
+        .bind(&account_id)
+        .execute(&database)
+        .await
+        .unwrap();
+        add_mock_managed_vpn_user(&router_state, "client-one", "*CAFE", &account_id, "false").await;
+        let (client_cookie, _) = authenticate(&app, "client-one", &client_password).await;
+
+        let created = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/vpn-users/client-one/devices")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, &owner_cookie)
+                    .header("x-csrf-token", &owner_csrf)
+                    .header("idempotency-key", uuid::Uuid::new_v4().to_string())
+                    .body(Body::from(json!({"device_name":"Work laptop"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let created_body = to_bytes(created.into_body(), usize::MAX).await.unwrap();
+        let created_json: serde_json::Value = serde_json::from_slice(&created_body).unwrap();
+        assert_eq!(created_json["status"], "active");
+        assert_eq!(created_json["profile_available"], true);
+        assert_eq!(backend.issue_calls.load(Ordering::SeqCst), 1);
+        let device_id = created_json["id"].as_str().unwrap().to_owned();
+
+        let stored = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+            "SELECT status,certificate_id,certificate_fingerprint FROM vpn_device \
+             WHERE id = ? AND account_id = ?",
+        )
+        .bind(&device_id)
+        .bind(&account_id)
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(stored.0, "active");
+        assert!(
+            stored
+                .1
+                .as_deref()
+                .is_some_and(|id| id.starts_with("mock-cert-"))
+        );
+        assert!(
+            stored
+                .2
+                .as_deref()
+                .is_some_and(|fingerprint| fingerprint.starts_with("sha256:"))
+        );
+
+        let downloaded = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/me/devices/{device_id}/profile"))
+                    .header(header::COOKIE, &client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(downloaded.status(), StatusCode::OK);
+        assert_eq!(
+            downloaded.headers()[header::CONTENT_TYPE],
+            "application/x-openvpn-profile"
+        );
+        assert_eq!(
+            downloaded.headers()[header::CACHE_CONTROL],
+            "no-store, private"
+        );
+        let profile_bytes = to_bytes(downloaded.into_body(), usize::MAX).await.unwrap();
+        let profile_text = std::str::from_utf8(&profile_bytes).unwrap();
+        assert!(profile_text.contains("remote vpn.example.test 1194\n"));
+        assert!(profile_text.contains("<ca>\n"));
+        assert!(profile_text.contains("<cert>\n"));
+        assert!(profile_text.contains("<key>\n"));
+
+        let revoked = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/api/vpn-users/client-one/devices/{device_id}"))
+                    .header(header::COOKIE, &owner_cookie)
+                    .header("x-csrf-token", &owner_csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
+        assert_eq!(backend.revoke_calls.load(Ordering::SeqCst), 1);
+        assert!(backend.revocation_verified.load(Ordering::SeqCst));
+
+        let stored_status: String =
+            sqlx::query_scalar("SELECT status FROM vpn_device WHERE id = ?")
+                .bind(&device_id)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(stored_status, "revoked");
+        let profile_rows: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM vpn_device_profile WHERE device_id = ?")
+                .bind(&device_id)
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(profile_rows, 0);
+
+        let blocked_download = app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/me/devices/{device_id}/profile"))
+                    .header(header::COOKIE, &client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked_download.status(), StatusCode::NOT_FOUND);
         server_task.abort();
     }
 
