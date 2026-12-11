@@ -94,6 +94,7 @@ struct RouterOsSettings {
     username: String,
     password: Zeroizing<String>,
     ca_certificate_path: Option<PathBuf>,
+    connect_address: Option<IpAddr>,
 }
 
 struct RouterOsClient {
@@ -125,6 +126,8 @@ enum ConfigError {
     RouterOsConfigurationIncomplete,
     #[error("ROUTEROS_URL must be an HTTPS origin or /rest URL without embedded credentials")]
     RouterOsUrlInvalid,
+    #[error("ROUTEROS_CONNECT_ADDRESS must be an IP address")]
+    RouterOsConnectAddressInvalid,
     #[error("ROUTEROS_CA_CERT could not be loaded as a PEM certificate")]
     RouterOsCaCertificateInvalid,
     #[error("RouterOS HTTPS client could not be initialized")]
@@ -182,15 +185,24 @@ impl Config {
             .filter(|value| !value.trim().is_empty())
             .map(Zeroizing::new);
         let ca_certificate_path = optional_env("ROUTEROS_CA_CERT").map(PathBuf::from);
+        let connect_address = optional_env("ROUTEROS_CONNECT_ADDRESS")
+            .map(|value| {
+                parse_routeros_connect_address(&value)
+                    .ok_or(ConfigError::RouterOsConnectAddressInvalid)
+            })
+            .transpose()?;
         let profile_encryption_key_file =
             optional_env("PROFILE_ENCRYPTION_KEY_FILE").map(PathBuf::from);
         let routeros = match (routeros_url, routeros_username, routeros_password) {
-            (None, None, None) if ca_certificate_path.is_none() => None,
+            (None, None, None) if ca_certificate_path.is_none() && connect_address.is_none() => {
+                None
+            }
             (Some(url), Some(username), Some(password)) => Some(RouterOsSettings {
                 base_url: parse_routeros_url(&url).ok_or(ConfigError::RouterOsUrlInvalid)?,
                 username,
                 password,
                 ca_certificate_path,
+                connect_address,
             }),
             _ => return Err(ConfigError::RouterOsConfigurationIncomplete),
         };
@@ -252,6 +264,10 @@ fn parse_routeros_url(value: &str) -> Option<Url> {
         _ => return None,
     }
     Some(url)
+}
+
+fn parse_routeros_connect_address(value: &str) -> Option<IpAddr> {
+    value.trim().parse().ok()
 }
 
 fn database_file_path(url: &str) -> Option<PathBuf> {
@@ -2695,6 +2711,14 @@ impl RouterOsClient {
             let certificate = Certificate::from_pem(&pem)
                 .map_err(|_| ConfigError::RouterOsCaCertificateInvalid)?;
             builder = builder.add_root_certificate(certificate);
+        }
+        if let Some(address) = settings.connect_address {
+            let host = settings
+                .base_url
+                .host_str()
+                .ok_or(ConfigError::RouterOsUrlInvalid)?;
+            let port = settings.base_url.port_or_known_default().unwrap_or(443);
+            builder = builder.resolve_to_addrs(host, &[SocketAddr::new(address, port)]);
         }
         let http = builder
             .build()
@@ -5860,6 +5884,26 @@ mod tests {
                 .unwrap()
                 .as_str(),
             "https://router.lan/rest/"
+        );
+    }
+
+    #[test]
+    fn routeros_connect_address_accepts_only_ip_literals() {
+        assert_eq!(
+            super::parse_routeros_connect_address(" 172.31.251.1 "),
+            Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
+                172, 31, 251, 1
+            )))
+        );
+        assert_eq!(
+            super::parse_routeros_connect_address("2001:db8::1"),
+            Some(std::net::IpAddr::V6(std::net::Ipv6Addr::new(
+                0x2001, 0xdb8, 0, 0, 0, 0, 0, 1
+            )))
+        );
+        assert_eq!(
+            super::parse_routeros_connect_address("router.internal"),
+            None
         );
     }
 
