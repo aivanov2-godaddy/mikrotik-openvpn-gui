@@ -8,6 +8,17 @@ const noticeTitle = document.querySelector("#notice-title");
 const noticeCopy = document.querySelector("#notice-copy");
 const signoutButton = document.querySelector("#signout-button");
 const routerSummary = document.querySelector("#router-summary");
+const openVpnSetupPanel = document.querySelector("#openvpn-setup-panel");
+const openVpnSetupState = document.querySelector("#openvpn-setup-state");
+const openVpnSetupCopy = document.querySelector("#openvpn-setup-copy");
+const openVpnSetupActionsPanel = document.querySelector("#openvpn-setup-actions-panel");
+const openVpnSetupActions = document.querySelector("#openvpn-setup-actions");
+const openVpnSetupConflictsPanel = document.querySelector("#openvpn-setup-conflicts-panel");
+const openVpnSetupConflicts = document.querySelector("#openvpn-setup-conflicts");
+const openVpnSetupNotesPanel = document.querySelector("#openvpn-setup-notes-panel");
+const openVpnSetupNotes = document.querySelector("#openvpn-setup-notes");
+const refreshOpenVpnSetupButton = document.querySelector("#refresh-openvpn-setup");
+const applyOpenVpnSetupButton = document.querySelector("#apply-openvpn-setup");
 const routerModel = document.querySelector("#router-model");
 const routerVersion = document.querySelector("#router-version");
 const routerUptime = document.querySelector("#router-uptime");
@@ -88,6 +99,13 @@ const messages = {
   device_revoke_unverified: "Revocation could not be verified. The profile remains unavailable while RouterOS is checked.",
   device_not_found: "That device no longer exists.",
   vpn_device_not_found: "That device no longer exists.",
+  openvpn_setup_not_configured: "OpenVPN setup values are missing from the portal configuration.",
+  openvpn_setup_plan_stale: "RouterOS changed since this plan was prepared. Review the refreshed plan before applying it.",
+  openvpn_setup_conflict: "The router has a conflicting OpenVPN object or network. Review it before changing anything.",
+  openvpn_setup_plan_not_applicable: "This setup plan cannot be applied in its current state.",
+  openvpn_setup_certificate_unverified: "The selected RouterOS certificate did not verify for this VPN hostname.",
+  openvpn_setup_apply_uncertain: "RouterOS did not confirm every setup change. Refresh the plan and inspect the router state.",
+  openvpn_setup_readback_failed: "RouterOS readback did not confirm the requested setup.",
 };
 
 function setFormEnabled(form, enabled) {
@@ -157,6 +175,9 @@ for (const button of viewButtons) {
 }
 
 clientProfileDownloadButton.addEventListener("click", () => void downloadClientProfile());
+refreshOpenVpnSetupButton.addEventListener("click", () => void refreshOpenVpnSetup());
+
+applyOpenVpnSetupButton.addEventListener("click", () => void applyOpenVpnSetup());
 
 function setRouterState(state, label) {
   sidebarStatus.dataset.state = state;
@@ -621,6 +642,102 @@ async function revokeVpnDevice(username, deviceId, deviceName, status) {
   }
 }
 
+function renderSetupItems(panel, list, items) {
+  list.replaceChildren();
+  const values = Array.isArray(items) ? items : [];
+  panel.hidden = values.length === 0;
+  for (const value of values) {
+    const item = document.createElement("li");
+    item.textContent = String(value);
+    list.append(item);
+  }
+}
+
+async function refreshOpenVpnSetup() {
+  if (currentRole !== "owner") return;
+  openVpnSetupPanel.hidden = false;
+  refreshOpenVpnSetupButton.disabled = true;
+  try {
+    const response = await fetch("/api/routeros/openvpn/setup", { cache: "no-store" });
+    if (response.status === 401) {
+      await initializePortal();
+      return;
+    }
+    const plan = await responseJson(response);
+    if (!response.ok) throw new Error(plan.error || "routeros_unavailable");
+    renderSetupItems(openVpnSetupActionsPanel, openVpnSetupActions, plan.actions);
+    renderSetupItems(openVpnSetupConflictsPanel, openVpnSetupConflicts, plan.conflicts);
+    renderSetupItems(openVpnSetupNotesPanel, openVpnSetupNotes, plan.notes);
+    applyOpenVpnSetupButton.disabled = plan.applicable !== true || typeof plan.plan_id !== "string";
+    applyOpenVpnSetupButton.dataset.planId = plan.plan_id || "";
+    openVpnSetupPanel.dataset.state = plan.backend_ready === true ? "ready" : plan.conflicts?.length ? "blocked" : "unknown";
+    openVpnSetupState.dataset.state = openVpnSetupPanel.dataset.state;
+    openVpnSetupState.textContent = plan.backend_ready === true
+      ? "Ready"
+      : plan.conflicts?.length
+        ? "Review needed"
+        : plan.applicable === true
+          ? "Plan ready"
+          : "Not configured";
+    openVpnSetupCopy.dataset.state = plan.backend_ready === true ? "success" : "info";
+    openVpnSetupCopy.textContent = plan.backend_ready === true
+      ? "The portal verified the RouterOS OpenVPN backend by readback."
+      : plan.applicable === true
+        ? "Review the changes and safety notes, then apply them to RouterOS."
+        : plan.configured === false
+          ? "Configure the OpenVPN setup values in the portal environment to prepare a plan."
+          : "The plan is blocked until every RouterOS conflict is reviewed.";
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    openVpnSetupPanel.dataset.state = "blocked";
+    openVpnSetupState.dataset.state = "blocked";
+    openVpnSetupState.textContent = "Unavailable";
+    openVpnSetupCopy.dataset.state = "error";
+    openVpnSetupCopy.textContent = messages[code] || "RouterOS setup state could not be verified. No changes were made.";
+    applyOpenVpnSetupButton.disabled = true;
+    applyOpenVpnSetupButton.dataset.planId = "";
+  } finally {
+    refreshOpenVpnSetupButton.disabled = false;
+  }
+}
+
+async function applyOpenVpnSetup() {
+  const planId = applyOpenVpnSetupButton.dataset.planId;
+  if (!planId || applyOpenVpnSetupButton.disabled) return;
+  const confirmed = window.confirm(
+    "Apply the reviewed RouterOS OpenVPN setup? This changes only the named portal-owned pool, PPP profile, and OVPN server. It will not change firewall, NAT, routes, certificates, or RouterOS accounts.",
+  );
+  if (!confirmed) return;
+  applyOpenVpnSetupButton.disabled = true;
+  refreshOpenVpnSetupButton.disabled = true;
+  openVpnSetupCopy.dataset.state = "info";
+  openVpnSetupCopy.textContent = "Applying the reviewed plan and verifying RouterOS readback…";
+  try {
+    const response = await fetch("/api/routeros/openvpn/setup/apply", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-csrf-token": csrfToken || "",
+      },
+      body: JSON.stringify({ plan_id: planId }),
+    });
+    const result = await responseJson(response);
+    if (!response.ok) throw new Error(result.error || "openvpn_setup_apply_uncertain");
+    openVpnSetupCopy.dataset.state = "success";
+    openVpnSetupCopy.textContent = result.applied === true
+      ? "RouterOS accepted the setup and every managed field passed readback verification."
+      : "RouterOS already matched this setup; no changes were needed. The backend is ready.";
+    await refreshOpenVpnSetup();
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    openVpnSetupCopy.dataset.state = "error";
+    openVpnSetupCopy.textContent = messages[code] || "The setup could not be confirmed. Refresh the plan and inspect RouterOS before retrying.";
+    await refreshOpenVpnSetup();
+  } finally {
+    refreshOpenVpnSetupButton.disabled = false;
+  }
+}
+
 async function refreshInventory() {
   try {
     const response = await fetch("/api/routeros/inventory", { cache: "no-store" });
@@ -738,6 +855,7 @@ async function refreshInventory() {
     const version = router.version || "RouterOS version unknown";
     setFooterStatus("ready", model + " · " + version + " · status current");
     routerSummary.hidden = false;
+    await refreshOpenVpnSetup();
   } catch {
     setServerReadiness(false, "Unknown", "unknown", "OpenVPN server readiness could not be verified.");
     routerSummary.hidden = true;

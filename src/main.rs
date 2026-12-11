@@ -42,6 +42,7 @@ pub mod device_profile;
 pub mod profile;
 pub mod profile_vault;
 pub mod routeros_device;
+pub mod routeros_setup;
 
 #[cfg(test)]
 const TEST_OWNER_EMAIL: &str = "owner@example.test";
@@ -64,8 +65,10 @@ struct AppState {
     openvpn_public_host: String,
     profile_vault: Option<Arc<profile_vault::ProfileVault>>,
     device_backend: Option<Arc<dyn device_http::DeviceLifecycleBackend>>,
+    openvpn_setup: Option<routeros_setup::Settings>,
     setup_token: Arc<Mutex<Option<Zeroizing<String>>>>,
     account_lifecycle_lock: Arc<Mutex<()>>,
+    routeros_setup_lock: Arc<Mutex<()>>,
     dummy_password_hash: String,
 }
 
@@ -82,6 +85,7 @@ struct Config {
     routeros: Option<RouterOsSettings>,
     profile_encryption_key_file: Option<PathBuf>,
     device_lifecycle_enabled: bool,
+    openvpn_setup: Option<routeros_setup::Settings>,
 }
 
 #[derive(Clone)]
@@ -144,6 +148,8 @@ enum ConfigError {
     DeviceLifecycleFlagInvalid,
     #[error("ROUTEROS_DEVICE_LIFECYCLE_ENABLED requires RouterOS configuration")]
     DeviceLifecycleRequiresRouterOs,
+    #[error("OPENVPN_SETUP_* settings must form a valid, complete OpenVPN setup")]
+    OpenVpnSetupConfigurationInvalid,
 }
 
 impl Config {
@@ -218,6 +224,37 @@ impl Config {
         if device_lifecycle_enabled && routeros.is_none() {
             return Err(ConfigError::DeviceLifecycleRequiresRouterOs);
         }
+        let openvpn_setup_enabled =
+            parse_optional_env_bool(optional_env("OPENVPN_SETUP_ENABLED").as_deref())
+                .ok_or(ConfigError::OpenVpnSetupConfigurationInvalid)?;
+        let openvpn_setup = if openvpn_setup_enabled {
+            let required =
+                |key: &str| optional_env(key).ok_or(ConfigError::OpenVpnSetupConfigurationInvalid);
+            let port = optional_env("OPENVPN_SETUP_PORT")
+                .unwrap_or_else(|| "1194".to_owned())
+                .parse::<u16>()
+                .map_err(|_| ConfigError::OpenVpnSetupConfigurationInvalid)?;
+            Some(
+                routeros_setup::Settings::new(routeros_setup::SettingsInput {
+                    port,
+                    protocol: optional_env("OPENVPN_SETUP_PROTOCOL")
+                        .as_deref()
+                        .unwrap_or("tcp"),
+                    certificate: &required("OPENVPN_SETUP_CERTIFICATE")?,
+                    tunnel_network: &required("OPENVPN_SETUP_TUNNEL_NETWORK")?,
+                    local_address: &required("OPENVPN_SETUP_LOCAL_ADDRESS")?,
+                    pool_start: &required("OPENVPN_SETUP_POOL_START")?,
+                    pool_end: &required("OPENVPN_SETUP_POOL_END")?,
+                    push_routes: &optional_env("OPENVPN_SETUP_PUSH_ROUTES").unwrap_or_default(),
+                })
+                .map_err(|_| ConfigError::OpenVpnSetupConfigurationInvalid)?,
+            )
+        } else {
+            None
+        };
+        if openvpn_setup.is_some() && routeros.is_none() {
+            return Err(ConfigError::DeviceLifecycleRequiresRouterOs);
+        }
 
         Ok(Self {
             listen_addr,
@@ -231,6 +268,7 @@ impl Config {
             routeros,
             profile_encryption_key_file,
             device_lifecycle_enabled,
+            openvpn_setup,
         })
     }
 }
@@ -510,8 +548,10 @@ struct RouterResource {
     uptime: Option<String>,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 struct RouterOpenVpnServer {
+    #[serde(rename = ".id")]
+    id: Option<String>,
     name: Option<String>,
     disabled: Option<String>,
     protocol: Option<String>,
@@ -526,6 +566,77 @@ struct RouterOpenVpnServer {
     default_profile: Option<String>,
     #[serde(rename = "require-client-certificate")]
     require_client_certificate: Option<String>,
+    #[serde(rename = "push-routes")]
+    push_routes: Option<String>,
+    comment: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+struct RouterIpPool {
+    #[serde(rename = ".id")]
+    id: Option<String>,
+    name: Option<String>,
+    ranges: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+struct RouterPppProfile {
+    #[serde(rename = ".id")]
+    id: Option<String>,
+    name: Option<String>,
+    #[serde(rename = "local-address")]
+    local_address: Option<String>,
+    #[serde(rename = "remote-address")]
+    remote_address: Option<String>,
+    comment: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+struct RouterIpAddress {
+    address: Option<String>,
+    disabled: Option<String>,
+    dynamic: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+struct RouterIpRoute {
+    #[serde(rename = "dst-address")]
+    destination: Option<String>,
+    disabled: Option<String>,
+    active: Option<String>,
+    blackhole: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+struct OpenVpnSetupSnapshot {
+    pools: Vec<RouterIpPool>,
+    profiles: Vec<RouterPppProfile>,
+    servers: Vec<RouterOpenVpnServer>,
+    addresses: Vec<RouterIpAddress>,
+    routes: Vec<RouterIpRoute>,
+    active_sessions: usize,
+}
+
+#[derive(Serialize)]
+struct OpenVpnSetupPlanResponse {
+    configured: bool,
+    backend_ready: bool,
+    applicable: bool,
+    plan_id: Option<String>,
+    actions: Vec<String>,
+    conflicts: Vec<String>,
+    notes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenVpnSetupApplyRequest {
+    plan_id: String,
+}
+
+#[derive(Serialize)]
+struct OpenVpnSetupApplyResponse {
+    backend_ready: bool,
+    applied: bool,
 }
 
 #[derive(Deserialize)]
@@ -587,6 +698,11 @@ where
         .route("/api/session", get(current_session).post(create_session).delete(delete_session))
         .route("/api/csrf", get(csrf_token))
         .route("/api/routeros/inventory", get(routeros_inventory))
+        .route(
+            "/api/routeros/openvpn/setup",
+            get(openvpn_setup_status).post(openvpn_setup_preview),
+        )
+        .route("/api/routeros/openvpn/setup/apply", post(openvpn_setup_apply))
         .route("/api/me/vpn-status", get(client_vpn_status))
         .route("/api/me/profile", get(download_client_profile))
         .route("/api/me/devices", get(client_devices))
@@ -709,6 +825,178 @@ async fn routeros_inventory(
         });
     }
     Ok(Json(inventory))
+}
+
+async fn openvpn_setup_status(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Json<OpenVpnSetupPlanResponse>, (StatusCode, Json<ApiError>)> {
+    require_owner(&session).await?;
+    openvpn_setup_plan_for_state(&state).await.map(Json)
+}
+
+async fn openvpn_setup_preview(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+) -> Result<Json<OpenVpnSetupPlanResponse>, (StatusCode, Json<ApiError>)> {
+    validate_csrf(&session, &headers).await?;
+    require_owner(&session).await?;
+    openvpn_setup_plan_for_state(&state).await.map(Json)
+}
+
+async fn openvpn_setup_plan_for_state(
+    state: &AppState,
+) -> Result<OpenVpnSetupPlanResponse, (StatusCode, Json<ApiError>)> {
+    let routeros = state
+        .routeros
+        .as_ref()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let Some(settings) = &state.openvpn_setup else {
+        let servers = routeros
+            .read_ovpn_servers()
+            .await
+            .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+        let backend_ready = select_ovpn_server(&servers).is_some()
+            && match state.device_backend.as_ref() {
+                Some(backend) => backend
+                    .profile_ca_pem(&state.openvpn_public_host)
+                    .await
+                    .is_ok(),
+                None => false,
+            };
+        return Ok(OpenVpnSetupPlanResponse {
+            configured: false,
+            backend_ready,
+            applicable: false,
+            plan_id: None,
+            actions: Vec::new(),
+            conflicts: if backend_ready {
+                Vec::new()
+            } else {
+                vec!["RouterOS OpenVPN setup values are not configured in the App environment.".to_owned()]
+            },
+            notes: vec![
+                "The portal does not make RouterOS changes until an owner reviews and applies a plan."
+                    .to_owned(),
+                "Firewall, NAT, routes, certificates, and RouterOS accounts are never changed by setup."
+                    .to_owned(),
+            ],
+        });
+    };
+
+    let snapshot = routeros
+        .read_openvpn_setup_snapshot()
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let mut plan = routeros_setup_plan(settings, &snapshot);
+    if plan.conflicts.is_empty() {
+        let certificate_verified = match state.device_backend.as_ref() {
+            Some(backend) => backend
+                .verify_server_certificate(&settings.certificate, &state.openvpn_public_host)
+                .await
+                .is_ok(),
+            None => false,
+        };
+        if !certificate_verified {
+            plan.backend_ready = false;
+            plan.applicable = false;
+            plan.conflicts.push(
+                "The selected RouterOS certificate or its chain does not verify for the configured VPN hostname. No setup changes are permitted."
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(plan)
+}
+
+async fn openvpn_setup_apply(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    Json(request): Json<OpenVpnSetupApplyRequest>,
+) -> Result<Json<OpenVpnSetupApplyResponse>, (StatusCode, Json<ApiError>)> {
+    validate_csrf(&session, &headers).await?;
+    require_owner(&session).await?;
+    if request.plan_id.len() != 64 || !request.plan_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "openvpn_setup_plan_invalid",
+        ));
+    }
+    let _guard = state.routeros_setup_lock.lock().await;
+    let settings = state.openvpn_setup.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "openvpn_setup_not_configured",
+        )
+    })?;
+    let routeros = state
+        .routeros
+        .as_ref()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let snapshot = routeros
+        .read_openvpn_setup_snapshot()
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let plan = routeros_setup_plan(settings, &snapshot);
+    if plan.plan_id.as_deref() != Some(request.plan_id.as_str()) {
+        return Err(api_error(StatusCode::CONFLICT, "openvpn_setup_plan_stale"));
+    }
+    if !plan.conflicts.is_empty() {
+        return Err(api_error(StatusCode::CONFLICT, "openvpn_setup_conflict"));
+    }
+    let certificate_verified = match state.device_backend.as_ref() {
+        Some(backend) => backend
+            .verify_server_certificate(&settings.certificate, &state.openvpn_public_host)
+            .await
+            .is_ok(),
+        None => false,
+    };
+    if !certificate_verified {
+        return Err(api_error(
+            StatusCode::PRECONDITION_FAILED,
+            "openvpn_setup_certificate_unverified",
+        ));
+    }
+    if plan.backend_ready {
+        return Ok(Json(OpenVpnSetupApplyResponse {
+            backend_ready: true,
+            applied: false,
+        }));
+    }
+    if !plan.applicable {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "openvpn_setup_plan_not_applicable",
+        ));
+    }
+    apply_openvpn_setup(routeros, settings, &snapshot)
+        .await
+        .map_err(|_| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "openvpn_setup_apply_uncertain",
+            )
+        })?;
+    let readback = routeros.read_openvpn_setup_snapshot().await.map_err(|_| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "openvpn_setup_readback_failed",
+        )
+    })?;
+    let verified = routeros_setup_plan(settings, &readback);
+    if !verified.backend_ready {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "openvpn_setup_readback_failed",
+        ));
+    }
+    Ok(Json(OpenVpnSetupApplyResponse {
+        backend_ready: true,
+        applied: true,
+    }))
 }
 
 async fn client_vpn_status(
@@ -2919,8 +3207,10 @@ async fn build_state(
         openvpn_public_host: config.openvpn_public_host.clone(),
         profile_vault,
         device_backend,
+        openvpn_setup: config.openvpn_setup.clone(),
         setup_token: Arc::new(Mutex::new(config.setup_token.clone())),
         account_lifecycle_lock: Arc::new(Mutex::new(())),
+        routeros_setup_lock: Arc::new(Mutex::new(())),
         dummy_password_hash,
     })
 }
@@ -3046,6 +3336,23 @@ impl RouterOsClient {
         Ok(())
     }
 
+    async fn write_setup_resource<T: Serialize>(
+        &self,
+        method: Method,
+        resource: &str,
+        id: Option<&str>,
+        body: &T,
+    ) -> Result<(), ()> {
+        let mut url = self.base_url.join(resource).map_err(|_| ())?;
+        if let Some(id) = id {
+            if !valid_routeros_id(id) {
+                return Err(());
+            }
+            url.path_segments_mut().map_err(|_| ())?.push(id);
+        }
+        self.write_json(method, url, Some(body)).await
+    }
+
     async fn read_ppp_secrets(&self) -> Result<Vec<RouterPppSecret>, ()> {
         self.get_json("ppp/secret", ".id,name,service,profile,disabled,comment")
             .await
@@ -3068,9 +3375,37 @@ impl RouterOsClient {
     async fn read_ovpn_servers(&self) -> Result<Vec<RouterOpenVpnServer>, ()> {
         self.get_json(
             "interface/ovpn-server/server",
-            "name,disabled,protocol,port,mode,tls-version,auth,cipher,certificate,default-profile,require-client-certificate",
+            ".id,name,disabled,protocol,port,mode,tls-version,auth,cipher,certificate,default-profile,require-client-certificate,push-routes,comment",
         )
         .await
+    }
+
+    async fn read_openvpn_setup_snapshot(&self) -> Result<OpenVpnSetupSnapshot, ()> {
+        let (pools, profiles, servers, addresses, routes, active_sessions) = tokio::try_join!(
+            self.get_json::<Vec<RouterIpPool>>("ip/pool", ".id,name,ranges"),
+            self.get_json::<Vec<RouterPppProfile>>(
+                "ppp/profile",
+                ".id,name,local-address,remote-address,comment"
+            ),
+            self.read_ovpn_servers(),
+            self.get_json::<Vec<RouterIpAddress>>("ip/address", "address,disabled,dynamic"),
+            self.get_json::<Vec<RouterIpRoute>>(
+                "ip/route",
+                "dst-address,disabled,active,blackhole"
+            ),
+            self.read_active_sessions(),
+        )?;
+        Ok(OpenVpnSetupSnapshot {
+            pools,
+            profiles,
+            servers,
+            addresses,
+            routes,
+            active_sessions: active_sessions
+                .iter()
+                .filter(|session| is_openvpn_active(session.service.as_deref()))
+                .count(),
+        })
     }
 
     async fn create_ppp_secret(
@@ -3236,6 +3571,406 @@ fn server_is_portal_ready(server: &RouterOpenVpnServer) -> bool {
                 })
             })
         })
+}
+
+fn routeros_setup_plan(
+    settings: &routeros_setup::Settings,
+    snapshot: &OpenVpnSetupSnapshot,
+) -> OpenVpnSetupPlanResponse {
+    use routeros_setup::{MANAGED_COMMENT, POOL_NAME, PROFILE_NAME, SERVER_NAME};
+
+    let mut actions = Vec::new();
+    let mut conflicts = Vec::new();
+    let mut notes = vec![
+        "Firewall, NAT, routes, certificates, and RouterOS accounts are not changed by this plan."
+            .to_owned(),
+        format!(
+            "Confirm that inbound {} port {} is already permitted by the router and upstream network.",
+            settings.protocol.as_str(),
+            settings.port
+        ),
+    ];
+
+    for address in &snapshot.addresses {
+        if address.disabled.as_deref().and_then(parse_routeros_bool) == Some(true) {
+            continue;
+        }
+        if let Some(network) = address
+            .address
+            .as_deref()
+            .and_then(routeros_setup::Ipv4Network::parse)
+            && network.overlaps(settings.tunnel)
+        {
+            conflicts
+                .push("The tunnel subnet overlaps an existing RouterOS IP address.".to_owned());
+            break;
+        }
+    }
+    for route in &snapshot.routes {
+        if route.disabled.as_deref().and_then(parse_routeros_bool) == Some(true)
+            || route.active.as_deref().and_then(parse_routeros_bool) == Some(false)
+            || route.blackhole.as_deref().and_then(parse_routeros_bool) == Some(true)
+        {
+            continue;
+        }
+        if let Some(network) = route
+            .destination
+            .as_deref()
+            .and_then(routeros_setup::Ipv4Network::parse)
+            && network.prefix() > 0
+            && network.overlaps(settings.tunnel)
+        {
+            conflicts.push("The tunnel subnet overlaps an existing RouterOS route.".to_owned());
+            break;
+        }
+    }
+
+    for pushed in &settings.push_routes {
+        let address_network = snapshot.addresses.iter().any(|address| {
+            address.disabled.as_deref().and_then(parse_routeros_bool) != Some(true)
+                && address
+                    .address
+                    .as_deref()
+                    .and_then(routeros_setup::Ipv4Network::parse)
+                    .is_some_and(|network| network.contains_network(*pushed))
+        });
+        let routed = snapshot.routes.iter().any(|route| {
+            route.disabled.as_deref().and_then(parse_routeros_bool) != Some(true)
+                && route.active.as_deref().and_then(parse_routeros_bool) != Some(false)
+                && route.blackhole.as_deref().and_then(parse_routeros_bool) != Some(true)
+                && route
+                    .destination
+                    .as_deref()
+                    .and_then(routeros_setup::Ipv4Network::parse)
+                    .is_some_and(|network| network.contains_network(*pushed))
+        });
+        if !address_network && !routed {
+            conflicts.push(format!(
+                "Pushed route {} is not covered by an active RouterOS address or route.",
+                pushed.cidr()
+            ));
+        }
+    }
+
+    let pool_records: Vec<_> = snapshot
+        .pools
+        .iter()
+        .filter(|pool| pool.name.as_deref() == Some(POOL_NAME))
+        .collect();
+    match pool_records.as_slice() {
+        [] => actions.push(format!("Create IP pool {POOL_NAME}")),
+        [pool] if pool.ranges.as_deref() == Some(settings.pool_ranges().as_str()) => {}
+        [_] => conflicts.push(format!(
+            "IP pool {POOL_NAME} already exists with different ranges; it has no ownership marker and will not be changed."
+        )),
+        _ => conflicts.push(format!("IP pool name {POOL_NAME} is duplicated.")),
+    }
+
+    let profile_records: Vec<_> = snapshot
+        .profiles
+        .iter()
+        .filter(|profile| profile.name.as_deref() == Some(PROFILE_NAME))
+        .collect();
+    match profile_records.as_slice() {
+        [] => actions.push(format!("Create PPP profile {PROFILE_NAME}")),
+        [profile] => {
+            let matches = profile.local_address.as_deref()
+                == Some(settings.local_address.to_string().as_str())
+                && profile.remote_address.as_deref() == Some(POOL_NAME);
+            if !matches {
+                if profile.comment.as_deref() == Some(MANAGED_COMMENT) {
+                    actions.push(format!("Update managed PPP profile {PROFILE_NAME}"));
+                } else {
+                    conflicts.push(format!(
+                        "PPP profile {PROFILE_NAME} differs from the requested setup and is not marked as portal-managed."
+                    ));
+                }
+            }
+        }
+        _ => conflicts.push(format!("PPP profile name {PROFILE_NAME} is duplicated.")),
+    }
+
+    let server_records: Vec<_> = snapshot
+        .servers
+        .iter()
+        .filter(|server| server.name.as_deref() == Some(SERVER_NAME))
+        .collect();
+    let enabled_servers: Vec<_> = snapshot
+        .servers
+        .iter()
+        .filter(|server| server.disabled.as_deref().and_then(parse_routeros_bool) == Some(false))
+        .collect();
+    if enabled_servers
+        .iter()
+        .any(|server| server.name.as_deref() != Some(SERVER_NAME))
+    {
+        conflicts.push(
+            "Another OpenVPN server is enabled; the setup will not disable or alter it.".to_owned(),
+        );
+    }
+    match server_records.as_slice() {
+        [] => actions.push(format!("Create enabled OVPN server {SERVER_NAME}")),
+        [server] => {
+            let routes_match =
+                normalize_routeros_routes(server.push_routes.as_deref()) == settings.push_routes;
+            let matches = server.disabled.as_deref().and_then(parse_routeros_bool) == Some(false)
+                && server.protocol.as_deref() == Some(settings.protocol.as_str())
+                && server.port.as_deref() == Some(settings.port.to_string().as_str())
+                && server.mode.as_deref() == Some("ip")
+                && server.tls_version.as_deref() == Some("only-1.2")
+                && server.auth.as_deref() == Some("sha256")
+                && server.cipher.as_deref() == Some("aes256-gcm")
+                && server.certificate.as_deref() == Some(settings.certificate.as_str())
+                && server.default_profile.as_deref() == Some(PROFILE_NAME)
+                && server
+                    .require_client_certificate
+                    .as_deref()
+                    .and_then(parse_routeros_bool)
+                    == Some(false)
+                && routes_match;
+            if !matches {
+                if server.comment.as_deref() == Some(MANAGED_COMMENT) {
+                    actions.push(format!("Update managed OVPN server {SERVER_NAME}"));
+                } else {
+                    conflicts.push(format!(
+                        "OVPN server {SERVER_NAME} differs from the requested setup and is not marked as portal-managed."
+                    ));
+                }
+            } else if server.comment.as_deref() != Some(MANAGED_COMMENT) {
+                notes.push(format!(
+                    "Existing OVPN server {SERVER_NAME} matches the requested values and will be read-only adopted."
+                ));
+            }
+        }
+        _ => conflicts.push(format!("OVPN server name {SERVER_NAME} is duplicated.")),
+    }
+
+    if !actions.is_empty() && snapshot.active_sessions > 0 {
+        conflicts.push(
+            "Active PPP sessions were found; setup changes are paused to avoid disconnecting users."
+                .to_owned(),
+        );
+    }
+
+    let plan_id = serde_json::to_vec(&(settings, snapshot))
+        .ok()
+        .map(|payload| {
+            Sha256::digest(payload)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        });
+    let ready = actions.is_empty() && conflicts.is_empty();
+    OpenVpnSetupPlanResponse {
+        configured: true,
+        backend_ready: ready,
+        applicable: !actions.is_empty() && conflicts.is_empty() && plan_id.is_some(),
+        plan_id,
+        actions,
+        conflicts,
+        notes,
+    }
+}
+
+fn normalize_routeros_routes(value: Option<&str>) -> Vec<routeros_setup::Ipv4Network> {
+    value
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|route| {
+            let route = route.trim();
+            if route.is_empty() {
+                return None;
+            }
+            if route.contains('/') {
+                return routeros_setup::Ipv4Network::parse(route);
+            }
+            let (address, mask) = route.split_once(' ')?;
+            let mask = mask.trim().parse::<std::net::Ipv4Addr>().ok()?;
+            let bits = u32::from(mask);
+            let prefix = bits.leading_ones() as u8;
+            if bits
+                != (if prefix == 0 {
+                    0
+                } else {
+                    u32::MAX << (32 - prefix)
+                })
+            {
+                return None;
+            }
+            routeros_setup::Ipv4Network::parse(&format!("{address}/{prefix}"))
+        })
+        .collect()
+}
+
+fn routeros_pool_matches(
+    snapshot: &OpenVpnSetupSnapshot,
+    settings: &routeros_setup::Settings,
+) -> bool {
+    use routeros_setup::POOL_NAME;
+    let mut matching = snapshot
+        .pools
+        .iter()
+        .filter(|pool| pool.name.as_deref() == Some(POOL_NAME));
+    matching.next().is_some_and(|pool| {
+        pool.ranges.as_deref() == Some(settings.pool_ranges().as_str()) && matching.next().is_none()
+    })
+}
+
+fn routeros_profile_matches(
+    snapshot: &OpenVpnSetupSnapshot,
+    settings: &routeros_setup::Settings,
+) -> bool {
+    use routeros_setup::{POOL_NAME, PROFILE_NAME};
+    let mut matching = snapshot
+        .profiles
+        .iter()
+        .filter(|profile| profile.name.as_deref() == Some(PROFILE_NAME));
+    matching.next().is_some_and(|profile| {
+        profile.local_address.as_deref() == Some(settings.local_address.to_string().as_str())
+            && profile.remote_address.as_deref() == Some(POOL_NAME)
+            && matching.next().is_none()
+    })
+}
+
+fn routeros_server_matches(
+    snapshot: &OpenVpnSetupSnapshot,
+    settings: &routeros_setup::Settings,
+) -> bool {
+    use routeros_setup::{PROFILE_NAME, SERVER_NAME};
+    let mut matching = snapshot
+        .servers
+        .iter()
+        .filter(|server| server.name.as_deref() == Some(SERVER_NAME));
+    matching.next().is_some_and(|server| {
+        server.disabled.as_deref().and_then(parse_routeros_bool) == Some(false)
+            && server.protocol.as_deref() == Some(settings.protocol.as_str())
+            && server.port.as_deref() == Some(settings.port.to_string().as_str())
+            && server.mode.as_deref() == Some("ip")
+            && server.tls_version.as_deref() == Some("only-1.2")
+            && server.auth.as_deref() == Some("sha256")
+            && server.cipher.as_deref() == Some("aes256-gcm")
+            && server.certificate.as_deref() == Some(settings.certificate.as_str())
+            && server.default_profile.as_deref() == Some(PROFILE_NAME)
+            && server
+                .require_client_certificate
+                .as_deref()
+                .and_then(parse_routeros_bool)
+                == Some(false)
+            && normalize_routeros_routes(server.push_routes.as_deref()) == settings.push_routes
+            && matching.next().is_none()
+    })
+}
+
+async fn apply_openvpn_setup(
+    routeros: &RouterOsClient,
+    settings: &routeros_setup::Settings,
+    initial: &OpenVpnSetupSnapshot,
+) -> Result<(), ()> {
+    use routeros_setup::{MANAGED_COMMENT, POOL_NAME, PROFILE_NAME, SERVER_NAME};
+
+    let mut snapshot = initial.clone();
+    if !routeros_pool_matches(&snapshot, settings) {
+        let body = serde_json::json!({"name": POOL_NAME, "ranges": settings.pool_ranges()});
+        routeros
+            .write_setup_resource(Method::PUT, "ip/pool", None, &body)
+            .await?;
+        snapshot = routeros.read_openvpn_setup_snapshot().await?;
+        if !routeros_pool_matches(&snapshot, settings) {
+            return Err(());
+        }
+    }
+
+    if !routeros_profile_matches(&snapshot, settings) {
+        let existing = snapshot
+            .profiles
+            .iter()
+            .find(|profile| profile.name.as_deref() == Some(PROFILE_NAME));
+        let body = serde_json::json!({
+            "name": PROFILE_NAME,
+            "local-address": settings.local_address.to_string(),
+            "remote-address": POOL_NAME,
+            "comment": MANAGED_COMMENT,
+            "only-one": "yes",
+            "change-tcp-mss": "yes",
+            "use-ipv6": "no"
+        });
+        if let Some(profile) = existing {
+            if profile.comment.as_deref() != Some(MANAGED_COMMENT) {
+                return Err(());
+            }
+            let id = profile.id.as_deref().ok_or(())?;
+            routeros
+                .write_setup_resource(
+                    Method::PATCH,
+                    "ppp/profile",
+                    Some(id),
+                    &serde_json::json!({
+                        "local-address": settings.local_address.to_string(),
+                        "remote-address": POOL_NAME,
+                        "comment": MANAGED_COMMENT,
+                        "only-one": "yes",
+                        "change-tcp-mss": "yes",
+                        "use-ipv6": "no"
+                    }),
+                )
+                .await?;
+        } else {
+            routeros
+                .write_setup_resource(Method::PUT, "ppp/profile", None, &body)
+                .await?;
+        }
+        snapshot = routeros.read_openvpn_setup_snapshot().await?;
+        if !routeros_profile_matches(&snapshot, settings) {
+            return Err(());
+        }
+    }
+
+    if !routeros_server_matches(&snapshot, settings) {
+        let existing = snapshot
+            .servers
+            .iter()
+            .find(|server| server.name.as_deref() == Some(SERVER_NAME));
+        let body = serde_json::json!({
+            "name": SERVER_NAME,
+            "disabled": "no",
+            "protocol": settings.protocol.as_str(),
+            "port": settings.port.to_string(),
+            "mode": "ip",
+            "default-profile": PROFILE_NAME,
+            "certificate": settings.certificate,
+            "require-client-certificate": "no",
+            "tls-version": "only-1.2",
+            "auth": "sha256",
+            "cipher": "aes256-gcm",
+            "push-routes": settings.push_routes_routeros(),
+            "comment": MANAGED_COMMENT
+        });
+        if let Some(server) = existing {
+            if server.comment.as_deref() != Some(MANAGED_COMMENT) {
+                return Err(());
+            }
+            let id = server.id.as_deref().ok_or(())?;
+            let mut patch = body.as_object().cloned().ok_or(())?;
+            patch.remove("name");
+            routeros
+                .write_setup_resource(
+                    Method::PATCH,
+                    "interface/ovpn-server/server",
+                    Some(id),
+                    &patch,
+                )
+                .await?;
+        } else {
+            routeros
+                .write_setup_resource(Method::PUT, "interface/ovpn-server/server", None, &body)
+                .await?;
+        }
+        snapshot = routeros.read_openvpn_setup_snapshot().await?;
+        if !routeros_server_matches(&snapshot, settings) {
+            return Err(());
+        }
+    }
+    Ok(())
 }
 
 async fn cleanup_marked_secrets(
@@ -3694,6 +4429,10 @@ mod tests {
         secrets: Arc<Mutex<Vec<serde_json::Value>>>,
         active_sessions: Arc<Mutex<Vec<serde_json::Value>>>,
         ovpn_servers: Arc<Mutex<Vec<serde_json::Value>>>,
+        ip_pools: Arc<Mutex<Vec<serde_json::Value>>>,
+        ppp_profiles: Arc<Mutex<Vec<serde_json::Value>>>,
+        ip_addresses: Arc<Mutex<Vec<serde_json::Value>>>,
+        ip_routes: Arc<Mutex<Vec<serde_json::Value>>>,
         certificate_settings: Arc<Mutex<Vec<serde_json::Value>>>,
         webserver_settings: Arc<Mutex<Vec<serde_json::Value>>>,
         next_id: Arc<Mutex<u64>>,
@@ -3709,6 +4448,7 @@ mod tests {
         reconcile_calls: AtomicUsize,
         revoke_calls: AtomicUsize,
         profile_ca_fail: AtomicBool,
+        server_certificate_fail: AtomicBool,
     }
 
     impl DeviceLifecycleBackend for MockDeviceLifecycleBackend {
@@ -3728,6 +4468,20 @@ mod tests {
                     Err(DeviceBackendError::Unavailable)
                 } else {
                     Ok(std::str::from_utf8(PROFILE_TEST_CA).unwrap().to_owned())
+                }
+            })
+        }
+
+        fn verify_server_certificate<'a>(
+            &'a self,
+            _certificate_name: &'a str,
+            _expected_remote_address: &'a str,
+        ) -> DeviceBackendFuture<'a, Result<(), DeviceBackendError>> {
+            Box::pin(async move {
+                if self.server_certificate_fail.load(Ordering::SeqCst) {
+                    Err(DeviceBackendError::Rejected)
+                } else {
+                    Ok(())
                 }
             })
         }
@@ -3970,6 +4724,72 @@ mod tests {
         axum::Json(state.ovpn_servers.lock().await.clone())
     }
 
+    async fn mock_list_setup_pools(State(state): State<MockRouterState>) -> impl IntoResponse {
+        axum::Json(state.ip_pools.lock().await.clone())
+    }
+
+    async fn mock_list_setup_profiles(State(state): State<MockRouterState>) -> impl IntoResponse {
+        axum::Json(state.ppp_profiles.lock().await.clone())
+    }
+
+    async fn mock_list_setup_addresses(State(state): State<MockRouterState>) -> impl IntoResponse {
+        axum::Json(state.ip_addresses.lock().await.clone())
+    }
+
+    async fn mock_list_setup_routes(State(state): State<MockRouterState>) -> impl IntoResponse {
+        axum::Json(state.ip_routes.lock().await.clone())
+    }
+
+    async fn next_mock_routeros_id(state: &MockRouterState) -> String {
+        let mut next_id = state.next_id.lock().await;
+        *next_id += 1;
+        format!("*{:X}", *next_id)
+    }
+
+    async fn mock_create_setup_pool(
+        State(state): State<MockRouterState>,
+        request: Request<Body>,
+    ) -> Response {
+        state.operations.lock().await.push("PUT ip/pool".to_owned());
+        let bytes = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+        let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        record[".id"] = json!(next_mock_routeros_id(&state).await);
+        state.ip_pools.lock().await.push(record.clone());
+        (StatusCode::CREATED, axum::Json(record)).into_response()
+    }
+
+    async fn mock_create_setup_profile(
+        State(state): State<MockRouterState>,
+        request: Request<Body>,
+    ) -> Response {
+        state
+            .operations
+            .lock()
+            .await
+            .push("PUT ppp/profile".to_owned());
+        let bytes = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+        let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        record[".id"] = json!(next_mock_routeros_id(&state).await);
+        state.ppp_profiles.lock().await.push(record.clone());
+        (StatusCode::CREATED, axum::Json(record)).into_response()
+    }
+
+    async fn mock_create_setup_server(
+        State(state): State<MockRouterState>,
+        request: Request<Body>,
+    ) -> Response {
+        state
+            .operations
+            .lock()
+            .await
+            .push("PUT interface/ovpn-server/server".to_owned());
+        let bytes = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+        let mut record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        record[".id"] = json!(next_mock_routeros_id(&state).await);
+        state.ovpn_servers.lock().await.push(record.clone());
+        (StatusCode::CREATED, axum::Json(record)).into_response()
+    }
+
     async fn mock_system_resource() -> impl IntoResponse {
         axum::Json(json!({"board-name":"RB5009"}))
     }
@@ -4109,8 +4929,18 @@ mod tests {
             )
             .route(
                 "/rest/interface/ovpn-server/server",
-                get(mock_list_ovpn_servers),
+                get(mock_list_ovpn_servers).put(mock_create_setup_server),
             )
+            .route(
+                "/rest/ip/pool",
+                get(mock_list_setup_pools).put(mock_create_setup_pool),
+            )
+            .route(
+                "/rest/ppp/profile",
+                get(mock_list_setup_profiles).put(mock_create_setup_profile),
+            )
+            .route("/rest/ip/address", get(mock_list_setup_addresses))
+            .route("/rest/ip/route", get(mock_list_setup_routes))
             .route("/rest/system/resource", get(mock_system_resource))
             .route(
                 "/rest/certificate/settings",
@@ -4315,6 +5145,25 @@ mod tests {
         device_backend: Option<Arc<dyn super::device_http::DeviceLifecycleBackend>>,
         openvpn_public_host: &str,
     ) -> (axum::Router, sqlx::SqlitePool) {
+        test_app_with_openvpn_setup(
+            setup_token,
+            routeros,
+            profile_vault,
+            device_backend,
+            openvpn_public_host,
+            None,
+        )
+        .await
+    }
+
+    async fn test_app_with_openvpn_setup(
+        setup_token: Option<&str>,
+        routeros: Option<Arc<RouterOsClient>>,
+        profile_vault: Option<Arc<super::profile_vault::ProfileVault>>,
+        device_backend: Option<Arc<dyn super::device_http::DeviceLifecycleBackend>>,
+        openvpn_public_host: &str,
+        openvpn_setup: Option<super::routeros_setup::Settings>,
+    ) -> (axum::Router, sqlx::SqlitePool) {
         let database = SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
@@ -4336,10 +5185,12 @@ mod tests {
             openvpn_public_host: openvpn_public_host.to_owned(),
             profile_vault,
             device_backend,
+            openvpn_setup,
             setup_token: Arc::new(Mutex::new(
                 setup_token.map(|value| Zeroizing::new(value.to_owned())),
             )),
             account_lifecycle_lock: Arc::new(Mutex::new(())),
+            routeros_setup_lock: Arc::new(Mutex::new(())),
             dummy_password_hash,
         };
         (app(state, MemoryStore::default()), database)
@@ -7035,5 +7886,235 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    fn test_openvpn_setup_settings() -> super::routeros_setup::Settings {
+        super::routeros_setup::Settings::new(super::routeros_setup::SettingsInput {
+            port: 1194,
+            protocol: "tcp",
+            certificate: "server-cert",
+            tunnel_network: "10.250.0.0/24",
+            local_address: "10.250.0.1",
+            pool_start: "10.250.0.2",
+            pool_end: "10.250.0.254",
+            push_routes: "192.168.88.0/24",
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn openvpn_setup_plan_only_proposes_scoped_project_objects() {
+        let settings = test_openvpn_setup_settings();
+        let snapshot = super::OpenVpnSetupSnapshot {
+            pools: Vec::new(),
+            profiles: Vec::new(),
+            servers: Vec::new(),
+            addresses: vec![super::RouterIpAddress {
+                address: Some("192.168.88.1/24".to_owned()),
+                disabled: Some("false".to_owned()),
+                dynamic: Some("false".to_owned()),
+            }],
+            routes: Vec::new(),
+            active_sessions: 0,
+        };
+
+        let plan = super::routeros_setup_plan(&settings, &snapshot);
+        assert!(plan.configured);
+        assert!(!plan.backend_ready);
+        assert!(plan.applicable);
+        assert_eq!(plan.actions.len(), 3);
+        assert!(plan.conflicts.is_empty());
+        assert!(plan.plan_id.as_ref().is_some_and(|id| id.len() == 64));
+        assert!(plan.notes.iter().any(|note| {
+            note.contains("Firewall, NAT, routes, certificates, and RouterOS accounts")
+        }));
+    }
+
+    #[test]
+    fn openvpn_setup_plan_stops_on_subnet_overlap_and_active_sessions() {
+        let settings = test_openvpn_setup_settings();
+        let mut snapshot = super::OpenVpnSetupSnapshot {
+            pools: Vec::new(),
+            profiles: Vec::new(),
+            servers: Vec::new(),
+            addresses: vec![super::RouterIpAddress {
+                address: Some("10.250.0.10/24".to_owned()),
+                disabled: Some("false".to_owned()),
+                dynamic: Some("false".to_owned()),
+            }],
+            routes: Vec::new(),
+            active_sessions: 0,
+        };
+        let overlap = super::routeros_setup_plan(&settings, &snapshot);
+        assert!(!overlap.applicable);
+        assert!(
+            overlap
+                .conflicts
+                .iter()
+                .any(|conflict| conflict.contains("overlaps"))
+        );
+
+        snapshot.addresses = vec![super::RouterIpAddress {
+            address: Some("192.168.88.1/24".to_owned()),
+            disabled: Some("false".to_owned()),
+            dynamic: Some("false".to_owned()),
+        }];
+        snapshot.active_sessions = 1;
+        let active = super::routeros_setup_plan(&settings, &snapshot);
+        assert!(!active.applicable);
+        assert!(
+            active
+                .conflicts
+                .iter()
+                .any(|conflict| conflict.contains("Active PPP sessions"))
+        );
+    }
+
+    #[tokio::test]
+    async fn openvpn_setup_status_requires_an_owner_session() {
+        let (routeros, _mock, server_task) = start_mock_routeros().await;
+        let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let anonymous = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/openvpn/setup")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+        let (cookie, _csrf) = insert_test_owner(&app, &database).await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/openvpn/setup")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let plan: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(plan["configured"], false);
+        assert_eq!(plan["applicable"], false);
+        assert!(plan["notes"].as_array().unwrap().iter().any(|note| {
+            note.as_str()
+                .unwrap()
+                .contains("Firewall, NAT, routes, certificates, and RouterOS accounts")
+        }));
+
+        server_task.abort();
+        database.close().await;
+    }
+
+    #[tokio::test]
+    async fn owner_applies_reviewed_openvpn_setup_and_verifies_readback() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        *mock.ovpn_servers.lock().await = Vec::new();
+        *mock.ip_addresses.lock().await = vec![json!({
+            "address": "192.168.88.1/24",
+            "disabled": "false",
+            "dynamic": "false"
+        })];
+        let certificate_backend = Arc::new(MockDeviceLifecycleBackend::default());
+        let device_backend: Arc<dyn super::device_http::DeviceLifecycleBackend> =
+            certificate_backend.clone();
+        let setup = test_openvpn_setup_settings();
+        let (app, database) = test_app_with_openvpn_setup(
+            None,
+            Some(routeros),
+            None,
+            Some(device_backend),
+            "vpn.example.test",
+            Some(setup),
+        )
+        .await;
+        let (cookie, csrf) = insert_test_owner(&app, &database).await;
+
+        let preview = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/openvpn/setup")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(preview.status(), StatusCode::OK);
+        let bytes = to_bytes(preview.into_body(), usize::MAX).await.unwrap();
+        let plan: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(plan["applicable"], true);
+        assert_eq!(plan["actions"].as_array().unwrap().len(), 3);
+        let plan_id = plan["plan_id"].as_str().unwrap();
+
+        let applied = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/routeros/openvpn/setup/apply")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", &csrf)
+                    .body(Body::from(json!({"plan_id": plan_id}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(applied.status(), StatusCode::OK);
+        let bytes = to_bytes(applied.into_body(), usize::MAX).await.unwrap();
+        let result: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(result["backend_ready"], true);
+        assert_eq!(result["applied"], true);
+        assert_eq!(mock.ip_pools.lock().await.len(), 1);
+        assert_eq!(mock.ppp_profiles.lock().await.len(), 1);
+        assert_eq!(mock.ovpn_servers.lock().await.len(), 1);
+
+        let verified = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/openvpn/setup")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = to_bytes(verified.into_body(), usize::MAX).await.unwrap();
+        let verified_plan: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(verified_plan["backend_ready"], true);
+        assert!(verified_plan["actions"].as_array().unwrap().is_empty());
+
+        certificate_backend
+            .server_certificate_fail
+            .store(true, Ordering::SeqCst);
+        let rejected = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/routeros/openvpn/setup/apply")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", &csrf)
+                    .body(Body::from(
+                        json!({"plan_id": verified_plan["plan_id"]}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(mock.operations.lock().await.len(), 3);
+
+        server_task.abort();
+        database.close().await;
     }
 }

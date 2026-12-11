@@ -77,6 +77,17 @@ pub trait DeviceLifecycleBackend: Send + Sync {
         Box::pin(async { Err(DeviceBackendError::Unavailable) })
     }
 
+    /// Validate a selected RouterOS server certificate before the OpenVPN
+    /// backend is changed. The certificate must chain to a root and match the
+    /// operator-configured VPN hostname.
+    fn verify_server_certificate<'a>(
+        &'a self,
+        _certificate_name: &'a str,
+        _expected_remote_address: &'a str,
+    ) -> DeviceBackendFuture<'a, Result<(), DeviceBackendError>> {
+        Box::pin(async { Err(DeviceBackendError::Unavailable) })
+    }
+
     /// Submit a new CSR only after the caller has durably claimed the signing
     /// operation. Any ambiguous error must leave the device pending.
     fn issue<'a>(

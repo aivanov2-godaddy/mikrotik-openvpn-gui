@@ -122,6 +122,99 @@ impl RouterOsDeviceLifecycleBackend {
         }
     }
 
+    async fn verify_server_certificate_for_setup(
+        &self,
+        certificate_name: &str,
+        expected_remote_address: &str,
+    ) -> Result<(), DeviceBackendError> {
+        if !expected_remote_address.eq_ignore_ascii_case(&self.expected_remote_address)
+            || !super::profile::valid_remote_address(expected_remote_address)
+        {
+            return Err(DeviceBackendError::Rejected);
+        }
+        let server_certificate = self
+            .find_certificate_by_name(certificate_name)
+            .await?
+            .ok_or(DeviceBackendError::Unavailable)?;
+        if !is_true(server_certificate.private_key.as_deref())
+            || !is_true(server_certificate.issued.as_deref())
+            || is_revoked(server_certificate.revoked.as_deref())
+        {
+            return Err(DeviceBackendError::Unavailable);
+        }
+        let id = server_certificate
+            .id
+            .as_deref()
+            .ok_or(DeviceBackendError::Unavailable)?;
+        let server_pem = self.export_certificate_pem(id).await?;
+        if !certificate_fingerprint_matches(&server_pem, server_certificate.fingerprint.as_deref())
+        {
+            return Err(DeviceBackendError::Uncertain);
+        }
+        if !valid_server_identity(&server_pem, expected_remote_address) {
+            return Err(DeviceBackendError::Rejected);
+        }
+
+        let records = self.read_certificates().await?;
+        let mut current_der = single_certificate_der(&server_pem)?;
+        let mut issuer_name = server_certificate
+            .issuer_certificate
+            .clone()
+            .filter(|value| !value.trim().is_empty());
+        let mut ca_bundle = String::new();
+        let mut reached_root = false;
+        for _ in 0..8 {
+            let candidates: Vec<_> = if let Some(name) = issuer_name.as_deref() {
+                records
+                    .iter()
+                    .filter(|record| record.name.as_deref() == Some(name))
+                    .collect()
+            } else {
+                let issuer_common_name = certificate_issuer_common_name_der(&current_der)?;
+                records
+                    .iter()
+                    .filter(|record| {
+                        common_name_matches(record.common_name.as_deref(), &issuer_common_name)
+                    })
+                    .collect()
+            };
+            let mut matching = Vec::new();
+            for candidate in candidates {
+                let candidate_id = candidate
+                    .id
+                    .as_deref()
+                    .ok_or(DeviceBackendError::Unavailable)?;
+                let pem = self.export_certificate_pem(candidate_id).await?;
+                if !certificate_fingerprint_matches(&pem, candidate.fingerprint.as_deref()) {
+                    continue;
+                }
+                let der = single_certificate_der(&pem)?;
+                if valid_ca_certificate_der(&der, false)
+                    && certificate_signed_by(&current_der, &der)
+                {
+                    matching.push((pem, der, candidate.issuer_certificate.clone()));
+                }
+            }
+            if matching.len() != 1 {
+                return Err(DeviceBackendError::Rejected);
+            }
+            let (pem, issuer_der, next_issuer_name) = matching.remove(0);
+            append_certificate_pem(&mut ca_bundle, &pem);
+            if valid_ca_certificate_der(&issuer_der, true) {
+                reached_root = true;
+                break;
+            }
+            current_der = issuer_der;
+            issuer_name = next_issuer_name.filter(|value| !value.trim().is_empty());
+        }
+        if !reached_root
+            || !valid_server_certificate(&ca_bundle, &server_pem, expected_remote_address)
+        {
+            return Err(DeviceBackendError::Rejected);
+        }
+        Ok(())
+    }
+
     async fn issue_inner(
         &self,
         request: DeviceIssueRequest,
@@ -751,6 +844,16 @@ impl DeviceLifecycleBackend for RouterOsDeviceLifecycleBackend {
             }
             self.profile_ca_chain(expected_remote_address).await
         })
+    }
+
+    fn verify_server_certificate<'a>(
+        &'a self,
+        certificate_name: &'a str,
+        expected_remote_address: &'a str,
+    ) -> DeviceBackendFuture<'a, Result<(), DeviceBackendError>> {
+        Box::pin(
+            self.verify_server_certificate_for_setup(certificate_name, expected_remote_address),
+        )
     }
 
     fn issue<'a>(

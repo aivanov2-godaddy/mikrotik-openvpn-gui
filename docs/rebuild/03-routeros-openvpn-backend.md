@@ -21,7 +21,9 @@
 
 RouterOS must have one enabled IP-mode OVPN listener, a server certificate whose SAN matches the deployment's `OPENVPN_PUBLIC_HOST`, a PPP profile and client address pool, TLS 1.2, and a supported cipher/authentication pair. For the password-only profile path, set `require-client-certificate=no`. Usernames must fit RouterOS's 27-character limit.
 
-The portal does not automatically create or alter the server, pool, PPP profile, firewall rules, or certificate policy. Each operator must choose a non-overlapping tunnel subnet, matching local address and pool, an existing server certificate for their configured hostname, a listener port/protocol reachable from the internet, and only the LAN routes clients should receive. Apply a reviewed, idempotent RouterOS plan, then verify every field by readback and test a real client connection. Do not broaden firewall access when an existing rule already permits it.
+The optional owner-reviewed setup flow can create the portal-named IP pool, PPP profile, and OVPN server when `OPENVPN_SETUP_ENABLED=true`. Each operator must provide the existing server certificate name, a non-overlapping tunnel subnet, local address and client pool, a listener port/protocol already reachable from the internet, and only the LAN routes clients should receive. The owner sees the exact actions, conflicts, and safety notes before applying. Apply is explicit, refuses subnet/name conflicts and active sessions, changes only the named portal-owned objects, and verifies RouterOS readback. A certificate hostname and trust-chain check must succeed before apply. The flow never changes firewall rules, NAT, IP routes, certificates, or RouterOS accounts; operators must review and establish reachability separately. Test an actual client connection after setup.
+
+For clones, keep the deployment hostname in `OPENVPN_PUBLIC_HOST` and provide that operator's own existing certificate and network choices through environment variables. Do not commit a hostname, router address, certificate, or secret to the repository.
 
 ## References
 
