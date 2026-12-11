@@ -41,5 +41,7 @@
       user: "10001:10001"
       volumes:
         - portal-data:/data
+        - portal-secrets:/run/secrets:ro
   volumes:
     portal-data: {}
+    portal-secrets: {}
