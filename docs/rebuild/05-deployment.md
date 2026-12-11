@@ -1,38 +1,33 @@
 # Task 05 — Runtime image and configuration
 
-## Docker Compose
+## Required services
 
-Copy `.env.example` to `.env`, replace the owner email, setup token, and OpenVPN hostname with values for the deployment, then run `docker compose up -d`. The Compose file runs Redis on the private project network without publishing its port and binds the portal to localhost port 18888 for a local reverse proxy.
+The project uses two containers: `portal` and private `redis`. SQLite is embedded in the portal process and stored on the persistent `/data` mount. Redis stores ephemeral sessions and login rate limits; do not publish its port.
 
 ## RouterOS Apps
 
-RouterOS 7.22 or later can fetch the custom app catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Before enabling the app, enter `OWNER_EMAIL`, a unique high-entropy `OWNER_SETUP_TOKEN`, and `OPENVPN_PUBLIC_HOST` in the App environment. The App's Redis service is private to the app network; only the portal is port-mapped (TCP 18888 to container port 8080). Configure the operator's existing reverse proxy to use `http://<router-lan-address>:18888` as its upstream. The repository does not change DNS, Cloudflare, or reverse-proxy settings.
+RouterOS 7.22 or later can fetch the App catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Configure owner email, one-time setup token, public VPN hostname, and the existing RouterOS REST identity in the App environment. Keep `ROUTEROS_DEVICE_LIFECYCLE_ENABLED=false` for the password-only client profile model. The App publishes only portal TCP port 18888; Redis remains on the App network. Point the operator's existing reverse proxy at `http://<router-lan-address>:18888`. The repository does not change DNS, Cloudflare, certificates, or proxy settings.
 
-The runtime consists of two containers: `portal` runs the Rust web app and stores durable SQLite data on its persistent `/data` volume; `redis` is private to the app network and stores only ephemeral sessions, rate limits, and event fan-out. No separate SQL database or public Redis listener is required.
-
-The catalog also exposes optional `ROUTEROS_URL`, `ROUTEROS_CONNECT_ADDRESS`, `ROUTEROS_USERNAME`, `ROUTEROS_PASSWORD`, `ROUTEROS_CA_CERT`, `PROFILE_ENCRYPTION_KEY_FILE`, `TLS_CERT_FILE`, and `TLS_KEY_FILE` values. Leave the RouterOS fields empty to start without a router connection, or set the URL, username, and password together. `ROUTEROS_CONNECT_ADDRESS` optionally pins the connection to a private router address while TLS still verifies the hostname in `ROUTEROS_URL`. Any certificate, key, or profile-encryption path must refer to a separate file mounted read-only inside the portal container; the catalog does not contain owner-specific certificates or keys.
-
-The RouterOS catalog pins the portal to a versioned ARM64 image tag. The release workflow also records the immutable OCI digest in the release job summary. Keep the app catalog's version synchronized with the next published Git tag.
+The App catalog and Compose file pin a versioned ARM64 portal image. Release changes must update both references to the exact published version; deployment acceptance records the immutable digest.
 
 ## Local ARM64 image
 
-Build the image for the RB5009's ARM64 Linux environment with:
+Build the image for RouterOS ARM64 with:
 
     docker buildx build --platform linux/arm64 --load -t mikrotik-openvpn-portal:local .
 
-The runtime image runs as UID/GID 10001 and expects a persistent writable volume mounted at /data. SQLite is stored there. The image includes static assets and CA roots; it contains no credentials.
+The image runs as UID/GID 10001, stores SQLite on `/data`, and contains the application/static assets but no credentials or deployment domain.
 
-## Runtime configuration
+## Runtime settings
 
-- Set `REDIS_URL` to a private Redis endpoint. The supplied Docker Compose and RouterOS App definitions create a private Redis service for the portal and do not publish its port.
-- To enable encrypted profile storage/downloads, mount a separate, read-only secret file containing exactly 32 random bytes and set `PROFILE_ENCRYPTION_KEY_FILE` to its in-container path. Keep the key stable and back it up separately from `/data`; losing it makes stored profiles unrecoverable. Do not place it in Git or image layers. If unset, profile download stays unavailable.
-- Set a high-entropy OWNER_SETUP_TOKEN only for first-owner setup. Remove it after the owner is created.
-- Set `OWNER_EMAIL` for the deployment owner and `OPENVPN_PUBLIC_HOST` for the public VPN hostname. The VPN hostname must match the RouterOS server certificate identity; generated profiles use it with the verified RouterOS listener port. These values are required and have no production defaults.
-- Set ROUTEROS_URL, ROUTEROS_USERNAME, and ROUTEROS_PASSWORD together only when an already-authorized RouterOS identity is available. The URL must use HTTPS and the TLS chain must validate.
-- When a container's isolated network cannot route to the RouterOS URL hostname, set `ROUTEROS_CONNECT_ADDRESS` to the router's address on the app's private bridge. The HTTPS URL hostname remains the certificate identity; this setting changes DNS resolution only and does not disable name or CA validation.
-- If the RouterOS certificate uses a private CA, mount the matching CA root PEM read-only and set ROUTEROS_CA_CERT to the in-container path. Do not disable certificate validation or trust a leaf certificate as a CA root.
-- The portal hostname is selected by the operator's DNS and reverse-proxy configuration. Point that name to the portal service and provide a TLS certificate that covers it. The app uses relative URLs and host-only session cookies; no app `PORTAL_URL` or fixed domain is required. For application-managed HTTPS, mount the certificate chain and matching private key read-only, set `TLS_CERT_FILE` and `TLS_KEY_FILE`, and use `LISTEN_ADDR=0.0.0.0:8443`. Keep private keys out of Git and image layers. Configure the deployment's proxy or RouterOS networking to forward public HTTPS traffic to the portal listener without overwriting unrelated services.
-- After deployment, verify `/healthz` and `/readyz` both from the router's private container network and through the operator-configured portal URL. A healthy local container does not establish that the reverse-proxy route or public TLS path works.
-- Do not place secrets in the Dockerfile, image layers, Git, command-line arguments, browser pages, or logs.
+- `OWNER_EMAIL` selects the single owner identity. `OWNER_SETUP_TOKEN` is one-time setup material; remove it from runtime configuration after the owner account is created.
+- `OPENVPN_PUBLIC_HOST` is the operator's DNS name for the VPN listener and must match the RouterOS server certificate SAN. The portal hostname can be different.
+- `REDIS_URL` points to the private Redis service. The supplied Compose and RouterOS App definitions connect Redis privately.
+- Set `ROUTEROS_URL`, `ROUTEROS_USERNAME`, and `ROUTEROS_PASSWORD` together for an existing authorized identity. Use HTTPS and a valid certificate chain. Never create a RouterOS account to make the app work.
+- `ROUTEROS_CONNECT_ADDRESS` can pin connection routing to a private router address while TLS continues to validate the hostname in `ROUTEROS_URL`.
+- If RouterOS uses a private TLS CA, mount its public root certificate read-only and set `ROUTEROS_CA_CERT` to the in-container path.
+- `ROUTEROS_DEVICE_LIFECYCLE_ENABLED` remains `false` for the password-only profile path. A separate profile-encryption key is not needed for this path because no private key/profile is persisted.
+- Portal TLS can terminate at the operator's existing reverse proxy. If the app serves HTTPS directly, mount the certificate chain and matching private key read-only, set `TLS_CERT_FILE` and `TLS_KEY_FILE`, and use `LISTEN_ADDR=0.0.0.0:8443`.
+- Verify `/healthz` and `/readyz` on the router's private container network and through the configured portal URL. Local health does not prove public proxy/TLS health.
 
-This Windows build host does not have Docker or Docker Buildx; CI builds the published ARM64 image. Verify RouterOS container health and the configured portal URL separately before declaring a live rollout complete. Canary and production release gates are listed in 08-image-and-rollout.md.
+Keep secrets out of Git, image layers, URLs, command-line arguments, browser pages, and logs.

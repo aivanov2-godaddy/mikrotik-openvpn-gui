@@ -226,7 +226,110 @@ pub(crate) fn assemble(
     validate(profile)
 }
 
-fn verify_issued_client_certificate(
+/// Assemble a password-authenticated OpenVPN profile for RouterOS servers
+/// configured without a client certificate requirement. The server CA is
+/// embedded so the client still verifies the RouterOS server certificate.
+pub(crate) fn assemble_password_profile(
+    options: &ProfileOptions<'_>,
+    ca_pem: &str,
+) -> Result<ValidatedProfile, ProfileError> {
+    if !valid_remote_address(options.remote_address) || options.port == 0 {
+        return Err(ProfileError::InvalidRemoteAddress);
+    }
+    let protocol = match options.protocol.to_ascii_lowercase().as_str() {
+        "tcp" => "tcp-client",
+        "udp" => "udp",
+        _ => return Err(ProfileError::UnsupportedTransport),
+    };
+    if !options.mode.eq_ignore_ascii_case("ip") {
+        return Err(ProfileError::UnsupportedMode);
+    }
+
+    let (cipher, auth) = select_crypto(
+        &split_routeros_values(options.cipher),
+        &split_routeros_values(options.authentication),
+    )?;
+    let tls_settings = tls_profile_settings(options.tls_version)?;
+    validate_ca_pem(ca_pem.as_bytes())?;
+
+    let total_size = 512usize
+        .saturating_add(options.remote_address.len())
+        .saturating_add(options.client_common_name.len())
+        .saturating_add(ca_pem.len())
+        .saturating_add(tls_settings.len());
+    if total_size > MAX_PROFILE_BYTES {
+        return Err(ProfileError::TooLarge);
+    }
+
+    let mut profile = Zeroizing::new(Vec::with_capacity(total_size));
+    profile.extend_from_slice(b"client\ndev tun\nproto ");
+    profile.extend_from_slice(protocol.as_bytes());
+    profile.extend_from_slice(b"\nremote ");
+    profile.extend_from_slice(options.remote_address.as_bytes());
+    profile.extend_from_slice(b" ");
+    profile.extend_from_slice(options.port.to_string().as_bytes());
+    profile.extend_from_slice(
+        b"\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\nauth-user-pass\nsetenv CLIENT_CERT 0\nremote-cert-tls server\nverify-x509-name ",
+    );
+    profile.extend_from_slice(options.remote_address.as_bytes());
+    profile.extend_from_slice(b" name\n");
+    profile.extend_from_slice(b"cipher ");
+    profile.extend_from_slice(cipher.as_bytes());
+    profile.extend_from_slice(b"\ndata-ciphers ");
+    profile.extend_from_slice(cipher.as_bytes());
+    profile.extend_from_slice(b"\nauth ");
+    profile.extend_from_slice(auth.as_bytes());
+    profile.push(b'\n');
+    profile.extend_from_slice(tls_settings.as_bytes());
+    profile.extend_from_slice(b"verb 3\n<ca>\n");
+    append_pem(&mut profile, ca_pem);
+    profile.extend_from_slice(b"</ca>\n");
+    Ok(ValidatedProfile { bytes: profile })
+}
+
+fn validate_ca_pem(ca_pem: &[u8]) -> Result<(), ProfileError> {
+    let certificates = CertificateDer::pem_slice_iter(ca_pem)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ProfileError::InvalidCertificate)?;
+    if certificates.is_empty() || certificates.len() > 8 {
+        return Err(ProfileError::InvalidCertificate);
+    }
+    let mut parsed = Vec::with_capacity(certificates.len());
+    for certificate_der in &certificates {
+        let (remaining, certificate) = parse_der_certificate(certificate_der.as_ref())
+            .map_err(|_| ProfileError::InvalidCertificate)?;
+        if !remaining.is_empty()
+            || !certificate.validity().is_valid()
+            || !certificate
+                .basic_constraints()
+                .map_err(|_| ProfileError::InvalidCertificate)?
+                .is_some_and(|extension| extension.value.ca)
+            || certificate
+                .key_usage()
+                .map_err(|_| ProfileError::InvalidCertificate)?
+                .is_some_and(|extension| !extension.value.key_cert_sign())
+        {
+            return Err(ProfileError::InvalidCertificateChain);
+        }
+        parsed.push(certificate);
+    }
+    for pair in parsed.windows(2) {
+        if pair[0].issuer() != pair[1].subject()
+            || pair[0]
+                .verify_signature(Some(pair[1].public_key()))
+                .is_err()
+        {
+            return Err(ProfileError::InvalidCertificateChain);
+        }
+    }
+    let root = parsed.last().ok_or(ProfileError::InvalidCertificateChain)?;
+    if root.issuer() != root.subject() || root.verify_signature(None).is_err() {
+        return Err(ProfileError::InvalidCertificateChain);
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_issued_client_certificate(
     ca_pem: &[u8],
     client_certificate_pem: &[u8],
     expected_common_name: &str,
@@ -514,7 +617,7 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProfileError, ProfileOptions, assemble, validate};
+    use super::{ProfileError, ProfileOptions, assemble, assemble_password_profile, validate};
     use zeroize::Zeroizing;
 
     const CERT: &[u8] = include_bytes!("../tests/fixtures/profile-test-cert.pem");
@@ -566,6 +669,54 @@ mod tests {
         assert!(text.contains("remote vpn.example.test 1194\n"));
         assert!(text.contains("cipher AES-256-GCM\ndata-ciphers AES-256-GCM\nauth none\n"));
         assert!(text.contains("tls-version-min 1.2\n"));
+    }
+
+    #[test]
+    fn assembles_password_profile_without_client_private_material() {
+        let ca_pem = std::str::from_utf8(TEST_CA_CERT).unwrap();
+        let options = ProfileOptions {
+            remote_address: "vpn.example.test",
+            port: 1194,
+            protocol: "tcp",
+            mode: "ip",
+            cipher: "aes256-gcm,aes128-gcm",
+            authentication: "null,sha256",
+            tls_version: "min-1.2",
+            client_common_name: "client-one",
+        };
+
+        let profile = assemble_password_profile(&options, ca_pem).unwrap();
+        let text = std::str::from_utf8(profile.as_bytes()).unwrap();
+        assert!(text.contains("proto tcp-client\n"));
+        assert!(text.contains("remote vpn.example.test 1194\n"));
+        assert!(text.contains("auth-user-pass\nsetenv CLIENT_CERT 0\n"));
+        assert!(text.contains("remote-cert-tls server\n"));
+        assert!(text.contains("verify-x509-name vpn.example.test name\n"));
+        assert!(text.contains("cipher AES-256-GCM\ndata-ciphers AES-256-GCM\nauth none\n"));
+        assert!(text.contains("tls-version-min 1.2\n"));
+        assert!(text.contains("<ca>\n"));
+        assert!(text.contains("</ca>\n"));
+        assert!(!text.contains("<cert>"));
+        assert!(!text.contains("<key>"));
+        assert!(!text.contains("client-one"));
+    }
+
+    #[test]
+    fn rejects_password_profile_without_a_valid_ca() {
+        let options = ProfileOptions {
+            remote_address: "vpn.example.test",
+            port: 1194,
+            protocol: "tcp",
+            mode: "ip",
+            cipher: "aes256-gcm",
+            authentication: "sha256",
+            tls_version: "only-1.2",
+            client_common_name: "client-one",
+        };
+        assert!(matches!(
+            assemble_password_profile(&options, "not a certificate"),
+            Err(ProfileError::InvalidCertificate)
+        ));
     }
 
     #[test]

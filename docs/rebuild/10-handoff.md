@@ -2,7 +2,7 @@
 
 ## Project goal
 
-Build a simple, polished, single-router MikroTik OpenVPN portal with secure owner and client login, user add/list/delete, per-device OpenVPN Connect profiles, and live status. Keep the supplied WinBox-inspired look compact and intuitive. The current deployment keeps its existing public URL; the actual domain belongs in private deployment configuration and must not be baked into this cloneable repository.
+Build a simple, polished, single-router MikroTik OpenVPN portal with secure owner and client login, user add/list/delete, password-authenticated OpenVPN Connect profiles, and live status. Keep the supplied WinBox-inspired look compact and intuitive. The current deployment keeps its existing public URL; the actual domain belongs in private deployment configuration and must not be baked into this cloneable repository.
 
 The public repository should let another operator clone the same app and configure their own domain, owner identity, router, Redis, and certificates. `OWNER_EMAIL` identifies the deployment owner. `OPENVPN_PUBLIC_HOST` is the public VPN hostname inserted into profiles and must match the RouterOS server certificate identity. The portal website hostname follows the operator's DNS, reverse proxy, and TLS configuration; app URLs remain relative.
 
@@ -20,11 +20,11 @@ The public repository should let another operator clone the same app and configu
 - Preserve the current deployment URL and unrelated DNS, proxy, firewall, and RouterOS settings. Configure each deployment's values privately.
 - The complete source tree must be uploaded to the repository; the router downloads the accepted ARM64 image from GHCR. Never deploy a mutable tag or manual file copy.
 - Merge only after required checks pass. Deploy an immutable digest to the canary only after checks pass; promote that exact digest after disposable-client acceptance and verified rollback readiness. Read back the running digest and health before reporting success.
-- Do not claim production readiness until RouterOS signing/revocation, CRL enforcement, real profile import/connect/revocation, live status, ARM64 image pull, and production health have been verified.
+- Do not claim production readiness until RouterOS server/pool/profile setup, real password-profile import/connect and account revocation, live status, ARM64 image pull, and production health have been verified. Optional certificate-per-device issuance/revocation is a separate capability and requires its own RouterOS/CRL acceptance.
 
 ## Current known gaps
 
-- Production device signing and revocation are not wired into the application. RouterOS CSR signing/export request shapes, permissions, CRL distribution/enforcement, and temporary-file cleanup remain target-version acceptance gates.
+- RouterOS server/pool/profile configuration has not yet been applied or verified for the live deployment. Optional certificate-per-device signing and revocation still require validation of RouterOS CSR signing/export requests, permissions, CRL distribution/enforcement, and temporary-file cleanup.
 - No immutable release promotion, canary acceptance, or real client acceptance is recorded for this checkpoint.
 - Ruflo currently reports `Transport closed` for guidance, memory search, health, routing, and task hooks. Continue safe local work; do not claim Ruflo coordination and do not enable the optional background daemon to work around the outage.
 
