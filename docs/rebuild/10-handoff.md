@@ -9,8 +9,8 @@ The public repository should let another operator clone the same app and configu
 ## Repository and release checkpoint
 
 - Canonical source: https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui
-- Application baseline: `6276cdf3fc406db0d3bbd25b4fca13b6ed20ff36` (PR #1103).
-- Current image version: `v2.9.3`, Linux ARM64 manifest digest `sha256:006526850b32966e23c6faf85c9c8a3f7ef840fac4dd707febac020a52ef895b`.
+- Application baseline: `bfb6b929287a33084e2aa7e6ef7401c7f8f89387` (PR #1107).
+- Current image version: `v2.9.5`, Linux ARM64 manifest digest `sha256:da389d175f4c41f52723ac885286f61d20a736da9af5d5c1d43f34b87bd57bb1`.
 - Issue #1077 tracks the rebuild. Keep commits and pull requests attributed to the repository owner.
 - The deployment contains a portal service and private Redis service. SQLite runs inside the portal and persists on `/data`; do not add a separate SQL container.
 
