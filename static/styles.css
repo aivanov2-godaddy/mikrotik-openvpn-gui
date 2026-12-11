@@ -28,11 +28,8 @@ a { color: inherit; text-decoration: none; }
 button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 .topbar { height: 46px; flex: 0 0 46px; display: flex; align-items: center; gap: 22px; padding: 0 14px; border-bottom: 1px solid #111a20; background: var(--header); box-shadow: inset 0 1px 0 #34434d; }
-.brand { min-width: 180px; display: inline-flex; align-items: center; gap: 8px; }
-.brand-icon { width: 28px; height: 28px; fill: none; stroke: #f0f3f5; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.brand-copy { display: grid; gap: 1px; }
-.brand-copy strong { color: #f1f4f6; font-size: 13px; font-weight: 650; letter-spacing: 3px; }
-.brand-copy small { color: #9ba8b1; font-size: 7px; font-weight: 700; letter-spacing: 1.4px; }
+.brand { min-width: 180px; display: inline-flex; align-items: center; }
+.brand-logo { display: block; width: 164px; max-width: 100%; height: auto; padding: 4px 5px; border: 1px solid #dfe4e9; border-radius: 5px; background: #fff; }
 .workspace-label { height: 32px; min-width: 150px; display: inline-flex; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid #3a4853; border-radius: 3px; background: #202a32; color: var(--muted); font-size: 12px; }
 .workspace-label strong { color: var(--ink); font-weight: 550; }
 .topbar-actions { display: flex; align-items: center; gap: 14px; margin-left: auto; }
@@ -189,10 +186,8 @@ body.owner-mode .portal-heading { display: none; }
 
 @media (max-width: 680px) {
   .topbar { height: 46px; flex-basis: 46px; gap: 12px; padding: 0 12px; }
-  .brand { min-width: 0; gap: 8px; }
-  .brand-icon { width: 25px; height: 25px; }
-  .brand-copy strong { font-size: 12px; }
-  .brand-copy small { font-size: 7px; }
+  .brand { min-width: 0; }
+  .brand-logo { width: clamp(112px, 30vw, 154px); }
   .workspace-label { min-width: 0; height: 30px; gap: 7px; padding: 0 7px; font-size: 10px; }
   .topbar-actions { gap: 6px; }
   .router-label { gap: 4px; font-size: 10px; }
@@ -268,7 +263,6 @@ body {
   background: linear-gradient(180deg, #202d39f5, #19242ff5);
   box-shadow: inset 0 1px 0 #ffffff0d, 0 8px 24px #08111b24;
 }
-.brand-copy strong { font-size: 14px; letter-spacing: 3.2px; }
 .workspace-label, .router-label { font-size: 13px; }
 .workspace-label { border-radius: 9px; background: #111b26; }
 .router-state { font-size: 11px; }
@@ -398,7 +392,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid #82ceff; outline-offs
 .statusbar { min-height: 34px; flex-basis: 34px; font-size: 11px; }
 .statusbar-brand { font-size: 11px; }
 .statusbar-message { font-size: 12px; }
-.brand-copy small { font-size: 9px; }
 .sidebar-bottom { font-size: 12px; }
 .account-label { font-size: 13px; }
 .setup-status, .client-profile-status, .client-devices-status, .users-status, .vpn-user-devices-status, .session-count { font-size: 13px; }
@@ -413,7 +406,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #82ceff; outline-offs
 
 @media (max-width: 680px) {
   .topbar { height: 48px; flex-basis: 48px; gap: 10px; }
-  .brand { gap: 7px; }
+  .brand-logo { width: clamp(112px, 30vw, 154px); }
   .workspace-label { height: 32px; font-size: 12px; }
   .signout-button { min-height: 36px; padding: 0 10px; font-size: 12px; }
   .workspace-tabs { height: 42px; flex-basis: 42px; overflow-x: auto; }
@@ -428,8 +421,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid #82ceff; outline-offs
 }
 
 @media (max-width: 430px) {
-  .brand-copy strong { font-size: 12px; letter-spacing: 2.5px; }
-  .brand-copy small { font-size: 9px; }
   .workspace-label { font-size: 11px; }
   .portal-heading { min-height: 56px; }
   .portal-heading h1 { font-size: 17px; }
@@ -444,7 +435,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #82ceff; outline-offs
 
 @media (max-width: 360px) {
   .topbar { gap: 6px; padding-right: 8px; padding-left: 8px; }
-  .brand-copy strong { font-size: 11px; letter-spacing: 2px; }
+  .brand-logo { width: 112px; }
   .workspace-label { gap: 5px; padding: 0 6px; font-size: 10px; }
   .router-label { gap: 4px; font-size: 11px; }
   .router-state { display: none; }
@@ -457,8 +448,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #82ceff; outline-offs
 
 /* Keep the WinBox-inspired density while making every label comfortable to read. */
 body { font-size: 16px; }
-.brand-copy strong { font-size: 15px; }
-.brand-copy small, .eyebrow, .portal-heading .eyebrow { font-size: 12px; }
+.eyebrow, .portal-heading .eyebrow { font-size: 12px; }
 .workspace-label, .router-label, .router-state, .account-label,
 .sidebar-bottom, .workspace-tab, .toolbar-title, .toolbar-hint,
 .portal-notice strong, .portal-notice p, .client-profile-copy,
@@ -474,7 +464,7 @@ body { font-size: 16px; }
 .delete-button, .device-profile-download { font-size: 14px; }
 .nav-item { font-size: 16px; }
 .tab-count { font-size: 12px; }
-.user-form-grid small, .vpn-device-label, .brand-copy small,
+.user-form-grid small, .vpn-device-label,
 .sidebar-bottom, .statusbar-brand { font-size: 12px; }
 .router-details dt, .toolbar-hint, .router-state { color: #aab8c6; }
 .users-table-wrap table { min-width: 620px; }
@@ -499,10 +489,8 @@ body { font-size: 16px; }
 @media (max-width: 680px) {
   body { font-size: 15px; }
   .topbar { min-height: 54px; height: auto; flex-basis: auto; gap: 8px; padding: 6px 12px; }
-  .brand { gap: 6px; }
-  .brand-icon { width: 24px; height: 24px; }
-  .brand-copy strong { font-size: 13px; letter-spacing: 2px; }
-  .brand-copy small { font-size: 10px; letter-spacing: 1px; }
+  .brand { min-width: 0; }
+  .brand-logo { width: clamp(112px, 30vw, 154px); }
   .workspace-label { height: 38px; gap: 6px; padding: 0 9px; font-size: 14px; }
   .router-label { display: none; }
   .signout-button { min-height: 42px; padding: 0 10px; font-size: 14px; }
@@ -546,8 +534,7 @@ body { font-size: 16px; }
 
 @media (max-width: 430px) {
   .topbar { gap: 6px; padding-right: 8px; padding-left: 8px; }
-  .brand-copy strong { font-size: 12px; letter-spacing: 1.6px; }
-  .brand-copy small { font-size: 9px; }
+  .brand-logo { width: clamp(112px, 30vw, 136px); }
   .workspace-label > span { display: none; }
   .workspace-label { padding: 0 9px; }
   .portal-heading { min-height: 62px; align-items: flex-start; }
@@ -596,8 +583,7 @@ body { font-size: 16px; }
 
 /* A consistent, readable type scale across desktop, tablet, and mobile. */
 body { font-size: 15px; }
-.brand-copy strong { font-size: 16px; }
-.brand-copy small, .eyebrow, .portal-heading .eyebrow,
+.eyebrow, .portal-heading .eyebrow,
 .user-form-grid small, .vpn-device-label, .sidebar-bottom, .statusbar-brand { font-size: 13px; }
 .workspace-label, .router-label, .router-state, .account-label,
 .workspace-tab, .toolbar-title, .toolbar-hint, .portal-notice strong,
@@ -634,8 +620,7 @@ body { font-size: 15px; }
 
 @media (max-width: 680px) {
   body { font-size: 15px; }
-  .brand-copy strong { font-size: 14px; }
-  .brand-copy small { font-size: 11px; }
+  .brand-logo { width: clamp(112px, 30vw, 154px); }
   .workspace-label, .router-label, .workspace-tab, .account-label,
   .toolbar-title, .portal-notice strong, .portal-notice p,
   .client-profile-copy, .client-profile-status, .client-devices-status,
@@ -658,7 +643,7 @@ body { font-size: 15px; }
 }
 
 @media (max-width: 430px) {
-  .brand-copy strong { font-size: 13px; }
+  .brand-logo { width: clamp(112px, 30vw, 136px); }
   .workspace-label, .workspace-tab, .account-label { font-size: 14px; }
   .portal-heading h1 { font-size: 20px; }
   .router-details { grid-template-columns: 1fr; }

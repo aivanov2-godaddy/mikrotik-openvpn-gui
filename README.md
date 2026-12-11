@@ -24,6 +24,10 @@ Copy `.env.example` to `.env`, fill in the required owner and VPN settings, then
 
 RouterOS 7.22 or later can install both containers from the custom App catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Before enabling the App, enter the required owner/VPN values, RouterOS access, and TLS secret paths in its environment. The App publishes portal TCP port 2053 to the portal's HTTPS listener on 8443; Redis stays private. Configure the operator's DNS/CDN origin routing to send only the portal hostname to the MikroTik on port 2053.
 
+## Logo asset
+
+The OpenVPN logo SVG in `static/openvpn-logo.svg` comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:OpenVPN_logo.svg), where it is marked public domain. The Commons page also notes that OpenVPN is a trademark of OpenVPN Inc.
+
 The App catalog and Compose file pin immutable registry digests for the ARM64 portal image and private Redis image. Update the portal digests in both files to the exact published manifest when preparing a release. Keep DNS/CDN rules, certificate files, and TLS key passwords in the operator's deployment environment.
 
 See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/rebuild/05-client-profiles.md`](docs/rebuild/05-client-profiles.md), and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md). Current implementation and acceptance state are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md).
