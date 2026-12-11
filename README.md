@@ -24,6 +24,6 @@ Copy `.env.example` to `.env`, fill in the required owner and VPN settings, then
 
 RouterOS 7.22 or later can install both containers from the custom App catalog at `https://raw.githubusercontent.com/aivanov2-godaddy/mikrotik-openvpn-gui/main/routeros/apps.yaml`. Set the App access IP to the router's LAN address. Before enabling the App, enter the required owner/VPN values and RouterOS access in its environment. The App publishes portal TCP port 18888; Redis stays private. Point the operator's existing reverse proxy to `http://<router-lan-address>:18888`.
 
-The App catalog pins a versioned ARM64 image tag. Update the image version in `routeros/apps.yaml` and `compose.yaml` when preparing a release. Keep proxy, DNS, and TLS configuration in the operator's deployment environment.
+The App catalog and Compose file pin immutable registry digests for the ARM64 portal image and private Redis image. Update the portal digests in both files to the exact published manifest when preparing a release. Keep proxy, DNS, and TLS configuration in the operator's deployment environment.
 
 See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/rebuild/05-client-profiles.md`](docs/rebuild/05-client-profiles.md), and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md). Current implementation and acceptance state are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md).

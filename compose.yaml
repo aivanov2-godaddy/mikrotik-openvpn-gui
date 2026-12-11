@@ -2,13 +2,13 @@ name: mikrotik-openvpn-gui
 
 services:
   redis:
-    image: redis:8.2.13-alpine
+    image: docker.io/library/redis@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3 # redis:8.2.13-alpine
     expose:
       - "6379"
     restart: unless-stopped
 
   portal:
-    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.9.2
+    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:85c188193d87cda30e13e4f909ebc1211ef614bf23ee3162a35fd32cac3bc972 # v2.9.2 linux/arm64
     depends_on:
       - redis
     environment:
