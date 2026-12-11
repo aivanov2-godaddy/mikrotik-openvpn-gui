@@ -24,13 +24,13 @@
 
 ## Current source state
 
-The latest verified `main` checkpoint is `aedd44797c77044e9350404d1416bce0cce7d257` (PR #1092). The active follow-up branch adds lost-signing-response reconciliation tests and makes owner identity and VPN endpoint settings deployment-configurable. Its current local tree passes formatting, all 69 Rust tests, Clippy with warnings denied, and a release build; GitHub CI on the final commit is still required before merge.
+The current `main` checkpoint is `9629a6f47b6fcbadc6e9d4fb250cebf3e71224ec` (PR #1094). That PR exposes optional RouterOS and mounted-secret settings in the RouterOS app catalog; its ARM64 build, Rust checks, and CodeQL checks passed before merge. The repository remains generic: owner identity, RouterOS access, public VPN hostname, and secret file paths are deployment configuration.
 
 The application has owner/client authentication, Redis-backed sessions, persistent SQLite metadata, owner-only RouterOS inventory, managed OVPN user add/delete readback, client-scoped status and device lists, encrypted profile storage, and profile validation. Production still has no RouterOS device-issuance/revocation backend configured, so new client certificates and downloadable profiles are not production-ready.
 
 ## Live acceptance blockers
 
-- The portal origin, Redis session service, RouterOS REST connection, and mounted secrets must be configured and verified for each operator's deployment.
+- The portal origin, Redis session service, RouterOS REST connection, and mounted secrets must be configured and verified for each operator's deployment. The standard runtime requires only the portal and private Redis containers; SQLite uses the portal's persistent data mount.
 - RouterOS signing/export request shapes, least-privilege permissions, CRL distribution/enforcement, and temporary-file cleanup remain unverified on the target RouterOS release.
-- No published immutable ARM64 image, RouterOS pull/readback, canary acceptance, real client import/connect/revocation acceptance, or production health check is recorded for this source checkpoint.
+- No immutable release digest has been correlated with an accepted RouterOS pull and canary; real client import/connect/revocation acceptance and production health checks also remain outstanding.
 - Ruflo currently returns `Transport closed` for guidance, memory search, health, routing, and task hooks. No Ruflo coordination result or background worker is claimed; continue local work without enabling the optional daemon.

@@ -9,10 +9,9 @@ The public repository should let another operator clone the same app and configu
 ## Repository checkpoint
 
 - Canonical source: https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui
-- Last verified `main` checkpoint: `aedd44797c77044e9350404d1416bce0cce7d257` (PR #1092).
-- Current follow-up branch: `rebuild/issuance-recovery-check-20261211`.
+- Current `main` checkpoint: `9629a6f47b6fcbadc6e9d4fb250cebf3e71224ec` (PR #1094).
 - Issue #1077 tracks the rebuild. Fetch current `main` and inspect the active branch before changing or publishing source.
-- The active branch includes tests for reconciliation after a lost certificate-signing response and generic owner/domain configuration. Local formatting, all 69 Rust tests, Clippy with warnings denied, and the release build pass; run GitHub CI on the exact final commit before merge.
+- PR #1094 passed the ARM64 build, Rust checks, and CodeQL checks before merge. Its app catalog exposes optional RouterOS access and read-only mounted secret-file settings.
 
 ## Deployment and safety requirements
 
@@ -26,7 +25,7 @@ The public repository should let another operator clone the same app and configu
 ## Current known gaps
 
 - Production device signing and revocation are not wired into the application. RouterOS CSR signing/export request shapes, permissions, CRL distribution/enforcement, and temporary-file cleanup remain target-version acceptance gates.
-- The active source checkpoint has no recorded immutable ARM64 publish, router pull/readback, canary acceptance, or real client acceptance.
+- No immutable release promotion, canary acceptance, or real client acceptance is recorded for this checkpoint.
 - Ruflo currently reports `Transport closed` for guidance, memory search, health, routing, and task hooks. Continue safe local work; do not claim Ruflo coordination and do not enable the optional background daemon to work around the outage.
 
 This handoff intentionally excludes deployment hostnames, router addresses, credentials, certificate material, and other private operational evidence.
