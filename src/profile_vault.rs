@@ -462,6 +462,50 @@ pub async fn store_pending_profile(
     Ok(())
 }
 
+/// Load and decrypt a profile only while its matching issuance operation is
+/// still pending. This lets issuance retries verify stored ciphertext before
+/// activating the device.
+pub async fn load_pending_profile(
+    database: &SqlitePool,
+    vault: &ProfileVault,
+    account_id: &str,
+    device_id: &str,
+    operation_id: &str,
+) -> Result<Zeroizing<Vec<u8>>, ProfileVaultError> {
+    #[derive(FromRow)]
+    struct StoredProfile {
+        nonce: Vec<u8>,
+        ciphertext: Vec<u8>,
+        key_version: i64,
+    }
+
+    let stored = sqlx::query_as::<_, StoredProfile>(
+        "SELECT profile.nonce, profile.ciphertext, profile.key_version \
+         FROM vpn_device_profile AS profile \
+         INNER JOIN vpn_device AS device ON device.id = profile.device_id \
+         INNER JOIN vpn_account AS account \
+             ON account.account_id = device.account_id AND account.status = 'active' \
+         WHERE device.id = ? AND device.account_id = ? AND device.status = 'pending' \
+             AND device.operation_id = ?",
+    )
+    .bind(device_id)
+    .bind(account_id)
+    .bind(operation_id)
+    .fetch_optional(database)
+    .await?
+    .ok_or(ProfileVaultError::NotFound)?;
+
+    vault.decrypt(
+        account_id,
+        device_id,
+        EncryptedProfile {
+            nonce: stored.nonce,
+            ciphertext: Zeroizing::new(stored.ciphertext),
+            key_version: stored.key_version,
+        },
+    )
+}
+
 /// Load and decrypt only a profile belonging to the active authenticated
 /// account. The query also makes pending/revoking/revoked devices unavailable.
 pub async fn load_active_profile(
@@ -578,7 +622,7 @@ fn valid_private_key_pem(value: &str) -> bool {
 mod tests {
     use super::{
         ProfileVault, ProfileVaultError, delete_pending_issuance_material, load_active_profile,
-        load_pending_issuance_material, mark_pending_sign_requested,
+        load_pending_issuance_material, load_pending_profile, mark_pending_sign_requested,
         store_pending_issuance_material, store_pending_profile,
     };
     use crate::device_lifecycle::delete_unissued_pending_device;
@@ -747,6 +791,18 @@ mod tests {
                 .windows(expected_profile.len())
                 .any(|window| window == expected_profile)
         );
+
+        assert_eq!(
+            load_pending_profile(&database, &vault, "account-one", "device-one", "op-one")
+                .await
+                .unwrap()
+                .as_slice(),
+            expected_profile.as_slice()
+        );
+        assert!(matches!(
+            load_pending_profile(&database, &vault, "account-one", "device-one", "other-op").await,
+            Err(ProfileVaultError::NotFound)
+        ));
 
         sqlx::query("UPDATE vpn_device SET status = 'active' WHERE id = 'device-one'")
             .execute(&database)

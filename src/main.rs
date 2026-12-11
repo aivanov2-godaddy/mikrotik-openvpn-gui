@@ -688,17 +688,29 @@ async fn client_devices(
 
     let account = current_routeros_client_account(&state, &session).await?;
 
-    let devices = sqlx::query_as::<_, ClientDeviceSummary>(
+    let account_id = account.account_id;
+    let mut devices = sqlx::query_as::<_, ClientDeviceSummary>(
         "SELECT id, device_name, status, created_at, revoked_at, \
-            EXISTS(SELECT 1 FROM vpn_device_profile AS profile WHERE profile.device_id = vpn_device.id) \
-                AND ? AND status = 'active' AS profile_available \
+            FALSE AS profile_available \
          FROM vpn_device WHERE account_id = ? ORDER BY created_at DESC, id",
     )
-    .bind(state.profile_vault.is_some())
-    .bind(account.account_id)
+    .bind(&account_id)
     .fetch_all(&state.database)
     .await
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_device_unavailable"))?;
+    if let Some(vault) = state.profile_vault.as_deref() {
+        for device in &mut devices {
+            device.profile_available =
+                device_profile_available(&state.database, Some(vault), &account_id, &device.id)
+                    .await
+                    .map_err(|_| {
+                        api_error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "profile_storage_unavailable",
+                        )
+                    })?;
+        }
+    }
     Ok(Json(ClientDevicesResponse { devices }))
 }
 
@@ -723,17 +735,29 @@ async fn owner_vpn_user_devices(
     .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
 
     let account = active_routeros_client_account(&state, &account.account_id).await?;
-    let devices = sqlx::query_as::<_, ClientDeviceSummary>(
+    let account_id = account.account_id;
+    let mut devices = sqlx::query_as::<_, ClientDeviceSummary>(
         "SELECT id, device_name, status, created_at, revoked_at, \
-            EXISTS(SELECT 1 FROM vpn_device_profile AS profile WHERE profile.device_id = vpn_device.id) \
-                AND ? AND status = 'active' AS profile_available \
+            FALSE AS profile_available \
          FROM vpn_device WHERE account_id = ? ORDER BY created_at DESC, id",
     )
-    .bind(state.profile_vault.is_some())
-    .bind(account.account_id)
+    .bind(&account_id)
     .fetch_all(&state.database)
     .await
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_device_unavailable"))?;
+    if let Some(vault) = state.profile_vault.as_deref() {
+        for device in &mut devices {
+            device.profile_available =
+                device_profile_available(&state.database, Some(vault), &account_id, &device.id)
+                    .await
+                    .map_err(|_| {
+                        api_error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "profile_storage_unavailable",
+                        )
+                    })?;
+        }
+    }
 
     let capabilities = state
         .device_backend
@@ -816,15 +840,19 @@ async fn create_vpn_device(
                     "device_profile_unavailable",
                 ));
             }
-            if !device_profile_exists(&state.database, &device.id)
-                .await
-                .map_err(|_| {
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "profile_storage_unavailable",
-                    )
-                })?
-            {
+            if !device_profile_available(
+                &state.database,
+                state.profile_vault.as_deref(),
+                &account.account_id,
+                &device.id,
+            )
+            .await
+            .map_err(|_| {
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "profile_storage_unavailable",
+                )
+            })? {
                 return Err(api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "device_profile_unavailable",
@@ -899,15 +927,19 @@ async fn create_vpn_device(
             && device.certificate_id.is_some()
             && device.certificate_fingerprint.is_some()
         {
-            if !device_profile_exists(&state.database, &device.id)
-                .await
-                .map_err(|_| {
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "profile_storage_unavailable",
-                    )
-                })?
-            {
+            if !device_profile_available(
+                &state.database,
+                state.profile_vault.as_deref(),
+                &account.account_id,
+                &device.id,
+            )
+            .await
+            .map_err(|_| {
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "profile_storage_unavailable",
+                )
+            })? {
                 return Err(api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "device_profile_unavailable",
@@ -981,15 +1013,19 @@ async fn create_vpn_device(
                 && device.certificate_id.is_some()
                 && device.certificate_fingerprint.is_some()
             {
-                if !device_profile_exists(&state.database, &device.id)
-                    .await
-                    .map_err(|_| {
-                        api_error(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            "profile_storage_unavailable",
-                        )
-                    })?
-                {
+                if !device_profile_available(
+                    &state.database,
+                    state.profile_vault.as_deref(),
+                    &account.account_id,
+                    &device.id,
+                )
+                .await
+                .map_err(|_| {
+                    api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "profile_storage_unavailable",
+                    )
+                })? {
                     return Err(api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "device_profile_unavailable",
@@ -1198,7 +1234,7 @@ async fn create_vpn_device(
     )
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "device_issue_unverified"))?;
 
-    let stored_profile = profile_vault::store_pending_profile(
+    let _store_result = profile_vault::store_pending_profile(
         &state.database,
         &vault,
         &account.account_id,
@@ -1206,25 +1242,22 @@ async fn create_vpn_device(
         &operation_id,
         validated_profile,
     )
-    .await
-    .is_ok();
-    let profile_exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vpn_device_profile WHERE device_id = ?)")
-            .bind(&device_id)
-            .fetch_one(&state.database)
-            .await
-            .map_err(|_| {
-                api_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "profile_storage_unavailable",
-                )
-            })?;
-    if !stored_profile && !profile_exists {
+    .await;
+    let pending_profile = profile_vault::load_pending_profile(
+        &state.database,
+        &vault,
+        &account.account_id,
+        &device_id,
+        &operation_id,
+    )
+    .await;
+    if pending_profile.is_err() {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "profile_storage_unavailable",
         ));
     }
+    drop(pending_profile);
 
     let activated = device_lifecycle::transition_device(
         &state.database,
@@ -1258,14 +1291,19 @@ async fn create_vpn_device(
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_device_unavailable"))?
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_device_not_found"))?;
     if device.status != "active"
-        || !device_profile_exists(&state.database, &device_id)
-            .await
-            .map_err(|_| {
-                api_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "profile_storage_unavailable",
-                )
-            })?
+        || !device_profile_available(
+            &state.database,
+            Some(&vault),
+            &account.account_id,
+            &device_id,
+        )
+        .await
+        .map_err(|_| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "profile_storage_unavailable",
+            )
+        })?
     {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1558,14 +1596,24 @@ async fn load_device_by_id(
     .await
 }
 
-async fn device_profile_exists(
+async fn device_profile_available(
     database: &SqlitePool,
+    vault: Option<&profile_vault::ProfileVault>,
+    account_id: &str,
     device_id: &str,
 ) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vpn_device_profile WHERE device_id = ?)")
-        .bind(device_id)
-        .fetch_one(database)
-        .await
+    let Some(vault) = vault else {
+        return Ok(false);
+    };
+
+    match profile_vault::load_active_profile(database, vault, account_id, device_id).await {
+        Ok(profile) => {
+            drop(profile);
+            Ok(true)
+        }
+        Err(profile_vault::ProfileVaultError::Database(error)) => Err(error),
+        Err(_) => Ok(false),
+    }
 }
 
 async fn download_device_profile(
@@ -5003,6 +5051,41 @@ mod tests {
             to_bytes(download.into_body(), usize::MAX).await.unwrap(),
             profile_bytes.as_slice()
         );
+
+        sqlx::query(
+            "UPDATE vpn_device_profile SET ciphertext = zeroblob(length(ciphertext)) WHERE device_id = 'device-one'",
+        )
+        .execute(&database)
+        .await
+        .unwrap();
+        let listing = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/devices")
+                    .header(header::COOKIE, &client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listing.status(), StatusCode::OK);
+        let listing_body = to_bytes(listing.into_body(), usize::MAX).await.unwrap();
+        let listing_json: serde_json::Value = serde_json::from_slice(&listing_body).unwrap();
+        assert_eq!(listing_json["devices"][0]["profile_available"], false);
+
+        let corrupted_download = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/devices/device-one/profile")
+                    .header(header::COOKIE, &client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(corrupted_download.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         let foreign = app
             .clone()
