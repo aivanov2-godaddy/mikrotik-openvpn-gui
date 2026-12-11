@@ -28,7 +28,7 @@ COPY --chown=vpn:vpn static ./static
 ENV LISTEN_ADDR=0.0.0.0:8080
 ENV DATABASE_URL=sqlite:///data/portal.sqlite?mode=rwc
 
-EXPOSE 8080
+EXPOSE 8080 8443
 VOLUME ["/data"]
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/vpn-portal"]

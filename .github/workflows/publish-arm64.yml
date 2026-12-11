@@ -19,6 +19,15 @@ jobs:
     steps:
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1b # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            printf 'Refusing to publish: tagged commit %s is not on main.\n' "$GITHUB_SHA" >&2
+            exit 1
+          }
 
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
@@ -26,8 +35,8 @@ jobs:
       - name: Verify source before publishing
         run: |
           cargo fmt --all -- --check
-          cargo clippy --all-targets --all-features -- -D warnings
-          cargo test --all-targets
+          cargo clippy --all-targets --all-features --locked -- -D warnings
+          cargo test --all-targets --locked
 
       - name: Log in to GitHub Container Registry
         env:
