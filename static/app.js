@@ -70,10 +70,23 @@ const messages = {
   vpn_user_delete_unverified: "RouterOS could not verify the deletion. The user remains unavailable until state is checked.",
   vpn_user_partial_state: "The RouterOS change needs owner review before this account can be used.",
   vpn_user_operation_in_progress: "Another operation is already changing this user. Try again shortly.",
-  ovpn_server_not_ready: "RouterOS OpenVPN settings are incomplete or unsupported. No VPN user was created.",
+  ovpn_server_not_ready: "The RouterOS OpenVPN server is not ready for a verified client profile.",
   routeros_readback_failed: "RouterOS did not confirm the new user. The portal did not report success.",
   vpn_user_unavailable: "The VPN user could not be saved. Try again after checking the router.",
   routeros_unavailable: "RouterOS is unavailable. No verified change was made.",
+  device_name_invalid: "Use a device name of 1–64 characters without control characters.",
+  device_issuance_unavailable: "Device profile issuance is not available until RouterOS signing is verified.",
+  device_issue_unverified: "Issuance is still being reconciled. Retry this same request; do not start another device.",
+  device_pending_exists: "Another device issue is still being reconciled. Resolve it before adding another device.",
+  device_operation_in_progress: "A device operation is still being reconciled. Check the device list and retry after it finishes.",
+  device_idempotency_conflict: "This request key is already tied to a different device name. Refresh the device list before retrying.",
+  device_profile_unavailable: "The device profile is not available yet. Keep this request and retry after storage is checked.",
+  profile_storage_unavailable: "Secure profile storage could not be verified. Keep this request and retry after storage is checked.",
+  device_revocation_unavailable: "Device revocation is not available until RouterOS certificate revocation is verified.",
+  certificate_revocation_not_ready: "RouterOS certificate revocation and CRL delivery are not verified yet.",
+  device_revoke_unverified: "Revocation could not be verified. The profile remains unavailable while RouterOS is checked.",
+  device_not_found: "That device no longer exists.",
+  vpn_device_not_found: "That device no longer exists.",
 };
 
 function setFormEnabled(form, enabled) {
@@ -394,7 +407,44 @@ async function toggleVpnUserDevices(username, userRow, button) {
     if (!response.ok) throw new Error("device_list_unavailable");
     const result = await responseJson(response);
     const devices = Array.isArray(result.devices) ? result.devices : [];
+    const issuanceAvailable = result.issuance_available === true;
+    const revocationAvailable = result.revocation_available === true;
     list.replaceChildren();
+    if (issuanceAvailable) {
+      const form = document.createElement("form");
+      form.className = "vpn-device-form";
+      const label = document.createElement("label");
+      label.textContent = "Device name";
+      const input = document.createElement("input");
+      input.name = "device_name";
+      input.type = "text";
+      input.autocomplete = "off";
+      input.maxLength = 64;
+      input.required = true;
+      input.placeholder = "For example, Work laptop";
+      const submit = document.createElement("button");
+      submit.className = "action-button";
+      submit.type = "submit";
+      submit.textContent = "Add device";
+      label.append(input);
+      form.append(label, submit);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        void createVpnDevice(username, status, form);
+      });
+      panel.insertBefore(form, status);
+    } else {
+      const availability = document.createElement("p");
+      availability.className = "vpn-device-capability";
+      availability.textContent = messages.device_issuance_unavailable;
+      panel.insertBefore(availability, status);
+    }
+    if (!revocationAvailable && devices.some(device => device.status === "active")) {
+      const availability = document.createElement("p");
+      availability.className = "vpn-device-capability";
+      availability.textContent = messages.device_revoke_unavailable;
+      panel.insertBefore(availability, status);
+    }
     if (devices.length === 0) {
       status.textContent = "No devices registered for this user.";
       status.dataset.state = "ready";
@@ -417,7 +467,22 @@ async function toggleVpnUserDevices(username, userRow, button) {
       added.textContent = formattedDeviceDate(device.created_at);
       const profile = document.createElement("span");
       profile.textContent = device.profile_available === true ? "Profile ready" : "No profile";
-      item.append(name, state, added, profile);
+      if (revocationAvailable && device.status === "active") {
+        const actions = document.createElement("span");
+        actions.className = "vpn-device-actions";
+        const revoke = document.createElement("button");
+        revoke.className = "delete-button";
+        revoke.type = "button";
+        revoke.textContent = "Revoke";
+        revoke.setAttribute("aria-label", "Revoke device " + (device.device_name || "VPN device"));
+        revoke.addEventListener("click", () => {
+          void revokeVpnDevice(username, device.id, device.device_name || "VPN device", status);
+        });
+        actions.append(revoke);
+        item.append(name, state, added, profile, actions);
+      } else {
+        item.append(name, state, added, profile);
+      }
       list.append(item);
     }
     status.textContent = devices.length === 1 ? "1 registered device." : devices.length + " registered devices.";
@@ -426,6 +491,74 @@ async function toggleVpnUserDevices(username, userRow, button) {
     list.replaceChildren();
     status.textContent = "Device list could not be verified. Try again shortly.";
     status.dataset.state = "error";
+  }
+}
+
+async function createVpnDevice(username, status, form) {
+  if (!form.reportValidity()) return;
+  const input = form.querySelector('input[name="device_name"]');
+  if (!input) return;
+  const deviceName = input.value.trim();
+  if (!deviceName || deviceName.length > 64 || /[\u0000-\u001f\u007f]/u.test(deviceName)) {
+    status.textContent = messages.device_name_invalid;
+    status.dataset.state = "error";
+    return;
+  }
+
+  form.dataset.idempotencyKey ||= crypto.randomUUID();
+  for (const control of form.querySelectorAll("input, button")) control.disabled = true;
+  status.textContent = "Creating the device profile and verifying RouterOS…";
+  status.dataset.state = "info";
+  try {
+    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username) + "/devices", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-csrf-token": csrfToken || "",
+        "idempotency-key": form.dataset.idempotencyKey,
+      },
+      body: JSON.stringify({ device_name: deviceName }),
+    });
+    const body = await responseJson(response);
+    if (!response.ok) throw new Error(body.error || "device_issue_unverified");
+    form.dataset.idempotencyKey = "";
+    openDevicesUsername = username.toLowerCase();
+    setUsersStatus("Device profile issued and verified.", "success");
+    await refreshInventory();
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    status.textContent = messages[code] || "Device issuance could not be verified. Retry the same request after checking its status.";
+    status.dataset.state = "error";
+    input.disabled = Boolean(form.dataset.idempotencyKey);
+    const submit = form.querySelector("button[type=submit]");
+    if (submit) {
+      submit.disabled = false;
+      submit.textContent = form.dataset.idempotencyKey ? "Retry same issue" : "Add device";
+    }
+    if (code === "csrf_token_invalid") await initializePortal();
+  }
+}
+
+async function revokeVpnDevice(username, deviceId, deviceName, status) {
+  if (!window.confirm("Revoke VPN access for \"" + deviceName + "\"? Its profile will stop being available.")) return;
+  status.textContent = "Revoking the device and checking RouterOS…";
+  status.dataset.state = "info";
+  try {
+    const response = await fetch(
+      "/api/vpn-users/" + encodeURIComponent(username) + "/devices/" + encodeURIComponent(deviceId),
+      { method: "DELETE", headers: { "x-csrf-token": csrfToken || "" } },
+    );
+    const body = await responseJson(response);
+    if (!response.ok) throw new Error(body.error || "device_revoke_unverified");
+    openDevicesUsername = username.toLowerCase();
+    setUsersStatus("Device revocation verified.", "success");
+    await refreshInventory();
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    setUsersStatus(messages[code] || "Revocation could not be verified. This device remains unavailable while RouterOS is checked.", "error");
+    openDevicesUsername = username.toLowerCase();
+    await refreshInventory();
+    if (code === "csrf_token_invalid") await initializePortal();
   }
 }
 
