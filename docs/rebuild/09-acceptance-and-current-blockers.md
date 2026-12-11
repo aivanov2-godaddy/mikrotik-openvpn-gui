@@ -2,7 +2,7 @@
 
 ## Release checkpoint
 
-- The canonical `main` branch contains commit `c71d15e9dd59e420b9ddb0bcbefff55f1f0e993c` (PR #1099).
+- Application baseline: commit `c71d15e9dd59e420b9ddb0bcbefff55f1f0e993c` (PR #1099).
 - GHCR image tag `v2.9.2` resolves to the Linux ARM64 manifest digest `sha256:85c188193d87cda30e13e4f909ebc1211ef614bf23ee3162a35fd32cac3bc972`.
 - The deployment definitions create two services: the portal and private Redis. SQLite is embedded in the portal and persists on `/data`, so no SQL container is required.
 - Runtime domains, owner details, RouterOS access, Redis credentials, and TLS material belong to the operator's deployment environment and must not be committed here.
