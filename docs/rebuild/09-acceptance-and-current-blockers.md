@@ -61,6 +61,22 @@ The OpenVPN CLI handshake validates protocol negotiation and authentication. The
 
 The v2.9.9 acceptance gates are complete. Historical unchecked v2.9.8 items above describe that earlier checkpoint and do not supersede this record. Each new operator must repeat deployment-specific acceptance with their own configuration.
 
+## v2.9.10 accepted image (2026-12-12)
+
+- Application source: `9f04db31df3497fecf255d80f96f890c20d3fee1` on `main`, merged through PR #1118 with owner attribution. The source tree matches the locally reviewed implementation.
+- Publisher run [49024321492](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/49024321492) passed all source gates and published Linux/ARM64 manifest `sha256:2ef73debe94af68c72aa06c23ed7cb0b077102abc60315bb45ca8b9d2d4c16e1`. Its config/image identity is `8b2028f4877b56f49a2cab1cfb51b95b37d615c110ae94e9ac0d6ce0ead9b79a`; the OCI revision label matches the application source. Both deployment definitions pin this digest.
+- All 100 source tests, formatting, Clippy with warnings denied, JavaScript syntax, CodeQL, and the Linux/ARM64 build passed.
+- The authenticated, CSRF-protected client POST downloads a private/no-store attachment containing only that active account's verified credentials. GET still downloads without saved credentials. Both variants and client/owner authorization isolation passed on the actual canary and production image.
+- In both environments, OpenVPN Community 2.7.10 established a real TAP tunnel using only the downloaded inline profile, with no separate username/password arguments or file. Assigned addresses, tunnel-peer traffic, portal status, and independent RouterOS sessions passed. AES-128-GCM and active hardware crypto were read back.
+- Active-client deletion completed in 1.61 seconds on the canary and 1.56 seconds on production. Each disposable PPP secret/session disappeared, old and new portal access returned 401, and both automatic and fresh VPN reconnections returned `AUTH_FAILED`.
+- The exact accepted image runs non-root with start-on-boot enabled; Redis remains private and running. Public and direct-origin `/readyz` returned 200 with certificate verification enabled. A verified copy of the previous release is retained stopped for rollback; this release has no schema migration.
+- The operator confirmed ready-import connection on a Google Pixel Android device and supplied Windows OpenVPN Connect's connected screen for the same profile format. Windows Connect imported that profile without credential arguments and classified it as autologin. macOS, iOS, and Linux compatibility was reviewed against the shared OpenVPN 3 parser and maintained Community clients; physical macOS/iOS tests were not performed. Older or third-party clients can use the manual-login download.
+- Responsive views were reviewed at 320px, 390px, 768px, and 1440px. Body text is 18px; the primary download button is at least 96px tall with a 22–26px label. There was no page horizontal overflow. The supplied sign-in card markup, Workspace logo, and Ocean Haze background remain intact. Production HTML, CSS, and JavaScript match the reviewed source byte-for-byte.
+- An existing account created before this release also downloaded its current verified inline credentials successfully. Its temporary acceptance account was then revoked, its old/new portal access denied, and its PPP secret/session confirmed absent.
+- The downloaded profile contains a readable VPN password. The UI explains that it must be kept private. No account password is added to inventory/session JSON or a new recoverable application store.
+
+These gates are complete for this release. Each operator must repeat deployment-specific acceptance with their own configuration and supported client versions.
+
 ## Generic clone configuration
 
 Each operator supplies their own owner email, portal hostname, VPN hostname, RouterOS access, address pool, and network policy through private deployment configuration. The repository has no production domain, router address, certificate, or private deployment evidence. Redis, RouterOS access, setup tokens, CA roots, and TLS keys remain outside Git and images.
