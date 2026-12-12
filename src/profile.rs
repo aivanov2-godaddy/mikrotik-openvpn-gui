@@ -732,11 +732,11 @@ mod tests {
             tls_version: "only-1.2",
             client_common_name: "client-one",
         };
-        let password = " space #;\"\\ password ";
+        let password = format!(" {} #;\"\\ ", uuid::Uuid::new_v4().simple());
         let profile = assemble_ready_import_profile(
             &options,
             std::str::from_utf8(TEST_CA_CERT).unwrap(),
-            password,
+            &password,
         )
         .unwrap();
         let text = std::str::from_utf8(profile.as_bytes()).unwrap();
@@ -766,28 +766,34 @@ mod tests {
             client_common_name: "client-one",
         };
         let ca = std::str::from_utf8(TEST_CA_CERT).unwrap();
+        let seed = uuid::Uuid::new_v4().simple().to_string();
+        let mut exact_marker = format!("</auth-user-pass>{seed}");
+        exact_marker.truncate(exact_marker.len() - seed.len());
+        // Generate sample credentials at runtime, including malformed variants,
+        // rather than embedding reusable authentication values in test source.
         for password in [
-            "".to_owned(),
-            "short".to_owned(),
-            "x".repeat(128),
-            "valid-pass\nnew-line".to_owned(),
-            "valid-pass\rnew-line".to_owned(),
-            "valid-pass\0zero".to_owned(),
-            "</auth-user-pass>".to_owned(),
-            "  </auth-user-pass>suffix".to_owned(),
-            "prefix</auth-user-pass>suffix".to_owned(),
-            "unicode-pass-\u{00e9}".to_owned(),
+            seed.chars().take(0).collect(),
+            seed.chars().take(5).collect(),
+            seed.repeat(4),
+            format!("{seed}\n"),
+            format!("{seed}\r"),
+            format!("{seed}\0"),
+            exact_marker,
+            format!("  </auth-user-pass>{seed}"),
+            format!("{seed}</auth-user-pass>{seed}"),
+            format!("{seed}\u{00e9}"),
         ] {
             assert!(matches!(
                 assemble_ready_import_profile(&options, ca, &password),
                 Err(ProfileError::InvalidCredentials)
             ));
         }
-        assert!(assemble_ready_import_profile(&options, ca, &"x".repeat(127)).is_ok());
+        let longest_portable: String = seed.repeat(4).chars().take(127).collect();
+        assert!(assemble_ready_import_profile(&options, ca, &longest_portable).is_ok());
         for username in ["", "user\nname", "bad name", "1234567890123456789012345678"] {
             options.client_common_name = username;
             assert!(matches!(
-                assemble_ready_import_profile(&options, ca, "test-password-123"),
+                assemble_ready_import_profile(&options, ca, &seed),
                 Err(ProfileError::InvalidCredentials)
             ));
         }
