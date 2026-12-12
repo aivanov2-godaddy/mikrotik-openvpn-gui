@@ -77,6 +77,21 @@ The v2.9.9 acceptance gates are complete. Historical unchecked v2.9.8 items abov
 
 These gates are complete for this release. Each operator must repeat deployment-specific acceptance with their own configuration and supported client versions.
 
+## v2.9.11 accepted image (2026-12-12)
+
+- Application source: `baa818994ea09191e0b9b78a976b0b5b6c1cd21a` on `main`, merged through PR #1120 with owner attribution. The merged source tree matches the locally reviewed implementation.
+- Publisher run [49028178007](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/49028178007) passed all source gates and published Linux/ARM64 manifest `sha256:f369b28d7120dfda9268721fea7f494fe4faa6ff2d32ccdfcf47e8113762be1d`. Its config/image identity is `09b40ccaf08f97b6bb2c5f2977b4a9c1f997a82c4744662d878d8d6b03818eb0`. Manifest/config bytes were hashed independently, and the OCI revision matches the application source. Both deployment definitions pin this digest.
+- All 101 Rust tests, formatting, Clippy with warnings denied, JavaScript syntax, CodeQL, and ARM64 build checks passed. Resource tests cover zero/full usage, missing readings, invalid CPU percentages, impossible memory pairs, and overflow.
+- The owner-only inventory adds CPU load and memory totals from an explicit RouterOS resource allowlist. The footer displays CPU percentage, used/total RAM with percentage, and uptime beside the model/version through the existing 15-second refresh. Invalid or missing readings stay unknown; connection failure clears the resource readings.
+- A portal-view generation guard rejects delayed owner responses, delayed JSON, stale 401s, and network errors after a view or session change. Deterministic JavaScript checks and independent read-only review passed. Client VPN status remains isolated from owner metrics.
+- Browser viewport review at 320px, 390px, 768px, and 1440px found no horizontal overflow. Readings wrap as complete items. Production HTML, CSS, and JavaScript match the reviewed source byte-for-byte, and the live owner footer was observed changing automatically without a page reload.
+- The actual canary and production image returned valid numeric resource readings, a memory capacity matching independent RouterOS readback, and a nonempty router uptime. Client access to owner inventory remained forbidden.
+- Both images passed ready-import profile authentication without separate credential arguments, real TAP packet exchange, live VPN status, AES-128-GCM hardware crypto readback, private/no-store attachments, and manual-login fallback checks.
+- Disposable-client deletion completed in 1.55 seconds on the canary and 1.57 seconds on production. PPP secrets/sessions disappeared, old and new portal access returned 401, and automatic/fresh VPN reconnects returned `AUTH_FAILED`.
+- The exact accepted image runs non-root with start-on-boot and restart enabled. Public and direct-origin readiness passed with TLS validation. The previous accepted release is retained stopped for rollback; this release has no schema migration.
+
+These release gates are complete. Operator configuration and private operational logs remain outside Git and images.
+
 ## Generic clone configuration
 
 Each operator supplies their own owner email, portal hostname, VPN hostname, RouterOS access, address pool, and network policy through private deployment configuration. The repository has no production domain, router address, certificate, or private deployment evidence. Redis, RouterOS access, setup tokens, CA roots, and TLS keys remain outside Git and images.
