@@ -9,8 +9,8 @@ The public repository should let another operator clone the same app and configu
 ## Repository and release checkpoint
 
 - Canonical source: https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui
-- Application baseline: `9b17776bf30c858935193f3d09edfc95ba233471` (PR #1115).
-- Current image version: `v2.9.9`, Linux ARM64 manifest digest `sha256:ca3ede2d3a3a149eae0b6faf31c21766be6ae097e2d31f66d86c76ed9324ee95`.
+- Application baseline: `9f04db31df3497fecf255d80f96f890c20d3fee1` (PR #1118).
+- Current image version: `v2.9.10`, Linux ARM64 manifest digest `sha256:2ef73debe94af68c72aa06c23ed7cb0b077102abc60315bb45ca8b9d2d4c16e1`.
 - Issue #1077 tracks the rebuild. Keep commits and pull requests attributed to the repository owner.
 - The deployment contains a portal service and private Redis service. SQLite runs inside the portal and persists on `/data`; do not add a separate SQL container.
 
@@ -26,6 +26,10 @@ The public repository should let another operator clone the same app and configu
 
 ## Completed acceptance
 
+- v2.9.10 passed ready-import profile download, real TAP traffic, live status, deletion, and reconnect rejection on both canary and production. The profile supplies only the signed-in client's verified username/password; the manual-login GET remains available. The file contains a readable password and must be kept private.
+- The ready-import format connected on the operator's Pixel and Windows OpenVPN Connect. macOS/iOS/Linux support was reviewed against the shared parser and maintained clients; physical macOS/iOS tests remain outside this acceptance record.
+- The enlarged download button, 18px body text, and responsive layouts were reviewed at 320px, 390px, 768px, and 1440px. Production static assets match the reviewed source. The sign-in card markup, Workspace logo, and Ocean Haze background remain intact.
+- The accepted ARM64 digest and runtime identity, non-root user, start-on-boot, public/direct-origin readiness, existing-account profile generation, and stopped previous-release rollback copy were verified. See the acceptance record for exact evidence and its limits.
 - v2.9.9 passed real TAP data-plane, session status, deletion, and reconnect-rejection checks in both canary and production. Desktop, phone, and tablet views and validated public/direct-origin readiness were also checked. See the acceptance record for exact evidence and its limits.
 - External-network OpenVPN Connect mobile acceptance also passed. RouterOS verified the phone's assigned address, AES-128-GCM encoding, and active hardware crypto over UDP; a read-only HTTP transfer reached the phone through its VPN address. The temporary account was then revoked, its session/PPP secret were confirmed absent, and both portal login and a fresh UDP VPN connection were rejected.
 - The application image is unchanged: profiles use the read-back RouterOS cipher and transport. Operator-selected UDP/AES-128-GCM settings belong in private runtime configuration. Future operators must repeat their own acceptance checks.
