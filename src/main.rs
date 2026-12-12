@@ -3455,23 +3455,52 @@ impl RouterOsClient {
     }
 
     async fn disconnect_openvpn_sessions(&self, username: &str) -> Result<bool, ()> {
-        let sessions = self.read_active_sessions().await?;
-        for session in sessions.into_iter().filter(|session| {
-            session.name.as_deref() == Some(username)
-                && is_openvpn_active(session.service.as_deref())
-        }) {
-            let id = session
-                .id
-                .as_deref()
-                .filter(|id| valid_routeros_id(id))
-                .ok_or(())?;
-            let _ = self.delete_active_session(id).await;
+        // RouterOS can acknowledge removal before the PPP session disappears.
+        // Verify absence for a bounded interval; never report success from the
+        // DELETE response alone or disconnect unrelated PPP services.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut requested_ids = HashSet::new();
+        loop {
+            if tokio::time::Instant::now() >= deadline {
+                return Ok(false);
+            }
+            let Ok(sessions) = tokio::time::timeout_at(deadline, self.read_active_sessions()).await
+            else {
+                return Ok(false);
+            };
+            let sessions = sessions?;
+            let matching: Vec<_> = sessions
+                .iter()
+                .filter(|session| {
+                    session.name.as_deref() == Some(username)
+                        && is_openvpn_active(session.service.as_deref())
+                })
+                .collect();
+            if matching.is_empty() {
+                return Ok(true);
+            }
+            for session in matching {
+                let id = session
+                    .id
+                    .as_deref()
+                    .filter(|id| valid_routeros_id(id))
+                    .ok_or(())?;
+                if requested_ids.insert(id.to_owned()) {
+                    // A lost response is ambiguous: read back instead of
+                    // assuming failure or repeatedly removing the same ID.
+                    if tokio::time::timeout_at(deadline, self.delete_active_session(id))
+                        .await
+                        .is_err()
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+            tokio::time::sleep_until(
+                deadline.min(tokio::time::Instant::now() + Duration::from_millis(250)),
+            )
+            .await;
         }
-        let remaining = self.read_active_sessions().await?;
-        Ok(!remaining.iter().any(|session| {
-            session.name.as_deref() == Some(username)
-                && is_openvpn_active(session.service.as_deref())
-        }))
     }
 
     async fn read_inventory(&self) -> Result<RouterInventoryResponse, ()> {
@@ -4353,6 +4382,7 @@ mod tests {
     };
     use reqwest::Url;
     use std::{
+        collections::HashMap,
         net::SocketAddr,
         sync::{
             Arc,
@@ -4440,6 +4470,9 @@ mod tests {
         secret_queries: Arc<Mutex<Vec<String>>>,
         fail_create_after_save: Arc<Mutex<bool>>,
         mutate_secret_identity_after_disable: Arc<Mutex<bool>>,
+        active_delete_read_delay: Arc<Mutex<usize>>,
+        pending_active_deletes: Arc<Mutex<HashMap<String, usize>>>,
+        active_read_delay: Arc<Mutex<std::time::Duration>>,
     }
 
     #[derive(Default)]
@@ -4717,7 +4750,19 @@ mod tests {
     }
 
     async fn mock_list_active_sessions(State(state): State<MockRouterState>) -> impl IntoResponse {
-        axum::Json(state.active_sessions.lock().await.clone())
+        tokio::time::sleep(*state.active_read_delay.lock().await).await;
+        let mut pending = state.pending_active_deletes.lock().await;
+        let mut sessions = state.active_sessions.lock().await;
+        pending.retain(|id, remaining| {
+            if *remaining == 0 {
+                sessions.retain(|session| session[".id"].as_str() != Some(id.as_str()));
+                false
+            } else {
+                *remaining -= 1;
+                true
+            }
+        });
+        axum::Json(sessions.clone())
     }
 
     async fn mock_list_ovpn_servers(State(state): State<MockRouterState>) -> impl IntoResponse {
@@ -4877,6 +4922,11 @@ mod tests {
             .lock()
             .await
             .push(format!("DELETE ACTIVE {id}"));
+        let delay = *state.active_delete_read_delay.lock().await;
+        if delay > 0 {
+            state.pending_active_deletes.lock().await.insert(id, delay);
+            return StatusCode::NO_CONTENT;
+        }
         let mut sessions = state.active_sessions.lock().await;
         let before = sessions.len();
         sessions.retain(|session| session[".id"].as_str() != Some(id.as_str()));
@@ -6826,6 +6876,97 @@ mod tests {
             routeros.disconnect_openvpn_sessions("client-one").await,
             Err(())
         );
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn disconnect_waits_for_routeros_readback_and_preserves_unrelated_sessions() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        *mock.active_delete_read_delay.lock().await = 3;
+        *mock.active_sessions.lock().await = vec![
+            json!({".id":"*100","name":"client-one","service":"ovpn"}),
+            json!({".id":"*101","name":"client-one","service":"pppoe"}),
+            json!({".id":"*102","name":"client-two","service":"ovpn"}),
+        ];
+        assert_eq!(
+            routeros.disconnect_openvpn_sessions("client-one").await,
+            Ok(true)
+        );
+        let remaining = mock.active_sessions.lock().await.clone();
+        assert_eq!(remaining.len(), 2);
+        assert_eq!(remaining[0][".id"], "*101");
+        assert_eq!(remaining[1][".id"], "*102");
+        assert_eq!(
+            mock.operations.lock().await.as_slice(),
+            ["DELETE ACTIVE *100"]
+        );
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn disconnect_deadline_also_bounds_a_slow_routeros_request() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        *mock.active_read_delay.lock().await = std::time::Duration::from_secs(7);
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            routeros.disconnect_openvpn_sessions("client-one").await,
+            Ok(false)
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(6));
+        assert!(mock.operations.lock().await.is_empty());
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn owner_delete_timeout_keeps_credentials_disabled_and_retry_finishes_cleanup() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        *mock.active_delete_read_delay.lock().await = usize::MAX;
+        let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let (owner_cookie, owner_csrf) = insert_test_owner(&app, &database).await;
+        add_mock_managed_vpn_user(&mock, "client-one", "*1", "managed-account", "false").await;
+        sqlx::query("INSERT INTO vpn_account (username,email,password_hash,routeros_id,account_id,status) VALUES ('client-one','client@example.test','unused','*1','managed-account','active')")
+            .execute(&database).await.unwrap();
+        *mock.active_sessions.lock().await =
+            vec![json!({".id":"*100","name":"client-one","service":"ovpn"})];
+        let request = || {
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/vpn-users/client-one")
+                .header(header::COOKIE, &owner_cookie)
+                .header("x-csrf-token", &owner_csrf)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let response = app.clone().oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
+            "vpn_user_disconnect_unverified"
+        );
+        let state: String =
+            sqlx::query_scalar("SELECT status FROM vpn_account WHERE account_id='managed-account'")
+                .fetch_one(&database)
+                .await
+                .unwrap();
+        assert_eq!(state, "revoking");
+        assert_eq!(mock.secrets.lock().await[0]["disabled"], "true");
+        assert_eq!(
+            mock.operations.lock().await.as_slice(),
+            ["PATCH *1", "DELETE ACTIVE *100"]
+        );
+
+        mock.active_sessions.lock().await.clear();
+        let response = app.oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM vpn_account WHERE account_id='managed-account'",
+        )
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(count, 0);
+        assert!(mock.secrets.lock().await.is_empty());
         server_task.abort();
     }
 

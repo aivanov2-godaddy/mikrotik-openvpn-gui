@@ -18,7 +18,9 @@ The owner creates each VPN user's username, email, and password. The portal stor
 
 ## Run with Docker Compose
 
-Copy `.env.example` to `.env`, fill in the required owner and VPN settings, then run `docker compose up -d`. Compose runs Redis on a private project network and publishes the portal locally on `127.0.0.1:18888` for development.
+Copy `.env.example` to `.env`, fill in the owner, VPN, and RouterOS settings, and use a random setup token of at least 32 characters. Compose passes the configured RouterOS and TLS values into the portal. Place its CA/certificate/key files in the ignored `secrets/` directory (or set `PORTAL_SECRETS_DIR`); this directory is mounted read-only at `/run/secrets`. For direct HTTPS, set `TLS_CERT_FILE` and `TLS_KEY_FILE` to those in-container paths and keep `LISTEN_ADDR=0.0.0.0:8080`. Then run `docker compose up -d`.
+
+Compose runs Redis on a private project network and publishes the portal locally on `127.0.0.1:18888` for development. Use HTTPS for sign-in because session cookies require it. Remove `OWNER_SETUP_TOKEN` from `.env` after owner setup; an existing owner account does not require the token on restart.
 
 ## Install on MikroTik RouterOS
 
