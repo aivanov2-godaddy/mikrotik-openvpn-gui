@@ -22,9 +22,9 @@ use crate::device_http::{
     DeviceLifecycleCapabilities, DeviceRevokeRequest, IssuedDeviceCertificate,
 };
 
-use super::{RouterOsClient, select_ovpn_server};
+use super::{RouterOsClient, read_bounded_routeros_body, select_ovpn_server};
 
-const MAX_ROUTEROS_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_ROUTEROS_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const FILE_READ_CHUNK_SIZE: &str = "32768";
 const CLIENT_CERTIFICATE_DAYS: &str = "365";
 
@@ -375,6 +375,11 @@ impl RouterOsDeviceLifecycleBackend {
             .await
             .map_err(|_| DeviceBackendError::Unavailable)?;
         let server = select_ovpn_server(&servers).ok_or(DeviceBackendError::Unavailable)?;
+        // A revocable device certificate must actually be required by RouterOS.
+        // Password-only profiles use the separate profile_ca_chain path.
+        if !is_true(server.require_client_certificate.as_deref()) {
+            return Err(DeviceBackendError::Unavailable);
+        }
         let server_certificate_name = server
             .certificate
             .as_deref()
@@ -806,19 +811,9 @@ impl RouterOsDeviceLifecycleBackend {
         if !status.is_success() {
             return Err(classify_status(status));
         }
-        if response
-            .content_length()
-            .is_some_and(|length| length > MAX_ROUTEROS_RESPONSE_BYTES)
-        {
-            return Err(DeviceBackendError::Uncertain);
-        }
-        let bytes = response
-            .bytes()
+        let bytes = read_bounded_routeros_body(response, MAX_ROUTEROS_RESPONSE_BYTES)
             .await
             .map_err(|_| DeviceBackendError::Uncertain)?;
-        if bytes.len() as u64 > MAX_ROUTEROS_RESPONSE_BYTES {
-            return Err(DeviceBackendError::Uncertain);
-        }
         if bytes.is_empty() {
             return Ok(Value::Null);
         }
@@ -1139,6 +1134,29 @@ mod tests {
         BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer,
         KeyPair, KeyUsagePurpose,
     };
+
+    #[tokio::test]
+    async fn device_commands_stop_oversized_chunked_bodies_before_eof() {
+        let (routeros, task) =
+            crate::tests::start_oversized_chunked_routeros(MAX_ROUTEROS_RESPONSE_BYTES).await;
+        let backend = RouterOsDeviceLifecycleBackend::new(
+            routeros.clone(),
+            "vpn.example.test".to_owned(),
+            true,
+        );
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            backend.send_url::<Value>(
+                Method::POST,
+                routeros.base_url.join("response").unwrap(),
+                None,
+            ),
+        )
+        .await
+        .expect("device command must stop before the unfinished body or HTTP timeout");
+        assert_eq!(result, Err(DeviceBackendError::Uncertain));
+        task.abort();
+    }
 
     #[test]
     fn certificate_record_json_uses_routeros_issuer_name_and_flags() {
