@@ -673,6 +673,16 @@ body { font-size: 18px; }
   line-height: 1.25;
 }
 .client-profile-download svg { width: 28px; height: 28px; flex: 0 0 auto; }
+.statusbar { flex: 0 0 auto; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+.statusbar-message { flex: 1 1 0; max-width: none; overflow: visible; white-space: normal; }
+#footer-status-copy { min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 18px; }
+.statusbar-item { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.statusbar-identity { white-space: normal; overflow-wrap: anywhere; }
+.statusbar-metric-label { color: #c1cdd5; font-weight: 600; }
+@media (max-width: 680px) {
+  .statusbar-brand { display: none; }
+  #footer-status-copy { justify-content: flex-start; gap: 8px 14px; }
+}
 @media (max-width: 680px) {
   .client-profile-download { max-width: none; }
 }

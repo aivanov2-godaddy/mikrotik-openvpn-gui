@@ -499,6 +499,9 @@ struct RouterDevice {
     architecture: Option<String>,
     version: Option<String>,
     uptime: Option<String>,
+    cpu_usage_percent: Option<u8>,
+    memory_used_bytes: Option<u64>,
+    memory_total_bytes: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -546,6 +549,12 @@ struct RouterResource {
     architecture: Option<String>,
     version: Option<String>,
     uptime: Option<String>,
+    #[serde(rename = "cpu-load")]
+    cpu_load: Option<String>,
+    #[serde(rename = "free-memory")]
+    free_memory: Option<String>,
+    #[serde(rename = "total-memory")]
+    total_memory: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -3632,7 +3641,7 @@ impl RouterOsClient {
         let (resource, servers, sessions, users, certificate_settings) = tokio::try_join!(
             self.get_single_json::<RouterResource>(
                 "system/resource",
-                "board-name,architecture-name,version,uptime"
+                "board-name,architecture-name,version,uptime,cpu-load,free-memory,total-memory"
             ),
             self.get_json::<Vec<RouterOpenVpnServer>>(
                 "interface/ovpn-server/server",
@@ -4298,6 +4307,35 @@ fn routeros_json_bool(value: &serde_json::Value) -> Option<bool> {
     }
 }
 
+fn project_router_device(resource: RouterResource) -> RouterDevice {
+    let cpu_usage_percent = resource
+        .cpu_load
+        .as_deref()
+        .and_then(|value| value.parse::<u8>().ok())
+        .filter(|value| *value <= 100);
+    let memory = resource
+        .total_memory
+        .as_deref()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|total| *total > 0)
+        .zip(
+            resource
+                .free_memory
+                .as_deref()
+                .and_then(|value| value.parse::<u64>().ok()),
+        )
+        .and_then(|(total, free)| total.checked_sub(free).map(|used| (used, total)));
+    RouterDevice {
+        model: resource.model,
+        architecture: resource.architecture,
+        version: resource.version,
+        uptime: resource.uptime,
+        cpu_usage_percent,
+        memory_used_bytes: memory.map(|(used, _)| used),
+        memory_total_bytes: memory.map(|(_, total)| total),
+    }
+}
+
 fn map_router_inventory(
     resources: Vec<RouterResource>,
     servers: Vec<RouterOpenVpnServer>,
@@ -4323,12 +4361,7 @@ fn map_router_inventory(
         })
         .collect();
     Ok(RouterInventoryResponse {
-        router: RouterDevice {
-            model: resource.model,
-            architecture: resource.architecture,
-            version: resource.version,
-            uptime: resource.uptime,
-        },
+        router: project_router_device(resource),
         ovpn_servers: {
             let portal_ready_index = select_ovpn_server(&servers).and_then(|ready| {
                 servers
@@ -8178,12 +8211,70 @@ mod tests {
     }
 
     #[test]
+    fn router_resource_metrics_reject_invalid_readings_without_inventing_zeroes() {
+        for (fields, cpu, used, total) in [
+            (
+                json!({"cpu-load":"0","free-memory":"512","total-memory":"1024"}),
+                Some(0),
+                Some(512),
+                Some(1024),
+            ),
+            (
+                json!({"cpu-load":"100","free-memory":"0","total-memory":"1024"}),
+                Some(100),
+                Some(1024),
+                Some(1024),
+            ),
+            (
+                json!({"free-memory":"1024","total-memory":"1024"}),
+                None,
+                Some(0),
+                Some(1024),
+            ),
+            (json!({}), None, None, None),
+            (
+                json!({"cpu-load":"101","free-memory":"1025","total-memory":"1024"}),
+                None,
+                None,
+                None,
+            ),
+            (
+                json!({"cpu-load":"-1","free-memory":"0","total-memory":"0"}),
+                None,
+                None,
+                None,
+            ),
+            (
+                json!({"cpu-load":"unknown","free-memory":"18446744073709551616","total-memory":"1024"}),
+                None,
+                None,
+                None,
+            ),
+            (
+                json!({"cpu-load":"256","total-memory":"1024"}),
+                None,
+                None,
+                None,
+            ),
+        ] {
+            let resource = serde_json::from_value(fields).unwrap();
+            let router = super::project_router_device(resource);
+            assert_eq!(router.cpu_usage_percent, cpu);
+            assert_eq!(router.memory_used_bytes, used);
+            assert_eq!(router.memory_total_bytes, total);
+        }
+    }
+
+    #[test]
     fn routeros_inventory_projects_only_allowlisted_fields() {
         let resources = serde_json::from_value(json!([{
             "board-name": "RB5009UPr+S+",
             "architecture-name": "arm64",
             "version": "7.25.3",
             "uptime": "1d2h",
+            "cpu-load": "7",
+            "free-memory": "805306368",
+            "total-memory": "1073741824",
             "serial-number": "must-not-be-returned"
         }]))
         .unwrap();
@@ -8244,6 +8335,9 @@ mod tests {
         .unwrap();
         let output = serde_json::to_string(&output).unwrap();
         assert!(output.contains("RB5009UPr+S+"));
+        assert!(output.contains("\"cpu_usage_percent\":7"));
+        assert!(output.contains("\"memory_used_bytes\":268435456"));
+        assert!(output.contains("\"memory_total_bytes\":1073741824"));
         assert!(output.contains("\"enabled\":true"));
         assert!(output.contains("\"requires_client_certificate\":true"));
         assert!(output.contains("\"mode\":\"ip\""));
