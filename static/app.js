@@ -58,6 +58,7 @@ let inventoryTimer = null;
 let activeView = "overview";
 let currentRole = null;
 let portalGeneration = 0;
+let profileDownloadController = null;
 let ovpnServerReady = false;
 let openDevicesUsername = null;
 
@@ -232,6 +233,7 @@ function renderRouterFooter(router) {
 
 async function initializePortal() {
   portalGeneration++;
+  cancelClientProfileDownload();
   csrfToken = null;
   currentRole = null;
   openDevicesUsername = null;
@@ -303,6 +305,7 @@ async function initializePortal() {
 
 function showPortal(session) {
   portalGeneration++;
+  cancelClientProfileDownload();
   authCard.hidden = true;
   portalCard.hidden = false;
   const isOwner = session.role === "owner";
@@ -314,6 +317,7 @@ function showPortal(session) {
   signoutButton.hidden = false;
   routerSummary.hidden = true;
   clientProfilePanel.hidden = isOwner;
+  clientProfileDownloadButton.disabled = false;
   clientDevicePanel.hidden = true;
   clientProfileStatus.textContent = "Import into OpenVPN Connect, then connect. Your downloaded file includes your VPN login.";
   clientProfileStatus.dataset.state = "info";
@@ -330,14 +334,19 @@ function showPortal(session) {
 }
 
 async function refreshClientStatus() {
+  const generation = portalGeneration;
+  const isCurrentClientView = () => currentRole === "client" && generation === portalGeneration;
+  if (!isCurrentClientView()) return;
   try {
     const response = await fetch("/api/me/vpn-status", { cache: "no-store" });
+    if (!isCurrentClientView()) return;
     if (response.status === 401) {
       await initializePortal();
       return;
     }
     if (!response.ok) throw new Error("routeros_unavailable");
     const status = await responseJson(response);
+    if (!isCurrentClientView()) return;
     if (status.connected) {
       noticeTitle.textContent = "VPN connected";
       portalNotice.dataset.state = "ready";
@@ -352,6 +361,7 @@ async function refreshClientStatus() {
       setFooterStatus("offline", "VPN not connected · checked just now");
     }
   } catch {
+    if (!isCurrentClientView()) return;
     noticeTitle.textContent = "VPN status unavailable";
     portalNotice.dataset.state = "error";
     noticeCopy.textContent = "Your connection could not be verified. Try again shortly.";
@@ -359,7 +369,18 @@ async function refreshClientStatus() {
   }
 }
 
+function cancelClientProfileDownload() {
+  profileDownloadController?.abort();
+  profileDownloadController = null;
+}
+
 async function downloadClientProfile() {
+  if (currentRole !== "client" || profileDownloadController) return;
+  const generation = portalGeneration;
+  const controller = new AbortController();
+  profileDownloadController = controller;
+  const isCurrentClientView = () => currentRole === "client"
+    && generation === portalGeneration && profileDownloadController === controller;
   clientProfileDownloadButton.disabled = true;
   clientProfileStatus.dataset.state = "info";
   clientProfileStatus.textContent = "Checking RouterOS and preparing your profile…";
@@ -368,13 +389,16 @@ async function downloadClientProfile() {
       method: "POST",
       headers: { "x-csrf-token": csrfToken || "" },
       cache: "no-store",
+      signal: controller.signal,
     });
+    if (!isCurrentClientView()) return;
     if (response.status === 401) {
       await initializePortal();
       return;
     }
     if (!response.ok) {
       const body = await responseJson(response);
+      if (!isCurrentClientView()) return;
       const messagesByCode = {
         ovpn_server_not_ready: "The OpenVPN server is not ready yet. Contact the network owner.",
         routeros_unavailable: "RouterOS is unavailable. Try again shortly.",
@@ -386,6 +410,7 @@ async function downloadClientProfile() {
     }
 
     const blob = await response.blob();
+    if (!isCurrentClientView()) return;
     const disposition = response.headers.get("content-disposition") || "";
     const filename = disposition.match(/filename="([A-Za-z0-9._-]+)"/u)?.[1] || "vpn-profile.ovpn";
     const url = URL.createObjectURL(blob);
@@ -397,21 +422,30 @@ async function downloadClientProfile() {
     clientProfileStatus.dataset.state = "success";
     clientProfileStatus.textContent = "Ready to import. Open the file in OpenVPN Connect, import it, then connect. Keep this file private: it contains your VPN password.";
   } catch (error) {
+    if (!isCurrentClientView()) return;
     clientProfileStatus.dataset.state = "error";
     clientProfileStatus.textContent = error instanceof Error
       ? error.message
       : "Profile download is unavailable. Try again shortly.";
   } finally {
-    clientProfileDownloadButton.disabled = false;
+    if (isCurrentClientView()) {
+      profileDownloadController = null;
+      clientProfileDownloadButton.disabled = false;
+    }
   }
 }
 
 async function refreshClientDevices() {
+  const generation = portalGeneration;
+  const isCurrentClientView = () => currentRole === "client" && generation === portalGeneration;
+  if (!isCurrentClientView()) return;
   try {
     const response = await fetch("/api/me/devices", { cache: "no-store" });
+    if (!isCurrentClientView()) return;
     if (response.status === 401) return;
     if (!response.ok) throw new Error("device_list_unavailable");
     const result = await responseJson(response);
+    if (!isCurrentClientView()) return;
     const devices = Array.isArray(result.devices) ? result.devices : [];
     clientDeviceList.replaceChildren();
     if (devices.length === 0) {
@@ -458,6 +492,7 @@ async function refreshClientDevices() {
     }
     clientDevicesStatus.dataset.state = "ready";
   } catch {
+    if (!isCurrentClientView()) return;
     clientDevicePanel.hidden = true;
     clientDeviceList.replaceChildren();
     clientDeviceTableWrap.hidden = true;
@@ -984,6 +1019,14 @@ signInForm.addEventListener("submit", async (event) => {
 
 signoutButton.addEventListener("click", async () => {
   signoutButton.disabled = true;
+  portalGeneration++;
+  currentRole = null;
+  cancelClientProfileDownload();
+  clientProfileDownloadButton.disabled = true;
+  if (inventoryTimer) {
+    clearInterval(inventoryTimer);
+    inventoryTimer = null;
+  }
   try {
     const response = await fetch("/api/session", {
       method: "DELETE",
@@ -999,6 +1042,7 @@ signoutButton.addEventListener("click", async () => {
     authCard.hidden = false;
     await initializePortal();
   } catch {
+    await initializePortal();
     noticeCopy.textContent = "Sign out could not be completed. Try again.";
   } finally {
     signoutButton.disabled = false;
