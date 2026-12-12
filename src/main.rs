@@ -1874,7 +1874,7 @@ async fn create_vpn_device(
         let current = load_device_by_id(&state.database, &account.account_id, &device_id)
             .await
             .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_device_unavailable"))?;
-        if !current.is_some_and(|device| device.status == "active") {
+        if current.is_none_or(|device| device.status != "active") {
             return Err(api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "device_issue_unverified",
