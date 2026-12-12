@@ -667,6 +667,15 @@ struct RouterPppSecret {
     comment: Option<String>,
 }
 
+// Deliberately neither Debug nor Serialize: this record is only used for an
+// explicitly requested, self-scoped credential export.
+#[derive(Deserialize)]
+struct RouterPppCredential {
+    #[serde(flatten)]
+    secret: RouterPppSecret,
+    password: Option<Zeroizing<String>>,
+}
+
 #[derive(Serialize)]
 struct RouterPppSecretCreate<'a> {
     name: &'a str,
@@ -704,7 +713,7 @@ where
         )
         .route("/api/routeros/openvpn/setup/apply", post(openvpn_setup_apply))
         .route("/api/me/vpn-status", get(client_vpn_status))
-        .route("/api/me/profile", get(download_client_profile))
+        .route("/api/me/profile", get(download_client_profile).post(download_ready_import_profile))
         .route("/api/me/devices", get(client_devices))
         .route(
             "/api/me/devices/{device_id}/profile",
@@ -1038,7 +1047,24 @@ async fn download_client_profile(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Response, (StatusCode, Json<ApiError>)> {
-    let (_, role) = session_user(&session).await?;
+    build_client_profile(&state, &session, false).await
+}
+
+async fn download_ready_import_profile(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    validate_csrf(&session, &headers).await?;
+    build_client_profile(&state, &session, true).await
+}
+
+async fn build_client_profile(
+    state: &AppState,
+    session: &Session,
+    include_credentials: bool,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    let (_, role) = session_user(session).await?;
     match role.as_deref() {
         Some("client") => {}
         Some(_) => return Err(api_error(StatusCode::FORBIDDEN, "client_access_required")),
@@ -1050,7 +1076,7 @@ async fn download_client_profile(
         }
     }
 
-    let account = current_routeros_client_account(&state, &session).await?;
+    let account = current_routeros_client_account(state, session).await?;
     let routeros = state
         .routeros
         .as_ref()
@@ -1082,6 +1108,18 @@ async fn download_client_profile(
         .profile_ca_pem(&state.openvpn_public_host)
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?;
+    // Serialize the credential read/export with this instance's account
+    // deletion. Prepare public server/CA material before taking the lock.
+    let _operation = if include_credentials {
+        Some(state.account_lifecycle_lock.lock().await)
+    } else {
+        None
+    };
+    let account = if include_credentials {
+        current_routeros_client_account(state, session).await?
+    } else {
+        account
+    };
     let options =
         profile::ProfileOptions {
             remote_address: &state.openvpn_public_host,
@@ -1110,8 +1148,58 @@ async fn download_client_profile(
             })?,
             client_common_name: &account.username,
         };
-    let profile = profile::assemble_password_profile(&options, &ca_pem)
-        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?;
+    let profile = if include_credentials {
+        let credential = routeros
+            .read_ppp_credential(&account.routeros_id)
+            .await
+            .map_err(|_| {
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "profile_credentials_unavailable",
+                )
+            })?;
+        if !routeros_secret_matches_account(&credential.secret, &account) {
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "profile_credentials_unavailable",
+            ));
+        }
+        let password = credential.password.ok_or_else(|| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "profile_credentials_unavailable",
+            )
+        })?;
+        // A router-only password rotation must not reveal the replacement to
+        // an existing portal session authenticated with the old password.
+        let hash = sqlx::query_scalar::<_, String>(
+            "SELECT password_hash FROM vpn_account WHERE account_id = ? AND username = ? AND routeros_id = ? AND status = 'active'",
+        )
+        .bind(&account.account_id)
+        .bind(&account.username)
+        .bind(&account.routeros_id)
+        .fetch_optional(&state.database)
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_credentials_unavailable"))?
+        .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, "authentication_required"))?;
+        if !verify_password(hash, Zeroizing::new(password.to_string())).await {
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "profile_credentials_unavailable",
+            ));
+        }
+        profile::assemble_ready_import_profile(&options, &ca_pem, password.as_str()).map_err(
+            |_| {
+                api_error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "profile_credentials_incompatible",
+                )
+            },
+        )?
+    } else {
+        profile::assemble_password_profile(&options, &ca_pem)
+            .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?
+    };
 
     let response_body = bytes::Bytes::from_owner(profile.into_bytes());
     let mut response = Response::new(Body::from(response_body));
@@ -2192,17 +2280,9 @@ async fn active_routeros_client_account(
         .read_ppp_secrets()
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
-    let marker = format!("vpn-portal-managed:{}", account.account_id);
-    let is_active_on_router = secrets.iter().any(|secret| {
-        secret.id.as_deref() == Some(account.routeros_id.as_str())
-            && secret.name.as_deref() == Some(account.username.as_str())
-            && secret
-                .service
-                .as_deref()
-                .is_some_and(|service| service.eq_ignore_ascii_case("ovpn"))
-            && secret.disabled.as_deref().and_then(parse_routeros_bool) == Some(false)
-            && secret.comment.as_deref() == Some(marker.as_str())
-    });
+    let is_active_on_router = secrets
+        .iter()
+        .any(|secret| routeros_secret_matches_account(secret, &account));
     if !is_active_on_router {
         return Err(api_error(
             StatusCode::UNAUTHORIZED,
@@ -2210,6 +2290,18 @@ async fn active_routeros_client_account(
         ));
     }
     Ok(account)
+}
+
+fn routeros_secret_matches_account(secret: &RouterPppSecret, account: &StoredVpnAccount) -> bool {
+    let marker = format!("vpn-portal-managed:{}", account.account_id);
+    secret.id.as_deref() == Some(account.routeros_id.as_str())
+        && secret.name.as_deref() == Some(account.username.as_str())
+        && secret
+            .service
+            .as_deref()
+            .is_some_and(|service| service.eq_ignore_ascii_case("ovpn"))
+        && secret.disabled.as_deref().and_then(parse_routeros_bool) == Some(false)
+        && secret.comment.as_deref() == Some(marker.as_str())
 }
 
 async fn create_vpn_user(
@@ -3358,6 +3450,39 @@ impl RouterOsClient {
             .await
     }
 
+    async fn read_ppp_credential(&self, id: &str) -> Result<RouterPppCredential, ()> {
+        const MAX_BYTES: usize = 4096;
+        if !valid_routeros_id(id) {
+            return Err(());
+        }
+        let mut url = self.base_url.join("ppp/secret").map_err(|_| ())?;
+        url.path_segments_mut().map_err(|_| ())?.push(id);
+        let mut response = self
+            .http
+            .get(url)
+            .basic_auth(&self.username, Some(self.password.as_str()))
+            .query(&[(".proplist", ".id,name,service,disabled,comment,password")])
+            .header(header::ACCEPT, "application/json")
+            .send()
+            .await
+            .map_err(|_| ())?;
+        if !response.status().is_success()
+            || response
+                .content_length()
+                .is_some_and(|size| size > MAX_BYTES as u64)
+        {
+            return Err(());
+        }
+        let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_BYTES));
+        while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+            if chunk.len() > MAX_BYTES.saturating_sub(bytes.len()) {
+                return Err(());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&bytes).map_err(|_| ())
+    }
+
     async fn read_active_sessions(&self) -> Result<Vec<RouterActiveVpnSession>, ()> {
         let sessions: Vec<RouterActiveVpnSession> = self
             .get_json("ppp/active", ".id,name,service,uptime")
@@ -4363,7 +4488,7 @@ mod tests {
         extract::{ConnectInfo, Path, State},
         http::{Request, StatusCode, header},
         response::{IntoResponse, Response},
-        routing::{delete, get, patch},
+        routing::{delete, get},
     };
     use serde_json::json;
     use sqlx::sqlite::SqlitePoolOptions;
@@ -4457,6 +4582,9 @@ mod tests {
     #[derive(Clone, Default)]
     struct MockRouterState {
         secrets: Arc<Mutex<Vec<serde_json::Value>>>,
+        credential_override: Arc<Mutex<Option<Vec<u8>>>>,
+        credential_chunked: Arc<Mutex<bool>>,
+        credential_reads: Arc<Mutex<Vec<String>>>,
         active_sessions: Arc<Mutex<Vec<serde_json::Value>>>,
         ovpn_servers: Arc<Mutex<Vec<serde_json::Value>>>,
         ip_pools: Arc<Mutex<Vec<serde_json::Value>>>,
@@ -4749,6 +4877,56 @@ mod tests {
         axum::Json(state.secrets.lock().await.clone())
     }
 
+    struct ChunkedCredentialBody(Option<Vec<u8>>);
+
+    impl http_body::Body for ChunkedCredentialBody {
+        type Data = axum::body::Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+            std::task::Poll::Ready(
+                self.get_mut()
+                    .0
+                    .take()
+                    .map(|bytes| Ok(http_body::Frame::data(axum::body::Bytes::from(bytes)))),
+            )
+        }
+    }
+
+    async fn mock_get_secret(
+        State(state): State<MockRouterState>,
+        Path(id): Path<String>,
+        request: Request<Body>,
+    ) -> Response {
+        let url = reqwest::Url::parse(&format!("http://mock{}", request.uri())).unwrap();
+        let properties = url.query_pairs().find(|(key, _)| key == ".proplist");
+        if properties.as_ref().map(|(_, value)| value.as_ref())
+            != Some(".id,name,service,disabled,comment,password")
+        {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        state.credential_reads.lock().await.push(id.clone());
+        if let Some(bytes) = state.credential_override.lock().await.clone() {
+            if *state.credential_chunked.lock().await {
+                return Response::new(Body::new(ChunkedCredentialBody(Some(bytes))));
+            }
+            return ([(header::CONTENT_TYPE, "application/json")], bytes).into_response();
+        }
+        match state
+            .secrets
+            .lock()
+            .await
+            .iter()
+            .find(|secret| secret[".id"].as_str() == Some(id.as_str()))
+        {
+            Some(secret) => axum::Json(secret.clone()).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
+
     async fn mock_list_active_sessions(State(state): State<MockRouterState>) -> impl IntoResponse {
         tokio::time::sleep(*state.active_read_delay.lock().await).await;
         let mut pending = state.pending_active_deletes.lock().await;
@@ -5003,7 +5181,9 @@ mod tests {
             .route("/rest/ppp/active", get(mock_list_active_sessions))
             .route(
                 "/rest/ppp/secret/{id}",
-                patch(mock_patch_secret).delete(mock_delete_secret),
+                get(mock_get_secret)
+                    .patch(mock_patch_secret)
+                    .delete(mock_delete_secret),
             )
             .route("/rest/ppp/active/{id}", delete(mock_delete_active_session))
             .fallback(mock_unmatched)
@@ -7282,6 +7462,222 @@ mod tests {
             .await
             .expect("unauthenticated response");
         assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn ready_import_is_csrf_protected_self_scoped_and_fails_closed() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        let credential_endpoint = routeros.base_url.join("ppp/secret/*1").unwrap();
+        mock.ovpn_servers.lock().await[0]["require-client-certificate"] = json!("false");
+        let backend: Arc<dyn DeviceLifecycleBackend> =
+            Arc::new(MockDeviceLifecycleBackend::default());
+        let (app, database) =
+            test_app_with_device_backend(None, Some(routeros), None, Some(backend)).await;
+        let password = " Literal #;\"\\ password ";
+        let hash = hash_password(Zeroizing::new(password.to_owned()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO vpn_account (username,email,password_hash,routeros_id,account_id,status) VALUES ('client-one','one@example.test',?,'*1','account-one','active')")
+            .bind(&hash).execute(&database).await.unwrap();
+        add_mock_managed_vpn_user(&mock, "client-one", "*1", "account-one", "false").await;
+        add_mock_managed_vpn_user(&mock, "client-two", "*2", "account-two", "false").await;
+        mock.secrets.lock().await[0]["password"] = json!(password);
+        mock.secrets.lock().await[1]["password"] = json!("other-client-password-123");
+        let (cookie, csrf) = authenticate(&app, "client-one", password).await;
+
+        for token in ["", "wrong-token"] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/me/profile")
+                        .header(header::COOKIE, &cookie)
+                        .header("x-csrf-token", token)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+        let anonymous = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/me/profile")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::FORBIDDEN);
+        sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
+            .bind(TEST_OWNER_EMAIL)
+            .bind(&hash)
+            .execute(&database)
+            .await
+            .unwrap();
+        let (owner_cookie, owner_csrf) = authenticate(&app, TEST_OWNER_EMAIL, password).await;
+        let forbidden = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, owner_cookie)
+                    .header("x-csrf-token", owner_csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+        assert!(mock.credential_reads.lock().await.is_empty());
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", &csrf)
+                    .body(Body::from(r#"{"username":"client-two"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "no-store, private"
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"client-one.ovpn\""
+        );
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(text.contains(&format!(
+            "<auth-user-pass>\nclient-one\n{password}\n</auth-user-pass>\n"
+        )));
+        assert!(!text.contains("other-client-password-123"));
+        assert_eq!(*mock.credential_reads.lock().await, ["*1"]);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(!std::str::from_utf8(&bytes).unwrap().contains(password));
+        assert!(
+            !std::str::from_utf8(&bytes)
+                .unwrap()
+                .contains("<auth-user-pass>")
+        );
+
+        let good = mock.secrets.lock().await[0].clone();
+        for (field, value) in [
+            (".id", json!("*2")),
+            ("name", json!("client-two")),
+            ("comment", json!("different-owner")),
+            ("service", json!("l2tp")),
+            ("disabled", json!("true")),
+            ("disabled", json!("unknown")),
+            ("password", serde_json::Value::Null),
+            ("password", json!("router-rotated-password")),
+        ] {
+            let mut changed = good.clone();
+            changed[field] = value;
+            *mock.credential_override.lock().await = Some(serde_json::to_vec(&changed).unwrap());
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/me/profile")
+                        .header(header::COOKIE, &cookie)
+                        .header("x-csrf-token", &csrf)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert!(!std::str::from_utf8(&bytes).unwrap().contains(password));
+        }
+        for malformed in [b"not json".to_vec(), vec![b' '; 4097]] {
+            *mock.credential_override.lock().await = Some(malformed);
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/me/profile")
+                        .header(header::COOKIE, &cookie)
+                        .header("x-csrf-token", &csrf)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        *mock.credential_chunked.lock().await = true;
+        let probe = reqwest::Client::new()
+            .get(credential_endpoint)
+            .query(&[(".proplist", ".id,name,service,disabled,comment,password")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(probe.status(), StatusCode::OK);
+        assert!(probe.content_length().is_none());
+        assert_eq!(probe.headers()[header::TRANSFER_ENCODING], "chunked");
+        drop(probe);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", &csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        *mock.credential_override.lock().await = None;
+        sqlx::query("UPDATE vpn_account SET status = 'revoking' WHERE account_id = 'account-one'")
+            .execute(&database)
+            .await
+            .unwrap();
+        let reads = mock.credential_reads.lock().await.len();
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", &csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(mock.credential_reads.lock().await.len(), reads);
         server_task.abort();
     }
 
