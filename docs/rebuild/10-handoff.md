@@ -9,8 +9,8 @@ The public repository should let another operator clone the same app and configu
 ## Repository and release checkpoint
 
 - Canonical source: https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui
-- Application baseline: `336856c982be77e19b84af535b723306c305b3f6` (PR #1109).
-- Current image version: `v2.9.6`, Linux ARM64 manifest digest `sha256:b3a65eb15689e15f40dda2d844d7a435d4ab6aa69913b99e952040052d017329`.
+- Application baseline: `9b17776bf30c858935193f3d09edfc95ba233471` (PR #1115).
+- Current image version: `v2.9.9`, Linux ARM64 manifest digest `sha256:ca3ede2d3a3a149eae0b6faf31c21766be6ae097e2d31f66d86c76ed9324ee95`.
 - Issue #1077 tracks the rebuild. Keep commits and pull requests attributed to the repository owner.
 - The deployment contains a portal service and private Redis service. SQLite runs inside the portal and persists on `/data`; do not add a separate SQL container.
 
@@ -26,8 +26,7 @@ The public repository should let another operator clone the same app and configu
 
 ## Remaining acceptance work
 
-- Complete a full data-plane client tunnel test from a client with a usable TUN/Wintun interface. The current CLI acceptance validated the profile-based OpenVPN handshake using a null device; it did not route client traffic.
-- Review the responsive UI in desktop and mobile browsers.
-- Verify public TLS and CDN-to-MikroTik origin health in the operator's deployment environment. The repository does not contain operator-specific DNS, CDN rules, or certificate material.
+- v2.9.9 passed real TAP data-plane, session status, deletion, and reconnect-rejection checks in both canary and production. Desktop, phone, and tablet views and validated public/direct-origin readiness were also checked. See the acceptance record for exact evidence and its limits.
+- Complete an external-network client test and an OpenVPN Connect mobile import. The existing real tunnel tests used the public VPN hostname from the operator's LAN.
 
 Do not add private production status, domains, router addresses, credentials, certificate material, or other operator-specific evidence to this handoff.

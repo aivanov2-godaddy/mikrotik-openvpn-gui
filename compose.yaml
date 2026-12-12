@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
 
   portal:
-    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:fa43d337c056e8a0cf47fe976e4cae499816f3197ba92966cefe78ff513a4b62 # v2.9.8 linux/arm64
+    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:ca3ede2d3a3a149eae0b6faf31c21766be6ae097e2d31f66d86c76ed9324ee95 # v2.9.9 linux/arm64
     depends_on:
       - redis
     env_file:
