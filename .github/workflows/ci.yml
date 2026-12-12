@@ -19,11 +19,54 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install stable Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt --component clippy
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Run tests
         run: cargo test --all-targets --locked
+      - name: Run frontend privacy regressions
+        run: node --test tests/*.test.mjs
+      - name: Test vulnerability policy
+        run: python3 -m unittest discover -s scripts/security -p 'test_*.py'
+
+  dependencies:
+    name: Audit locked Rust dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned Rust and audit tool
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal
+          cargo install cargo-audit --version 0.23.0 --locked
+      - name: Audit current RustSec database
+        run: |
+          mkdir -p security-reports
+          cargo audit --file Cargo.lock --deny warnings --json > security-reports/cargo-audit.json
+      - name: Retain advisory database identity and result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dependency-audit-${{ github.sha }}
+          path: security-reports/
+          retention-days: 90
+          if-no-files-found: error
+
+  redis-integration:
+    name: Real isolated Redis authentication regression
+    runs-on: ubuntu-24.04
+    services:
+      redis:
+        image: docker.io/library/redis@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+        ports: ["127.0.0.1:6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.94.0 --profile minimal
+      - name: Exercise exclusive disposable Redis
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: cargo test --locked redis_integration_ -- --ignored --test-threads=1

@@ -188,9 +188,9 @@ pub(crate) fn assemble(
         options.client_common_name,
     )?;
 
-    let fixed_header_bytes = 256usize;
+    let fixed_header_bytes = 512usize;
     let total_size = fixed_header_bytes
-        .saturating_add(options.remote_address.len())
+        .saturating_add(options.remote_address.len().saturating_mul(2))
         .saturating_add(ca_pem.len())
         .saturating_add(client_certificate_pem.len())
         .saturating_add(private_key_pem.len())
@@ -207,8 +207,10 @@ pub(crate) fn assemble(
     profile.extend_from_slice(b" ");
     profile.extend_from_slice(options.port.to_string().as_bytes());
     profile.extend_from_slice(
-        b"\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\nauth-user-pass\nremote-cert-tls server\n",
+        b"\nresolv-retry infinite\nnobind\npersist-key\npersist-tun\nauth-user-pass\nremote-cert-tls server\nverify-x509-name ",
     );
+    profile.extend_from_slice(options.remote_address.as_bytes());
+    profile.extend_from_slice(b" name\n");
     profile.extend_from_slice(b"cipher ");
     profile.extend_from_slice(cipher.as_bytes());
     profile.extend_from_slice(b"\ndata-ciphers ");
@@ -716,6 +718,7 @@ mod tests {
         let text = std::str::from_utf8(profile.as_bytes()).unwrap();
         assert!(text.contains("proto tcp-client\n"));
         assert!(text.contains("remote vpn.example.test 1194\n"));
+        assert!(text.contains("remote-cert-tls server\nverify-x509-name vpn.example.test name\n"));
         assert!(text.contains("cipher AES-256-GCM\ndata-ciphers AES-256-GCM\nauth none\n"));
         assert!(text.contains("tls-version-min 1.2\n"));
     }

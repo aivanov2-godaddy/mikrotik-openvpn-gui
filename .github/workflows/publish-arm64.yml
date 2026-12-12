@@ -16,9 +16,14 @@ jobs:
   publish:
     name: Build and publish immutable ARM64 image
     runs-on: ubuntu-24.04-arm
+    services:
+      redis:
+        image: docker.io/library/redis@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+        ports: ["127.0.0.1:6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
     steps:
       - name: Check out tagged source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1b # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -29,14 +34,54 @@ jobs:
             exit 1
           }
 
-      - name: Install stable Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Install pinned Rust
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal --component rustfmt --component clippy
+          cargo install cargo-audit --version 0.23.0 --locked
 
       - name: Verify source before publishing
         run: |
           cargo fmt --all -- --check
           cargo clippy --all-targets --all-features --locked -- -D warnings
           cargo test --all-targets --locked
+          node --test tests/*.test.mjs
+          python3 -m unittest discover -s scripts/security -p 'test_*.py'
+          mkdir -p security-reports
+          cargo audit --file Cargo.lock --deny warnings --json > security-reports/cargo-audit.json
+
+      - name: Verify authentication against exclusive disposable Redis
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: cargo test --locked redis_integration_ -- --ignored --test-threads=1
+
+      - name: Build ARM64 candidate without publishing
+        run: |
+          docker buildx build --platform linux/arm64 --provenance=false --load \
+            --tag portal-release:candidate \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' portal-release:candidate)" = "linux/arm64"
+          docker image inspect --format '{{.Id}}' portal-release:candidate > "$RUNNER_TEMP/candidate-config.txt"
+
+      - name: Install verified scanner
+        run: |
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          printf '%s\n' "$RUNNER_TEMP/security-tools" >> "$GITHUB_PATH"
+
+      - name: Gate exact candidate and pinned Redis before publishing
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          status=0
+          config="$(cat "$RUNNER_TEMP/candidate-config.txt")"
+          bash scripts/security/scan-image.sh portal-release:candidate portal security-reports docker "$config" || status=1
+          redis="$(python3 scripts/security/redis-reference.py)"
+          docker pull --platform linux/arm64 "$redis"
+          redis_config="$(docker image inspect --format '{{.Id}}' "$redis")"
+          bash scripts/security/scan-image.sh "$redis" redis security-reports remote "$redis_config" || status=1
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" security-reports/trivy-db.json
+          trivy --version > security-reports/trivy-version.txt
+          exit "$status"
 
       - name: Log in to GitHub Container Registry
         env:
@@ -44,7 +89,7 @@ jobs:
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Build, push, and record the ARM64 digest
+      - name: Push only the audited candidate and record its digest
         env:
           IMAGE: ghcr.io/${{ github.repository }}
         run: |
@@ -52,17 +97,29 @@ jobs:
           tag="sha-${GITHUB_SHA}"
           version="${GITHUB_REF_NAME}"
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          docker buildx build \
-            --platform linux/arm64 \
-            --provenance=false \
-            --push \
-            --tag "$image:$tag" \
-            --tag "$image:$version" \
-            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --metadata-file "$RUNNER_TEMP/image-metadata.json" \
-            .
-          digest="$(jq -er '.["containerimage.digest"]' "$RUNNER_TEMP/image-metadata.json")"
+          config="$(cat "$RUNNER_TEMP/candidate-config.txt")"
+          test "$(docker image inspect --format '{{.Id}}' portal-release:candidate)" = "$config"
+          docker tag "$config" "$image:$tag"
+          docker push "$image:$tag"
+          reference="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image:$tag")"
+          digest="${reference##*@}"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker tag "$config" "$image:$version"
+          docker push "$image:$version"
+          docker manifest inspect "$image@$digest" > security-reports/published-manifest.json
+          docker manifest inspect "$image:$version" > security-reports/version-manifest.json
+          cmp security-reports/published-manifest.json security-reports/version-manifest.json
+          test "$(jq -r '.config.digest' security-reports/published-manifest.json)" = "$config"
+          jq -e '(.mediaType == "application/vnd.docker.distribution.manifest.v2+json" or .mediaType == "application/vnd.oci.image.manifest.v1+json") and (.manifests == null)' security-reports/published-manifest.json
+          python3 scripts/security/build-record.py "$image@$digest" "$config" security-reports
           printf 'Version tag: `%s:%s`\n\nImage digest: `%s@%s`\n\nRouterOS pull reference: `%s@%s`\n' \
             "$image" "$version" "$image" "$digest" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain findings, SBOMs and build identity even on failure
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-security-${{ github.ref_name }}-${{ github.sha }}
+          path: security-reports/
+          retention-days: 90
+          if-no-files-found: error

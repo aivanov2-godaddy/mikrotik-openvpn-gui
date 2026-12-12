@@ -5,7 +5,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -29,7 +29,7 @@ use tower_sessions::{Expiry, Session, SessionManagerLayer, SessionStore, cookie:
 use tower_sessions_redis_store::{
     RedisStore,
     fred::interfaces::{ClientLike, KeysInterface},
-    fred::prelude::{Config as RedisConfig, Pool},
+    fred::prelude::{Config as RedisConfig, PerformanceConfig, Pool},
 };
 use tracing_subscriber::EnvFilter;
 use zeroize::Zeroizing;
@@ -69,6 +69,7 @@ struct AppState {
     setup_token: Arc<Mutex<Option<Zeroizing<String>>>>,
     account_lifecycle_lock: Arc<Mutex<()>>,
     routeros_setup_lock: Arc<Mutex<()>>,
+    readiness: Arc<Mutex<Option<(Instant, ReadinessResponse)>>>,
     dummy_password_hash: String,
 }
 
@@ -342,7 +343,7 @@ struct HealthResponse {
     status: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct ReadinessResponse {
     status: &'static str,
     database: &'static str,
@@ -763,6 +764,28 @@ async fn healthz() -> impl IntoResponse {
 }
 
 async fn readyz(State(state): State<AppState>) -> impl IntoResponse {
+    // Share one probe across concurrent callers and bound public endpoint
+    // amplification against Redis and the router management API.
+    let mut cached = state.readiness.lock().await;
+    if let Some((checked_at, readiness)) = cached.as_ref()
+        && checked_at.elapsed() < Duration::from_secs(5)
+    {
+        return (readiness_status(readiness), Json(readiness.clone()));
+    }
+    let readiness = tokio::time::timeout(Duration::from_secs(5), probe_readiness(&state))
+        .await
+        .unwrap_or(ReadinessResponse {
+            status: "degraded",
+            database: "unavailable",
+            sessions: "unavailable",
+            routeros_configured: state.routeros.is_some(),
+            routeros_connected: false,
+        });
+    *cached = Some((Instant::now(), readiness.clone()));
+    (readiness_status(&readiness), Json(readiness))
+}
+
+async fn probe_readiness(state: &AppState) -> ReadinessResponse {
     let database_ok = sqlx::query_scalar::<_, i64>("SELECT 1")
         .fetch_one(&state.database)
         .await
@@ -778,21 +801,21 @@ async fn readyz(State(state): State<AppState>) -> impl IntoResponse {
         false
     };
     let is_ready = database_ok && sessions_ok && routeros_connected;
-    let code = if is_ready {
+    ReadinessResponse {
+        status: if is_ready { "ready" } else { "degraded" },
+        database: if database_ok { "ok" } else { "unavailable" },
+        sessions: if sessions_ok { "ok" } else { "unavailable" },
+        routeros_configured: state.routeros.is_some(),
+        routeros_connected,
+    }
+}
+
+fn readiness_status(readiness: &ReadinessResponse) -> StatusCode {
+    if readiness.status == "ready" {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
-    };
-    (
-        code,
-        Json(ReadinessResponse {
-            status: if is_ready { "ready" } else { "degraded" },
-            database: if database_ok { "ok" } else { "unavailable" },
-            sessions: if sessions_ok { "ok" } else { "unavailable" },
-            routeros_configured: state.routeros.is_some(),
-            routeros_connected,
-        }),
-    )
+    }
 }
 
 async fn routeros_inventory(
@@ -1851,7 +1874,7 @@ async fn create_vpn_device(
         let current = load_device_by_id(&state.database, &account.account_id, &device_id)
             .await
             .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_device_unavailable"))?;
-        if !current.is_some_and(|device| device.status == "active") {
+        if current.is_none_or(|device| device.status != "active") {
             return Err(api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "device_issue_unverified",
@@ -3107,9 +3130,8 @@ async fn create_session(
     clear_login_attempts(state.redis.as_ref(), &rate_limit_key)
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "sign_in_unavailable"))?;
-    clear_login_attempts(state.redis.as_ref(), &source_rate_limit_key)
-        .await
-        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "sign_in_unavailable"))?;
+    // Keep the aggregate peer budget until its TTL expires. A valid account
+    // must not let a caller reset guesses against other identities.
 
     session
         .cycle_id()
@@ -3147,7 +3169,7 @@ async fn delete_session(
 ) -> Result<StatusCode, (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
     session
-        .delete()
+        .flush()
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
     Ok(StatusCode::NO_CONTENT)
@@ -3274,8 +3296,14 @@ async fn build_state(
 
     let redis_config =
         RedisConfig::from_url(&config.redis_url).map_err(|_| ConfigError::InvalidRedisConfig)?;
-    let redis = Pool::new(redis_config, None, None, None, 6)
-        .map_err(|_| ConfigError::InvalidRedisConfig)?;
+    let redis = Pool::new(
+        redis_config,
+        Some(redis_performance_config()),
+        None,
+        None,
+        6,
+    )
+    .map_err(|_| ConfigError::InvalidRedisConfig)?;
     let _redis_connection = redis.connect();
     redis
         .wait_for_connect()
@@ -3312,8 +3340,36 @@ async fn build_state(
         setup_token: Arc::new(Mutex::new(config.setup_token.clone())),
         account_lifecycle_lock: Arc::new(Mutex::new(())),
         routeros_setup_lock: Arc::new(Mutex::new(())),
+        readiness: Arc::new(Mutex::new(None)),
         dummy_password_hash,
     })
+}
+
+fn redis_performance_config() -> PerformanceConfig {
+    PerformanceConfig {
+        default_command_timeout: Duration::from_secs(5),
+        ..PerformanceConfig::default()
+    }
+}
+
+async fn read_bounded_routeros_body(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Zeroizing<Vec<u8>>, ()> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes as u64)
+    {
+        return Err(());
+    }
+    let mut bytes = Zeroizing::new(Vec::with_capacity(max_bytes.min(16 * 1024)));
+    while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+        if chunk.len() > max_bytes.saturating_sub(bytes.len()) {
+            return Err(());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 impl RouterOsClient {
@@ -3357,7 +3413,7 @@ impl RouterOsClient {
     where
         T: for<'de> Deserialize<'de>,
     {
-        const MAX_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
+        const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
         let url = self.base_url.join(resource).map_err(|_| ())?;
         let response = self
             .http
@@ -3368,17 +3424,10 @@ impl RouterOsClient {
             .send()
             .await
             .map_err(|_| ())?;
-        if !response.status().is_success()
-            || response
-                .content_length()
-                .is_some_and(|length| length > MAX_RESPONSE_BYTES)
-        {
+        if !response.status().is_success() {
             return Err(());
         }
-        let bytes = response.bytes().await.map_err(|_| ())?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err(());
-        }
+        let bytes = read_bounded_routeros_body(response, MAX_RESPONSE_BYTES).await?;
         serde_json::from_slice(&bytes).map_err(|_| ())
     }
 
@@ -3413,7 +3462,7 @@ impl RouterOsClient {
         url: Url,
         body: Option<&T>,
     ) -> Result<(), ()> {
-        const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
+        const MAX_RESPONSE_BYTES: usize = 64 * 1024;
         let mut request = self
             .http
             .request(method, url)
@@ -3423,17 +3472,10 @@ impl RouterOsClient {
             request = request.json(body);
         }
         let response = request.send().await.map_err(|_| ())?;
-        if !response.status().is_success()
-            || response
-                .content_length()
-                .is_some_and(|length| length > MAX_RESPONSE_BYTES)
-        {
+        if !response.status().is_success() {
             return Err(());
         }
-        let bytes = response.bytes().await.map_err(|_| ())?;
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
-            return Err(());
-        }
+        read_bounded_routeros_body(response, MAX_RESPONSE_BYTES).await?;
         Ok(())
     }
 
@@ -4634,6 +4676,7 @@ mod tests {
         active_delete_read_delay: Arc<Mutex<usize>>,
         pending_active_deletes: Arc<Mutex<HashMap<String, usize>>>,
         active_read_delay: Arc<Mutex<std::time::Duration>>,
+        resource_reads: Arc<AtomicUsize>,
     }
 
     #[derive(Default)]
@@ -4912,6 +4955,79 @@ mod tests {
 
     struct ChunkedCredentialBody(Option<Vec<u8>>);
 
+    // Send an oversized frame without ever finishing the HTTP body. Readers
+    // must stop at their cap, rather than collecting until EOF or timeout.
+    struct OversizedUnfinishedBody(Option<Vec<u8>>);
+
+    impl http_body::Body for OversizedUnfinishedBody {
+        type Data = axum::body::Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+            match self.get_mut().0.take() {
+                Some(bytes) => std::task::Poll::Ready(Some(Ok(http_body::Frame::data(
+                    axum::body::Bytes::from(bytes),
+                )))),
+                None => std::task::Poll::Pending,
+            }
+        }
+    }
+
+    pub(super) async fn start_oversized_chunked_routeros(
+        max_bytes: usize,
+    ) -> (Arc<RouterOsClient>, JoinHandle<()>) {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let service = axum::Router::new().fallback(move || async move {
+            Response::new(Body::new(OversizedUnfinishedBody(Some(vec![
+                b' ';
+                max_bytes + 1
+            ]))))
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+        let client = Arc::new(RouterOsClient {
+            base_url: Url::parse(&format!("http://{address}/rest/")).unwrap(),
+            username: "local-test".to_owned(),
+            password: Zeroizing::new(test_credential()),
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(8))
+                .build()
+                .unwrap(),
+        });
+        (client, task)
+    }
+
+    #[tokio::test]
+    async fn routeros_read_and_write_stop_oversized_chunked_bodies_before_eof() {
+        let (client, task) = start_oversized_chunked_routeros(2 * 1024 * 1024).await;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client.get_json::<serde_json::Value>("response", "name"),
+        )
+        .await
+        .expect("read must stop before the unfinished body or HTTP timeout");
+        assert!(result.is_err());
+        task.abort();
+
+        let (client, task) = start_oversized_chunked_routeros(64 * 1024).await;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client.write_json::<serde_json::Value>(
+                reqwest::Method::POST,
+                client.base_url.join("response").unwrap(),
+                None,
+            ),
+        )
+        .await
+        .expect("write must stop before the unfinished body or HTTP timeout");
+        assert!(result.is_err());
+        task.abort();
+    }
+
     impl http_body::Body for ChunkedCredentialBody {
         type Data = axum::body::Bytes;
         type Error = std::convert::Infallible;
@@ -5046,7 +5162,8 @@ mod tests {
         (StatusCode::CREATED, axum::Json(record)).into_response()
     }
 
-    async fn mock_system_resource() -> impl IntoResponse {
+    async fn mock_system_resource(State(state): State<MockRouterState>) -> impl IntoResponse {
+        state.resource_reads.fetch_add(1, Ordering::SeqCst);
         axum::Json(json!({"board-name":"RB5009"}))
     }
 
@@ -5454,6 +5571,7 @@ mod tests {
             )),
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
+            readiness: Arc::new(Mutex::new(None)),
             dummy_password_hash,
         };
         (app(state, MemoryStore::default()), database)
@@ -5514,6 +5632,88 @@ mod tests {
         let readiness: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(readiness["routeros_configured"], false);
         assert_eq!(readiness["routeros_connected"], false);
+    }
+
+    #[tokio::test]
+    async fn concurrent_public_readiness_calls_share_a_cached_upstream_probe() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, _) = test_app_with_router(None, Some(routeros)).await;
+        let mut requests = tokio::task::JoinSet::new();
+        for _ in 0..32 {
+            let app = app.clone();
+            requests.spawn(async move {
+                app.oneshot(
+                    Request::builder()
+                        .uri("/readyz")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status()
+            });
+        }
+        while let Some(status) = requests.join_next().await {
+            // This fixture intentionally has no Redis, so cached readiness is
+            // degraded while the RouterOS probe still runs exactly once.
+            assert_eq!(status.unwrap(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        assert_eq!(mock.resource_reads.load(Ordering::SeqCst), 1);
+        tokio::time::sleep(std::time::Duration::from_millis(5010)).await;
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/readyz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(mock.resource_reads.load(Ordering::SeqCst), 2);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn device_issuance_and_reconciliation_reject_password_only_server_before_writes() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let backend = super::routeros_device::RouterOsDeviceLifecycleBackend::new(
+            routeros,
+            "vpn.example.test".to_owned(),
+            true,
+        );
+        let request = DeviceIssueRequest {
+            device_id: "device-test".to_owned(),
+            operation_id: "operation-test".to_owned(),
+            common_name: "vpn-device-test".to_owned(),
+            csr_pem: "-----BEGIN CERTIFICATE REQUEST-----\ntest".to_owned(),
+            expected_remote_address: "vpn.example.test".to_owned(),
+        };
+        for value in [Some("false"), Some("no"), None, Some("invalid")] {
+            let mut servers = mock.ovpn_servers.lock().await;
+            if let Some(value) = value {
+                servers[0]["require-client-certificate"] = json!(value);
+            } else {
+                servers[0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("require-client-certificate");
+            }
+            drop(servers);
+            assert!(matches!(
+                backend.issue(request.clone()).await,
+                Err(DeviceBackendError::Unavailable)
+            ));
+            assert!(matches!(
+                backend.reconcile_issue(request.clone()).await,
+                Err(DeviceBackendError::Unavailable)
+            ));
+        }
+        assert!(
+            mock.operations.lock().await.is_empty(),
+            "no certificate API call or write is permitted"
+        );
+        task.abort();
     }
 
     #[tokio::test]
@@ -6371,6 +6571,43 @@ mod tests {
         assert_ne!(rotated_cookie, cookie);
     }
 
+    #[tokio::test]
+    async fn logout_rejects_the_previous_cookie_and_clears_the_browser_cookie() {
+        let (app, database) = test_app(None).await;
+        let (cookie, csrf) = insert_test_owner(&app, &database).await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/session")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(
+            response.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0")
+        );
+        let rejected = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/inventory")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
+    }
+
     #[test]
     fn csrf_tokens_are_distinct() {
         assert_ne!(new_csrf_token(), new_csrf_token());
@@ -6999,6 +7236,321 @@ mod tests {
         assert!(!login_attempt_ttl_needed(2, 899));
         assert!(login_attempt_ttl_needed(2, -1));
         assert!(login_attempt_ttl_needed(2, -2));
+    }
+
+    #[tokio::test]
+    async fn stalled_redis_commands_and_readiness_finish_with_finite_deadlines() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        use tower_sessions_redis_store::fred::{
+            interfaces::ClientLike,
+            prelude::{Config as RedisConfig, Pool},
+        };
+
+        let performance = super::redis_performance_config();
+        assert_eq!(
+            performance.default_command_timeout,
+            std::time::Duration::from_secs(5)
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let stall = Arc::new(AtomicBool::new(false));
+        let server_stall = stall.clone();
+        // Speak enough real RESP2 for fred's connection handshake, then keep
+        // the TCP connection open without answering application commands.
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = BufReader::new(socket);
+            loop {
+                let mut line = String::new();
+                if socket.read_line(&mut line).await.unwrap() == 0 {
+                    break;
+                }
+                let count = line
+                    .trim()
+                    .strip_prefix('*')
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap();
+                let mut arguments = Vec::new();
+                for _ in 0..count {
+                    line.clear();
+                    socket.read_line(&mut line).await.unwrap();
+                    let length = line
+                        .trim()
+                        .strip_prefix('$')
+                        .unwrap()
+                        .parse::<usize>()
+                        .unwrap();
+                    let mut bytes = vec![0; length + 2];
+                    socket.read_exact(&mut bytes).await.unwrap();
+                    arguments.push(String::from_utf8(bytes[..length].to_vec()).unwrap());
+                }
+                if server_stall.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                let response = match arguments[0].to_ascii_uppercase().as_str() {
+                    "PING" => "+PONG\r\n".to_owned(),
+                    "CLIENT" => ":1\r\n".to_owned(),
+                    "INFO" => {
+                        let version = "redis_version:7.0.0\r\n";
+                        format!("${}\r\n{version}\r\n", version.len())
+                    }
+                    _ => "+OK\r\n".to_owned(),
+                };
+                socket
+                    .get_mut()
+                    .write_all(response.as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+        let redis = Pool::new(
+            RedisConfig::from_url(&format!("redis://{address}")).unwrap(),
+            Some(performance),
+            None,
+            None,
+            1,
+        )
+        .unwrap();
+        let connection = redis.connect();
+        tokio::time::timeout(std::time::Duration::from_secs(2), redis.wait_for_connect())
+            .await
+            .expect("test RESP handshake must complete")
+            .unwrap();
+        stall.store(true, Ordering::SeqCst);
+        let ping = tokio::time::timeout(
+            std::time::Duration::from_secs(6),
+            redis.ping::<String>(None),
+        )
+        .await
+        .expect("Redis command deadline must be finite");
+        assert!(ping.is_err());
+
+        let (_, database) = test_app(None).await;
+        let state = AppState {
+            database,
+            redis: Some(redis),
+            routeros: None,
+            owner_email: TEST_OWNER_EMAIL.to_owned(),
+            openvpn_public_host: "vpn.example.test".to_owned(),
+            profile_vault: None,
+            device_backend: None,
+            openvpn_setup: None,
+            setup_token: Arc::new(Mutex::new(None)),
+            account_lifecycle_lock: Arc::new(Mutex::new(())),
+            routeros_setup_lock: Arc::new(Mutex::new(())),
+            readiness: Arc::new(Mutex::new(None)),
+            dummy_password_hash: test_credential(),
+        };
+        let app = app(state, MemoryStore::default());
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(6),
+            app.clone().oneshot(
+                Request::builder()
+                    .uri("/readyz")
+                    .body(Body::empty())
+                    .unwrap(),
+            ),
+        )
+        .await
+        .expect("readiness must terminate even when connected Redis stalls")
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let response = tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            app.oneshot(
+                Request::builder()
+                    .uri("/readyz")
+                    .body(Body::empty())
+                    .unwrap(),
+            ),
+        )
+        .await
+        .expect("completed degraded probe must release the cache mutex")
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        connection.abort();
+        server.abort();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an explicitly provisioned isolated Redis at TEST_REDIS_URL"]
+    async fn redis_integration_success_keeps_peer_budget_and_logout_revokes_cookie() {
+        use tower_sessions_redis_store::{
+            RedisStore,
+            fred::{
+                interfaces::{ClientLike, KeysInterface},
+                prelude::{Config as RedisConfig, Pool},
+            },
+        };
+
+        let redis_url = std::env::var("TEST_REDIS_URL")
+            .expect("provision an isolated test Redis and set TEST_REDIS_URL explicitly");
+        let redis = Pool::new(
+            RedisConfig::from_url(&redis_url).unwrap(),
+            Some(super::redis_performance_config()),
+            None,
+            None,
+            2,
+        )
+        .unwrap();
+        let connection = redis.connect();
+        tokio::time::timeout(std::time::Duration::from_secs(5), redis.wait_for_connect())
+            .await
+            .expect("isolated Redis connection timed out")
+            .unwrap();
+        let namespace = uuid::Uuid::new_v4().simple().to_string();
+        let prefix = format!("vpn-test-{namespace}:");
+        let identity = format!("{namespace}@example.test");
+        let peer = SocketAddr::new(
+            std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::new_v4().as_u128())),
+            54321,
+        );
+        let peer_key = login_source_rate_limit_key(peer);
+        let identity_key = login_rate_limit_key(&identity);
+        let (_, database) = test_app(None).await;
+        let password = test_credential();
+        sqlx::query("INSERT INTO owner_account (id,email,password_hash) VALUES (1,?,?)")
+            .bind(&identity)
+            .bind(
+                hash_password(Zeroizing::new(password.clone()))
+                    .await
+                    .unwrap(),
+            )
+            .execute(&database)
+            .await
+            .unwrap();
+        let state = AppState {
+            database,
+            redis: Some(redis.clone()),
+            routeros: None,
+            owner_email: identity.clone(),
+            openvpn_public_host: "vpn.example.test".to_owned(),
+            profile_vault: None,
+            device_backend: None,
+            openvpn_setup: None,
+            setup_token: Arc::new(Mutex::new(None)),
+            account_lifecycle_lock: Arc::new(Mutex::new(())),
+            routeros_setup_lock: Arc::new(Mutex::new(())),
+            readiness: Arc::new(Mutex::new(None)),
+            dummy_password_hash: hash_password(Zeroizing::new(test_credential()))
+                .await
+                .unwrap(),
+        };
+        let app = app(
+            state,
+            RedisStore::with_prefix(redis.clone(), prefix.clone()),
+        );
+        for _ in 0..99 {
+            super::count_login_attempt(Some(&redis), &peer_key)
+                .await
+                .unwrap();
+        }
+        for _ in 0..5 {
+            super::count_login_attempt(Some(&redis), &identity_key)
+                .await
+                .unwrap();
+        }
+        let initial = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/session")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let anonymous_cookie = initial.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(initial.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let logged_in = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/session")
+                    .extension(ConnectInfo(peer))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, &anonymous_cookie)
+                    .header("x-csrf-token", body["csrf_token"].as_str().unwrap())
+                    .body(Body::from(
+                        json!({"identity":identity,"password":password}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(logged_in.status(), StatusCode::OK);
+        let cookie = logged_in.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(logged_in.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let csrf = body["csrf_token"].as_str().unwrap();
+        assert_eq!(redis.get::<i64, _>(&peer_key).await.unwrap(), 100);
+        assert!(redis.ttl::<i64, _>(&peer_key).await.unwrap() > 0);
+        assert_eq!(
+            redis.get::<Option<i64>, _>(&identity_key).await.unwrap(),
+            None
+        );
+
+        let limited = app.clone().oneshot(
+            Request::builder().method("POST").uri("/api/session")
+                .extension(ConnectInfo(peer)).header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &cookie).header("x-csrf-token", csrf)
+                .body(Body::from(json!({"identity":format!("other-{identity}"),"password":test_credential()}).to_string())).unwrap(),
+        ).await.unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        let logout = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/session")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+        let old_cookie = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/inventory")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(old_cookie.status(), StatusCode::UNAUTHORIZED);
+
+        // Remove only this test's known, randomized keys. Never flush a DB.
+        for key in [
+            peer_key,
+            identity_key,
+            format!("{prefix}{}", anonymous_cookie.split_once('=').unwrap().1),
+            format!("{prefix}{}", cookie.split_once('=').unwrap().1),
+        ] {
+            let _: i64 = redis.del(key).await.unwrap();
+        }
+        redis.quit().await.unwrap();
+        connection.abort();
     }
 
     #[test]

@@ -7,3 +7,5 @@
 .env.*
 !.env.example
 /work/
+__pycache__/
+*.pyc
