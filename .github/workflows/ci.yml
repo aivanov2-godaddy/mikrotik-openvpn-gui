@@ -61,7 +61,7 @@ jobs:
       redis:
         image: docker.io/library/redis@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
         ports: ["127.0.0.1:6379:6379"]
-        options: --health-cmd 'redis-cli ping' --health-interval 2s --health-timeout 2s --health-retries 15
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install pinned Rust
