@@ -56,9 +56,10 @@ The OpenVPN CLI handshake validates protocol negotiation and authentication. The
 - The operator-requested UDP/AES-128-GCM combination was read back from RouterOS and emitted in a newly downloaded profile. A separate disposable Windows client negotiated the same combination, exchanged packets, and passed revocation/reconnect-rejection checks.
 - The phone fetched a temporary read-only HTTP response through the VPN. The receiver verified the request came from that phone's assigned VPN address and sent 47 bytes successfully. The listener and its narrow temporary firewall rule were removed automatically.
 - The mobile acceptance account was deleted in 1.61 seconds. Its RouterOS PPP secret and active session were confirmed absent, old/new portal access was denied, and a fresh UDP connection with the revoked credentials returned `AUTH_FAILED`.
+- Windows OpenVPN Connect 3.9.0 imported a newly downloaded profile and connected over UDP/AES-128-GCM. RouterOS and Windows agreed on the assigned tunnel address, and tunnel-peer packet exchange passed. Deletion completed in 1.73 seconds; the secret/session disappeared, old/new portal access was denied, and Connect's reconnect reported authentication failure. The temporary profile and saved credentials were removed.
 - Operator hostnames, addresses, identities, credentials, and detailed private logs are excluded from this record.
 
-Canary, production, external-network, mobile OpenVPN Connect import, data-plane, and revocation acceptance passed. Windows desktop OpenVPN Connect compatibility remains unverified; the desktop tunnel evidence above uses OpenVPN Community. Historical unchecked v2.9.8 items above describe that earlier checkpoint and do not supersede this record. Each new operator must repeat deployment-specific acceptance with their own configuration.
+The v2.9.9 acceptance gates are complete. Historical unchecked v2.9.8 items above describe that earlier checkpoint and do not supersede this record. Each new operator must repeat deployment-specific acceptance with their own configuration.
 
 ## Generic clone configuration
 
