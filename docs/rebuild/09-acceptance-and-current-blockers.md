@@ -1,6 +1,6 @@
 # Task 09 — Acceptance and current state
 
-## Release checkpoint
+## Historical v2.9.8 checkpoint
 
 - Current repository checkpoint: commit `e5fd035a98739e609d58d52a7a3598badfaf9ee0` on `main` (PR #1114), based on application commit `7e5e61fc16742f525ccf46c52e45c8e6556f5f64` (PR #1113). The workspace label contains the OpenVPN logo; the Ocean Haze background remains enabled.
 - GHCR image tag `v2.9.8` resolves to the Linux ARM64 manifest digest `sha256:fa43d337c056e8a0cf47fe976e4cae499816f3197ba92966cefe78ff513a4b62`.
@@ -40,6 +40,19 @@
 - [ ] Complete v2.9.8 authenticated client/profile and tunnel acceptance.
 
 The OpenVPN CLI handshake validates protocol negotiation and authentication. The null device does not create a client network interface, so it does not prove a full data-plane tunnel.
+
+## v2.9.9 accepted image (2026-12-12)
+
+- Application source: `9b17776bf30c858935193f3d09edfc95ba233471` on `main`, merged through PR #1115 with commits attributed to the repository owner.
+- Publisher run 48923950027 passed all source gates and published Linux/ARM64 manifest `sha256:ca3ede2d3a3a149eae0b6faf31c21766be6ae097e2d31f66d86c76ed9324ee95`. Its config/image identity is `f184d9ad28ff213d62d8b0f2e9396cdf543c61f8f4abf22e0282f5919fc1dc46`.
+- An isolated canary database passed owner setup/login, client creation/login, authorization isolation, and password-only profile download. A real Windows TAP tunnel received an address and exchanged packets with the router; RouterOS session and traffic counters confirmed the connection.
+- Canary deletion completed in 0.8 seconds. Its old portal session and new portal login were denied, and both automatic and fresh VPN reconnects returned `AUTH_FAILED`. The PPP secret and session were confirmed absent.
+- That exact digest was promoted to production. RouterOS image identity, ARM64 architecture, running state, and start-on-boot were read back. Private Redis remained running. The previous image is retained stopped for rollback; this release has no schema migration.
+- Production repeated the same real tunnel test and revoked its disposable client in 0.53 seconds. Old portal access and VPN reconnects were denied; the disposable secret and session were confirmed absent.
+- Public and direct-origin readiness checks returned HTTP 200 with certificate verification enabled. Desktop, 390px phone, and 768px tablet browser views were reviewed; static UI assets were unchanged by this release.
+- Official Docker Compose CLI validation confirmed RouterOS/TLS environment forwarding and the read-only secret mount. The full Compose stack was not started on this VM.
+- An external-network client test and OpenVPN Connect mobile import have not been performed. The live TAP tests ran from the acceptance VM on the operator's LAN, using the public VPN hostname.
+- Operator hostnames, addresses, identities, credentials, and detailed private logs are excluded from this record.
 
 ## Generic clone configuration
 
