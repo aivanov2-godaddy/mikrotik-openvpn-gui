@@ -280,7 +280,7 @@ function showPortal(session) {
   routerSummary.hidden = true;
   clientProfilePanel.hidden = isOwner;
   clientDevicePanel.hidden = true;
-  clientProfileStatus.textContent = "Import into OpenVPN Connect; enter your VPN username and password when asked.";
+  clientProfileStatus.textContent = "Import into OpenVPN Connect, then connect. Your downloaded file includes your VPN login.";
   clientProfileStatus.dataset.state = "info";
   setRouterState("unknown", isOwner ? "RouterOS status checking" : "RouterOS not checked");
   portalTitle.textContent = isOwner ? "Router management" : "Your VPN connection";
@@ -329,7 +329,11 @@ async function downloadClientProfile() {
   clientProfileStatus.dataset.state = "info";
   clientProfileStatus.textContent = "Checking RouterOS and preparing your profile…";
   try {
-    const response = await fetch("/api/me/profile", { cache: "no-store" });
+    const response = await fetch("/api/me/profile", {
+      method: "POST",
+      headers: { "x-csrf-token": csrfToken || "" },
+      cache: "no-store",
+    });
     if (response.status === 401) {
       await initializePortal();
       return;
@@ -340,6 +344,8 @@ async function downloadClientProfile() {
         ovpn_server_not_ready: "The OpenVPN server is not ready yet. Contact the network owner.",
         routeros_unavailable: "RouterOS is unavailable. Try again shortly.",
         profile_unavailable: "Your profile could not be prepared. Try again shortly.",
+        profile_credentials_unavailable: "Saved login could not be prepared. Use the profile without saved login, or contact the network owner.",
+        profile_credentials_incompatible: "This password needs manual entry in your VPN app. Download the profile without saved login.",
       };
       throw new Error(messagesByCode[body.error] || "Profile download is unavailable. Try again shortly.");
     }
@@ -354,7 +360,7 @@ async function downloadClientProfile() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     clientProfileStatus.dataset.state = "success";
-    clientProfileStatus.textContent = "Profile downloaded. Open it in OpenVPN Connect and sign in with your VPN account.";
+    clientProfileStatus.textContent = "Ready to import. Open the file in OpenVPN Connect, import it, then connect. Keep this file private: it contains your VPN password.";
   } catch (error) {
     clientProfileStatus.dataset.state = "error";
     clientProfileStatus.textContent = error instanceof Error

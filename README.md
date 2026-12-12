@@ -14,7 +14,11 @@ The project needs two containers on RouterOS: `portal` and private `redis`. The 
 4. Configure a TLS certificate for the operator's portal hostname. For a direct RouterOS deployment, map the operator's host-specific origin route to the MikroTik listener; the app and image contain no production hostname.
 5. Keep `.env`, passwords, router certificates, private keys, and deployment settings out of Git and image layers.
 
-The owner creates each VPN user's username, email, and password. The portal stores an Argon2id hash and sets the same password on that user's RouterOS PPP secret over HTTPS. The client signs into the portal with those credentials. Its downloaded `.ovpn` file contains the public CA certificate and prompts for the username and password when it connects; it contains no account password or client private key. Deleting a user disables the PPP secret, disconnects its active OpenVPN sessions, removes the secret, and verifies the RouterOS readback. Revocation applies to that user's whole account.
+The owner creates each VPN user's username, email, and password. The portal stores an Argon2id hash and sets the same password on that user's RouterOS PPP secret over HTTPS. After signing in, the client can download a ready-to-import `.ovpn` file containing their verified VPN username/password and the public CA certificate. Import it into OpenVPN Connect and connect; no client private key is included. **Keep the downloaded file private: anyone holding it has that VPN account's password.** The portal reads only that client's current RouterOS secret for this explicit export and does not add a recoverable password store.
+
+Current OpenVPN Connect on Windows, macOS, Android, and iOS/iPadOS, OpenVPN 3 Linux, and current OpenVPN for Android support the inline credential format. Community clients support it in maintained 2.6.x and 2.7.3+; older versions and third-party importers may require the **Download without saved login** option and manual credential entry. For portable ready-to-import downloads, use 12–127 printable ASCII password characters; spaces and symbols are preserved literally. Existing passwords that cannot be represented safely remain usable with the download without saved login.
+
+Deleting a user disables the PPP secret, disconnects its active OpenVPN sessions, removes the secret, and verifies the RouterOS readback. Revocation applies to that user's whole account, including previously downloaded ready-to-import profiles.
 
 ## Run with Docker Compose
 

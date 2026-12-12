@@ -1285,6 +1285,7 @@ dependencies = [
  "axum-server",
  "base64 0.22.1",
  "bytes",
+ "http-body",
  "rcgen",
  "reqwest",
  "rustls",

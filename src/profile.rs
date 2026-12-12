@@ -20,6 +20,8 @@ pub enum ProfileError {
     TooLarge,
     #[error("OpenVPN profile server address is invalid")]
     InvalidRemoteAddress,
+    #[error("OpenVPN profile credentials are not compatible with inline authentication")]
+    InvalidCredentials,
     #[error("OpenVPN server transport is unsupported")]
     UnsupportedTransport,
     #[error("OpenVPN server mode is unsupported")]
@@ -285,6 +287,50 @@ pub(crate) fn assemble_password_profile(
     append_pem(&mut profile, ca_pem);
     profile.extend_from_slice(b"</ca>\n");
     Ok(ValidatedProfile { bytes: profile })
+}
+
+/// Build a ready-to-import profile without keeping a second password store.
+/// The caller must authorize the account and verify the current RouterOS secret.
+pub(crate) fn assemble_ready_import_profile(
+    options: &ProfileOptions<'_>,
+    ca_pem: &str,
+    password: &str,
+) -> Result<ValidatedProfile, ProfileError> {
+    let username = options.client_common_name;
+    if username.is_empty()
+        || username.len() > 27
+        || !username
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        || !portable_inline_password(password)
+    {
+        return Err(ProfileError::InvalidCredentials);
+    }
+    let base = assemble_password_profile(options, ca_pem)?.into_bytes();
+    let marker = b"auth-user-pass\n";
+    let start = base
+        .windows(marker.len())
+        .position(|window| window == marker)
+        .ok_or(ProfileError::InvalidCredentials)?;
+    let size = base.len() + username.len() + password.len() + 64;
+    if size > MAX_PROFILE_BYTES {
+        return Err(ProfileError::TooLarge);
+    }
+    let mut bytes = Zeroizing::new(Vec::with_capacity(size));
+    bytes.extend_from_slice(&base[..start]);
+    bytes.extend_from_slice(b"<auth-user-pass>\n");
+    bytes.extend_from_slice(username.as_bytes());
+    bytes.push(b'\n');
+    bytes.extend_from_slice(password.as_bytes());
+    bytes.extend_from_slice(b"\n</auth-user-pass>\n");
+    bytes.extend_from_slice(&base[start + marker.len()..]);
+    Ok(ValidatedProfile { bytes })
+}
+
+pub(crate) fn portable_inline_password(password: &str) -> bool {
+    (12..=127).contains(&password.len())
+        && password.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+        && !password.contains("</auth-user-pass>")
 }
 
 fn validate_ca_pem(ca_pem: &[u8]) -> Result<(), ProfileError> {
@@ -617,7 +663,10 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProfileError, ProfileOptions, assemble, assemble_password_profile, validate};
+    use super::{
+        ProfileError, ProfileOptions, assemble, assemble_password_profile,
+        assemble_ready_import_profile, validate,
+    };
     use zeroize::Zeroizing;
 
     const CERT: &[u8] = include_bytes!("../tests/fixtures/profile-test-cert.pem");
@@ -669,6 +718,85 @@ mod tests {
         assert!(text.contains("remote vpn.example.test 1194\n"));
         assert!(text.contains("cipher AES-256-GCM\ndata-ciphers AES-256-GCM\nauth none\n"));
         assert!(text.contains("tls-version-min 1.2\n"));
+    }
+
+    #[test]
+    fn ready_import_preserves_literal_credentials_and_server_validation() {
+        let options = ProfileOptions {
+            remote_address: "vpn.example.test",
+            port: 1194,
+            protocol: "udp",
+            mode: "ip",
+            cipher: "aes128-gcm",
+            authentication: "sha256",
+            tls_version: "only-1.2",
+            client_common_name: "client-one",
+        };
+        let password = format!(" {} #;\"\\ ", uuid::Uuid::new_v4().simple());
+        let profile = assemble_ready_import_profile(
+            &options,
+            std::str::from_utf8(TEST_CA_CERT).unwrap(),
+            &password,
+        )
+        .unwrap();
+        let text = std::str::from_utf8(profile.as_bytes()).unwrap();
+        assert!(text.contains(&format!(
+            "<auth-user-pass>\nclient-one\n{password}\n</auth-user-pass>\n"
+        )));
+        assert_eq!(text.matches("<auth-user-pass>").count(), 1);
+        assert!(!text.lines().any(|line| line == "auth-user-pass"));
+        assert!(text.contains("proto udp\n"));
+        assert!(text.contains("cipher AES-128-GCM\n"));
+        assert!(text.contains("verify-x509-name vpn.example.test name\n"));
+        assert!(text.contains("<ca>\n"));
+        assert!(!text.contains("<key>"));
+        assert!(!text.contains("<cert>"));
+    }
+
+    #[test]
+    fn ready_import_rejects_delimiters_controls_nonportable_lengths_and_usernames() {
+        let mut options = ProfileOptions {
+            remote_address: "vpn.example.test",
+            port: 1194,
+            protocol: "udp",
+            mode: "ip",
+            cipher: "aes128-gcm",
+            authentication: "sha256",
+            tls_version: "only-1.2",
+            client_common_name: "client-one",
+        };
+        let ca = std::str::from_utf8(TEST_CA_CERT).unwrap();
+        let seed = uuid::Uuid::new_v4().simple().to_string();
+        let mut exact_marker = format!("</auth-user-pass>{seed}");
+        exact_marker.truncate(exact_marker.len() - seed.len());
+        // Generate sample credentials at runtime, including malformed variants,
+        // rather than embedding reusable authentication values in test source.
+        for password in [
+            seed.chars().take(0).collect(),
+            seed.chars().take(5).collect(),
+            seed.repeat(4),
+            format!("{seed}\n"),
+            format!("{seed}\r"),
+            format!("{seed}\0"),
+            exact_marker,
+            format!("  </auth-user-pass>{seed}"),
+            format!("{seed}</auth-user-pass>{seed}"),
+            format!("{seed}\u{00e9}"),
+        ] {
+            assert!(matches!(
+                assemble_ready_import_profile(&options, ca, &password),
+                Err(ProfileError::InvalidCredentials)
+            ));
+        }
+        let longest_portable: String = seed.repeat(4).chars().take(127).collect();
+        assert!(assemble_ready_import_profile(&options, ca, &longest_portable).is_ok());
+        for username in ["", "user\nname", "bad name", "1234567890123456789012345678"] {
+            options.client_common_name = username;
+            assert!(matches!(
+                assemble_ready_import_profile(&options, ca, &seed),
+                Err(ProfileError::InvalidCredentials)
+            ));
+        }
     }
 
     #[test]
