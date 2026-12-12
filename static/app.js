@@ -57,6 +57,7 @@ let csrfToken = null;
 let inventoryTimer = null;
 let activeView = "overview";
 let currentRole = null;
+let portalGeneration = 0;
 let ovpnServerReady = false;
 let openDevicesUsername = null;
 
@@ -197,7 +198,40 @@ function setFooterStatus(state, message) {
   footerStatusCopy.textContent = message;
 }
 
+function renderRouterFooter(router) {
+  const cpu = router.cpu_usage_percent;
+  const used = router.memory_used_bytes;
+  const total = router.memory_total_bytes;
+  const cpuCopy = Number.isInteger(cpu) && cpu >= 0 && cpu <= 100 ? cpu + "%" : "—";
+  const memoryCopy = Number.isSafeInteger(used) && Number.isSafeInteger(total)
+    && used >= 0 && total > 0 && used <= total
+    ? Math.round(used / 1048576) + " / " + Math.round(total / 1048576) + " MiB (" + Math.round(used / total * 100) + "%)"
+    : "—";
+  const uptime = typeof router.uptime === "string" && router.uptime.trim() ? router.uptime : "—";
+  setFooterStatus("ready", "");
+  for (const [label, value] of [
+    ["", (router.model || "MikroTik router") + " · " + (router.version || "RouterOS version unknown")],
+    ["CPU", cpuCopy],
+    ["RAM", memoryCopy],
+    ["Uptime", uptime],
+  ]) {
+    const item = document.createElement("span");
+    item.className = label ? "statusbar-item" : "statusbar-item statusbar-identity";
+    if (label) {
+      const name = document.createElement("span");
+      name.className = "statusbar-metric-label";
+      name.textContent = label;
+      item.append(name);
+    }
+    const reading = document.createElement("span");
+    reading.textContent = value;
+    item.append(reading);
+    footerStatusCopy.append(item);
+  }
+}
+
 async function initializePortal() {
+  portalGeneration++;
   csrfToken = null;
   currentRole = null;
   openDevicesUsername = null;
@@ -268,6 +302,7 @@ async function initializePortal() {
 }
 
 function showPortal(session) {
+  portalGeneration++;
   authCard.hidden = true;
   portalCard.hidden = false;
   const isOwner = session.role === "owner";
@@ -745,14 +780,19 @@ async function applyOpenVpnSetup() {
 }
 
 async function refreshInventory() {
+  const generation = portalGeneration;
+  const isCurrentOwnerView = () => currentRole === "owner" && generation === portalGeneration;
+  if (!isCurrentOwnerView()) return;
   try {
     const response = await fetch("/api/routeros/inventory", { cache: "no-store" });
+    if (!isCurrentOwnerView()) return;
     if (response.status === 401) {
       await initializePortal();
       return;
     }
     if (!response.ok) throw new Error("routeros_unavailable");
     const inventory = await responseJson(response);
+    if (!isCurrentOwnerView()) return;
     const router = inventory.router || {};
     routerModel.textContent = router.model || "MikroTik router";
     routerVersion.textContent = router.version || "Unknown";
@@ -857,12 +897,11 @@ async function refreshInventory() {
     portalNotice.dataset.state = "ready";
     setRouterState("ready", "RouterOS connected");
     noticeCopy.textContent = "Status checked just now.";
-    const model = router.model || "MikroTik router";
-    const version = router.version || "RouterOS version unknown";
-    setFooterStatus("ready", model + " · " + version + " · status current");
+    renderRouterFooter(router);
     routerSummary.hidden = false;
     await refreshOpenVpnSetup();
   } catch {
+    if (!isCurrentOwnerView()) return;
     setServerReadiness(false, "Unknown", "unknown", "OpenVPN server readiness could not be verified.");
     routerSummary.hidden = true;
     noticeTitle.textContent = "RouterOS connection unavailable";
