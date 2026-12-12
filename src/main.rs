@@ -7474,8 +7474,9 @@ mod tests {
             Arc::new(MockDeviceLifecycleBackend::default());
         let (app, database) =
             test_app_with_device_backend(None, Some(routeros), None, Some(backend)).await;
-        let password = " Literal #;\"\\ password ";
-        let hash = hash_password(Zeroizing::new(password.to_owned()))
+        let password = format!(" {} #;\"\\ ", test_credential());
+        let other_password = test_credential();
+        let hash = hash_password(Zeroizing::new(password.clone()))
             .await
             .unwrap();
         sqlx::query("INSERT INTO vpn_account (username,email,password_hash,routeros_id,account_id,status) VALUES ('client-one','one@example.test',?,'*1','account-one','active')")
@@ -7483,8 +7484,8 @@ mod tests {
         add_mock_managed_vpn_user(&mock, "client-one", "*1", "account-one", "false").await;
         add_mock_managed_vpn_user(&mock, "client-two", "*2", "account-two", "false").await;
         mock.secrets.lock().await[0]["password"] = json!(password);
-        mock.secrets.lock().await[1]["password"] = json!("other-client-password-123");
-        let (cookie, csrf) = authenticate(&app, "client-one", password).await;
+        mock.secrets.lock().await[1]["password"] = json!(other_password);
+        let (cookie, csrf) = authenticate(&app, "client-one", &password).await;
 
         for token in ["", "wrong-token"] {
             let response = app
@@ -7520,7 +7521,7 @@ mod tests {
             .execute(&database)
             .await
             .unwrap();
-        let (owner_cookie, owner_csrf) = authenticate(&app, TEST_OWNER_EMAIL, password).await;
+        let (owner_cookie, owner_csrf) = authenticate(&app, TEST_OWNER_EMAIL, &password).await;
         let forbidden = app
             .clone()
             .oneshot(
@@ -7564,7 +7565,7 @@ mod tests {
         assert!(text.contains(&format!(
             "<auth-user-pass>\nclient-one\n{password}\n</auth-user-pass>\n"
         )));
-        assert!(!text.contains("other-client-password-123"));
+        assert!(!text.contains(&other_password));
         assert_eq!(*mock.credential_reads.lock().await, ["*1"]);
         let response = app
             .clone()
@@ -7578,7 +7579,7 @@ mod tests {
             .await
             .unwrap();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        assert!(!std::str::from_utf8(&bytes).unwrap().contains(password));
+        assert!(!std::str::from_utf8(&bytes).unwrap().contains(&password));
         assert!(
             !std::str::from_utf8(&bytes)
                 .unwrap()
@@ -7594,7 +7595,7 @@ mod tests {
             ("disabled", json!("true")),
             ("disabled", json!("unknown")),
             ("password", serde_json::Value::Null),
-            ("password", json!("router-rotated-password")),
+            ("password", json!(test_credential())),
         ] {
             let mut changed = good.clone();
             changed[field] = value;
@@ -7614,7 +7615,7 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
             let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            assert!(!std::str::from_utf8(&bytes).unwrap().contains(password));
+            assert!(!std::str::from_utf8(&bytes).unwrap().contains(&password));
         }
         for malformed in [b"not json".to_vec(), vec![b' '; 4097]] {
             *mock.credential_override.lock().await = Some(malformed);
