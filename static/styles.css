@@ -80,7 +80,7 @@ h1 { margin: 0; color: #eef2f5; font-size: 21px; font-weight: 600; letter-spacin
 .setup-status[data-state="error"] { color: #f08a8f; }
 .setup-status[data-state="success"] { color: #73d5a4; }
 
-.portal-card { min-width: 0; flex: 1; display: flex; flex-direction: column; background: var(--canvas); }
+.portal-card { min-width: 0; flex: 1; display: flex; flex-direction: column; background: color-mix(in srgb, var(--canvas) 82%, transparent); }
 body.owner-mode .portal-heading { display: none; }
 .portal-heading { min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 17px; border-bottom: 1px solid var(--line); background: #222c34; }
 .portal-heading .eyebrow { margin-bottom: 2px; font-size: 8px; }
@@ -249,11 +249,31 @@ body.owner-mode .portal-heading { display: none; }
 
 html, body { font-family: inherit; }
 body {
+  position: relative;
+  isolation: isolate;
   font-size: 14px;
   line-height: 1.45;
+  background: linear-gradient(180deg, #0d1d2d 0%, var(--canvas) 46%, #101722 100%);
+}
+body::before {
+  position: fixed;
+  z-index: -1;
+  inset: -28%;
+  pointer-events: none;
+  content: "";
   background:
-    radial-gradient(ellipse at 50% -28%, #2d6d9b36 0, transparent 47%),
-    linear-gradient(180deg, #151f2a 0%, var(--canvas) 46%, #111923 100%);
+    radial-gradient(ellipse at 50% 45%, #07152fe0 0 12%, transparent 39%),
+    radial-gradient(ellipse at 23% 55%, #13c6c87a 0, transparent 38%),
+    radial-gradient(ellipse at 76% 38%, #1379ec80 0, transparent 42%),
+    radial-gradient(ellipse at 55% 78%, #1ab1df55 0, transparent 39%);
+  filter: blur(38px) saturate(1.2);
+  opacity: .9;
+  transform: translate3d(-4%, 3%, 0) rotate(-5deg);
+  animation: ocean-haze-drift 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes ocean-haze-drift {
+  to { transform: translate3d(5%, -4%, 0) rotate(6deg) scale(1.08); }
 }
 
 .topbar {
