@@ -2,9 +2,9 @@
 
 ## Release checkpoint
 
-- Application baseline: commit `bfb6b929287a33084e2aa7e6ef7401c7f8f89387` (PR #1107), including the larger desktop/tablet/mobile type scale.
-- GHCR image tag `v2.9.5` resolves to the Linux ARM64 manifest digest `sha256:da389d175f4c41f52723ac885286f61d20a736da9af5d5c1d43f34b87bd57bb1`.
-- GitHub Actions run 48891929424 published the image from the tagged `main` commit successfully.
+- Application baseline: commit `336856c982be77e19b84af535b723306c305b3f6` (PR #1109), including the larger desktop/tablet/mobile type scale.
+- GHCR image tag `v2.9.6` resolves to the Linux ARM64 manifest digest `sha256:b3a65eb15689e15f40dda2d844d7a435d4ab6aa69913b99e952040052d017329`.
+- GitHub Actions run 48900034312 published the image from the tagged `main` commit successfully.
 - The deployment definitions create two services: the portal and private Redis. SQLite is embedded in the portal and persists on `/data`, so no SQL container is required.
 - Runtime domains, owner details, RouterOS access, Redis credentials, and TLS material belong to the operator's deployment environment and must not be committed here.
 
