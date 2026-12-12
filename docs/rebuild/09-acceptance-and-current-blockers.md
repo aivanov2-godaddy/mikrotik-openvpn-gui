@@ -5,14 +5,14 @@
 - Current repository checkpoint: commit `e5fd035a98739e609d58d52a7a3598badfaf9ee0` on `main` (PR #1114), based on application commit `7e5e61fc16742f525ccf46c52e45c8e6556f5f64` (PR #1113). The workspace label contains the OpenVPN logo; the Ocean Haze background remains enabled.
 - GHCR image tag `v2.9.8` resolves to the Linux ARM64 manifest digest `sha256:fa43d337c056e8a0cf47fe976e4cae499816f3197ba92966cefe78ff513a4b62`.
 - GitHub Actions run 48912658105 published the image from the tagged `main` commit successfully.
-- Both deployment definitions pin the portal to that immutable digest. The RouterOS App definition maps host port `2053` to container port `8443`, keeps Redis private, persists `/data`, and uses `unless-stopped` restart policy. SQLite is embedded in the portal, so no SQL container is required.
+- At that checkpoint both deployment definitions pinned the portal to that immutable digest. The RouterOS App definition maps host port `2053` to container port `8443`, keeps Redis private, persists `/data`, and uses `unless-stopped` restart policy. SQLite is embedded in the portal, so no SQL container is required.
 - Runtime domains, owner details, RouterOS access, Redis credentials, and TLS material belong to the operator's deployment environment and must not be committed here.
 
 ## Visual invariant
 
 - Keep the user-provided sign-in card unchanged. Header/logo work belongs in the top bar and Workspace control; do not alter the sign-in card markup or its `.login-card`, `.signin-form`, and field styling without a new user direction.
 
-## Release acceptance observation (2026-12-12)
+## Historical v2.9.8 acceptance observation (2026-12-12)
 
 - v2.9.8 was verified running as Linux/ARM64 on the target router with its published immutable image identity. Public and direct-origin readiness checks passed with TLS certificate verification enabled. Both portal and private Redis have start-on-boot enabled.
 - Owner login, disposable client creation/login, authorization isolation, and password-only profile download passed. OpenVPN Community 2.7.10 established a real TAP tunnel, received an address, and exchanged packets with the tunnel peer; RouterOS and the portal both reported the active session.
@@ -20,7 +20,7 @@
 - The pending fix waits up to five seconds for readback to show no matching sessions. It preserves unrelated PPP sessions, leaves an uncertain account disabled and revoking, and permits cleanup retry. Regression tests cover delayed readback and timeout/retry behavior.
 - Operator identities, hostnames, addresses, credentials, and detailed private runtime output remain outside this repository.
 
-## Acceptance record
+## Historical acceptance record (through v2.9.8)
 
 - [x] On checkpoint `e5fd035a98739e609d58d52a7a3598badfaf9ee0`, `cargo fmt --all -- --check`, `cargo test --all-targets --locked` (94 tests), Clippy with warnings denied, `node --check static/app.js`, and `git diff --check` pass.
 - [x] v2.9.6 canary acceptance covered owner setup/login, client creation/login, profile download, and client deletion with cleanup.
@@ -32,7 +32,7 @@
 - [ ] Review the responsive UI in desktop and mobile browsers.
 - [ ] Verify public TLS and direct CDN-to-MikroTik origin health in each operator's deployment environment.
 
-## v2.9.8 rollout
+## Historical v2.9.8 rollout
 
 - [x] Pin the published digest in both deployment definitions.
 - [x] Verify and deploy the exact immutable digest on the RB5009 RouterOS production container; verify Linux/ARM64 runtime identity.
@@ -50,9 +50,16 @@ The OpenVPN CLI handshake validates protocol negotiation and authentication. The
 - That exact digest was promoted to production. RouterOS image identity, ARM64 architecture, running state, and start-on-boot were read back. Private Redis remained running. The previous image is retained stopped for rollback; this release has no schema migration.
 - Production repeated the same real tunnel test and revoked its disposable client in 0.53 seconds. Old portal access and VPN reconnects were denied; the disposable secret and session were confirmed absent.
 - Public and direct-origin readiness checks returned HTTP 200 with certificate verification enabled. Desktop, 390px phone, and 768px tablet browser views were reviewed; static UI assets were unchanged by this release.
+- The owner table's normal polling displayed the connected disposable client and removed its row after deletion without a page refresh.
 - Official Docker Compose CLI validation confirmed RouterOS/TLS environment forwarding and the read-only secret mount. The full Compose stack was not started on this VM.
-- An external-network client test and OpenVPN Connect mobile import have not been performed. The live TAP tests ran from the acceptance VM on the operator's LAN, using the public VPN hostname.
+- Final mobile acceptance passed: the operator imported the profile into OpenVPN Connect and reported connection from a phone. RouterOS recorded a public caller outside the operator's WAN address, an assigned tunnel address, AES-128-GCM encoding, and `hw-crypto=true` on the active OVPN interface.
+- The operator-requested UDP/AES-128-GCM combination was read back from RouterOS and emitted in a newly downloaded profile. A separate disposable Windows client negotiated the same combination, exchanged packets, and passed revocation/reconnect-rejection checks.
+- The phone fetched a temporary read-only HTTP response through the VPN. The receiver verified the request came from that phone's assigned VPN address and sent 47 bytes successfully. The listener and its narrow temporary firewall rule were removed automatically.
+- The mobile acceptance account was deleted in 1.61 seconds. Its RouterOS PPP secret and active session were confirmed absent, old/new portal access was denied, and a fresh UDP connection with the revoked credentials returned `AUTH_FAILED`.
+- Windows OpenVPN Connect 3.9.0 imported a newly downloaded profile and connected over UDP/AES-128-GCM. RouterOS and Windows agreed on the assigned tunnel address, and tunnel-peer packet exchange passed. Deletion completed in 1.73 seconds; the secret/session disappeared, old/new portal access was denied, and Connect's reconnect reported authentication failure. The temporary profile and saved credentials were removed.
 - Operator hostnames, addresses, identities, credentials, and detailed private logs are excluded from this record.
+
+The v2.9.9 acceptance gates are complete. Historical unchecked v2.9.8 items above describe that earlier checkpoint and do not supersede this record. Each new operator must repeat deployment-specific acceptance with their own configuration.
 
 ## Generic clone configuration
 

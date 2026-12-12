@@ -24,9 +24,11 @@ The public repository should let another operator clone the same app and configu
 - Do not claim production readiness until RouterOS server/pool/profile setup, client profile authentication and connection, account revocation, live status, ARM64 image pull, and production health have been verified.
 - Optional certificate-per-device issuance/revocation is a separate capability and requires its own RouterOS/CRL acceptance.
 
-## Remaining acceptance work
+## Completed acceptance
 
 - v2.9.9 passed real TAP data-plane, session status, deletion, and reconnect-rejection checks in both canary and production. Desktop, phone, and tablet views and validated public/direct-origin readiness were also checked. See the acceptance record for exact evidence and its limits.
-- Complete an external-network client test and an OpenVPN Connect mobile import. The existing real tunnel tests used the public VPN hostname from the operator's LAN.
+- External-network OpenVPN Connect mobile acceptance also passed. RouterOS verified the phone's assigned address, AES-128-GCM encoding, and active hardware crypto over UDP; a read-only HTTP transfer reached the phone through its VPN address. The temporary account was then revoked, its session/PPP secret were confirmed absent, and both portal login and a fresh UDP VPN connection were rejected.
+- The application image is unchanged: profiles use the read-back RouterOS cipher and transport. Operator-selected UDP/AES-128-GCM settings belong in private runtime configuration. Future operators must repeat their own acceptance checks.
+- Windows OpenVPN Connect 3.9.0 also passed profile import, UDP/AES-128-GCM connection, tunnel-peer traffic, and reconnect rejection after revocation. Its disposable profile and saved credentials were removed.
 
 Do not add private production status, domains, router addresses, credentials, certificate material, or other operator-specific evidence to this handoff.
