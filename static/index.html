@@ -139,11 +139,12 @@
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 9l3.5 3.5L13.5 9M3.5 13.5v3h13v-3"/></svg>
               <h2 id="client-profile-title">OpenVPN profile</h2>
             </div>
-            <p class="client-profile-copy">Import the downloaded file into OpenVPN Connect. Enter your VPN username and password when asked.</p>
+            <p class="client-profile-copy">Your username and password are included. Import the file into OpenVPN Connect, then connect. Keep it private: anyone with this file can use your VPN account.</p>
             <button class="primary-button client-profile-download" id="client-profile-download" type="button">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 9l3.5 3.5L13.5 9M3.5 13.5v3h13v-3"/></svg>
               <span>Download profile</span>
             </button>
+            <p class="client-profile-copy"><a href="/api/me/profile" download>Download without saved login</a> for older or third-party clients.</p>
             <p class="client-profile-status" id="client-profile-status" role="status" aria-live="polite"></p>
           </section>
           <section class="client-device-panel" id="client-device-panel" aria-labelledby="client-device-title" hidden>
