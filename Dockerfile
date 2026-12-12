@@ -1,4 +1,4 @@
-FROM rust:1.94-bookworm AS build
+FROM rust:1.94-bookworm@sha256:6ae102bdbf528294bc79ad6e1fae682f6f7c2a6e6621506ba959f9685b308a55 AS build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential ca-certificates cmake perl \
@@ -10,16 +10,19 @@ COPY src ./src
 COPY migrations ./migrations
 COPY static ./static
 
-RUN cargo build --release --locked
+RUN cargo install cargo-auditable --version 0.7.8 --locked \
+    && cargo auditable build --release --locked
 
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ca-certificates openssl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 vpn \
     && useradd --system --uid 10001 --gid vpn --home-dir /data --no-create-home vpn \
-    && install -d -o vpn -g vpn /data /app/static
+    && install -d -o vpn -g vpn /data /app/static \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s '{}' +
 
 WORKDIR /app
 COPY --from=build --chown=vpn:vpn /workspace/target/release/vpn-portal /usr/local/bin/vpn-portal
