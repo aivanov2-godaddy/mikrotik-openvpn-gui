@@ -11,12 +11,14 @@ services:
     image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:fa43d337c056e8a0cf47fe976e4cae499816f3197ba92966cefe78ff513a4b62 # v2.9.8 linux/arm64
     depends_on:
       - redis
+    env_file:
+      - .env
     environment:
       LISTEN_ADDR: ${LISTEN_ADDR:-0.0.0.0:8080}
       DATABASE_URL: ${DATABASE_URL:-sqlite:///data/portal.sqlite?mode=rwc}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       OWNER_EMAIL: ${OWNER_EMAIL:?Set OWNER_EMAIL in .env}
-      OWNER_SETUP_TOKEN: ${OWNER_SETUP_TOKEN:?Set OWNER_SETUP_TOKEN in .env}
+      OWNER_SETUP_TOKEN: ${OWNER_SETUP_TOKEN:-}
       OPENVPN_PUBLIC_HOST: ${OPENVPN_PUBLIC_HOST:?Set OPENVPN_PUBLIC_HOST in .env}
       OPENVPN_SETUP_ENABLED: ${OPENVPN_SETUP_ENABLED:-false}
       OPENVPN_SETUP_PORT: ${OPENVPN_SETUP_PORT:-1194}
@@ -34,6 +36,7 @@ services:
     user: "10001:10001"
     volumes:
       - portal-data:/data
+      - ${PORTAL_SECRETS_DIR:-./secrets}:/run/secrets:ro
 
 volumes:
   portal-data:

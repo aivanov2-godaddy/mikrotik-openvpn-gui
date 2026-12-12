@@ -1,5 +1,6 @@
 /target/
 /data/
+/secrets/
 /coverage/
 *.log
 .env

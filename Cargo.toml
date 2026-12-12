@@ -27,7 +27,7 @@ rustls-webpki = { version = "0.103.17", default-features = false, features = ["a
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "sqlite-bundled", "macros", "migrate"] }
 thiserror = "2"
 time = "0.3"
-tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7.1", features = ["fs", "trace"] }
 tower-sessions = "0.15.0"
 tower-sessions-redis-store = "0.17.0"
