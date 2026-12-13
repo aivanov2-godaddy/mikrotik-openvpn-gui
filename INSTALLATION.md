@@ -29,14 +29,17 @@ Before starting it, edit the app's environment values in **Apps → mikrotik-ope
 | Setting | What to enter |
 | --- | --- |
 | `OWNER_EMAIL` | Your email address for the portal owner login. |
-| `OWNER_SETUP_TOKEN` | A new random one-time setup token, at least 32 characters. Use it only to create the owner login, then remove it from the app environment. |
+| `OWNER_SETUP_TOKEN` or `OWNER_SETUP_TOKEN_FILE` | A new random one-time setup token, at least 32 characters. Prefer the file option with `/run/secrets/owner-setup-token`. Use only one option; after creating the owner login, remove the token from the app environment and delete the file. |
+| `REDIS_URL` | `redis://redis:6379` for the private Redis container. If Redis authentication is configured, use `REDIS_URL_FILE` and a mounted secret file instead. |
 | `OPENVPN_PUBLIC_HOST` | Your public VPN DNS name, matching the RouterOS OpenVPN server certificate. |
 | `ROUTEROS_URL` | The HTTPS URL of the router REST service. Use a name covered by its TLS certificate. |
-| `ROUTEROS_USERNAME` / `ROUTEROS_PASSWORD` | An existing RouterOS identity authorized for the portal's documented REST operations. Do not use or create a full-admin account just for convenience. |
+| `ROUTEROS_USERNAME` / `ROUTEROS_PASSWORD_FILE` | An existing RouterOS identity authorized for the portal's documented REST operations. Prefer a mounted file at `/run/secrets/routeros-password`; set only one password source. Do not use or create a full-admin account just for convenience. |
 | `ROUTEROS_CA_CERT` | In-container path to the RouterOS CA file, if the certificate is signed by a private CA; otherwise leave unset when the router certificate chains to a trusted CA. |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | In-container paths to the portal hostname's full-chain certificate and private key, for example `/run/secrets/portal-fullchain.pem` and `/run/secrets/portal-private-key.pem`. |
 
-Upload those two files with WinBox/WebFig **Files** into the app's named volume directory on the selected app disk: `<app-disk>/apps/mikrotik-openvpn-gui/portal-secrets/`. For example, if the selected disk is `disk1`, the files go under `disk1/apps/mikrotik-openvpn-gui/portal-secrets/`. Keep the private key readable only by the router administrator. The volume is mounted read-only inside the portal container.
+Upload the certificate/key and any secret files with WinBox/WebFig **Files** into the app's named volume directory on the selected app disk: `<app-disk>/apps/mikrotik-openvpn-gui/portal-secrets/`. For example, if the selected disk is `disk1`, files go under `disk1/apps/mikrotik-openvpn-gui/portal-secrets/`. Keep private keys and password files readable only by the router administrator. The volume is mounted read-only inside the portal container. If you choose a `_FILE` option, clear the matching environment value; do not set both.
+
+For default password-based VPN profiles, a candidate custom RouterOS group uses `read,write,rest-api,sensitive`. Avoid adding `policy`, `ftp`, `ssh`, or `reboot`. RouterOS does not provide per-REST-resource permissions, and `sensitive` can reveal other router secrets. The app needs to read a PPP secret's current password to generate a ready-import profile. Verify the group on a separate test router before relying on it; do not change production permissions as part of this install walkthrough.
 
 For a private RouterOS endpoint, set `ROUTEROS_CONNECT_ADDRESS` to its reachable IP while keeping `ROUTEROS_URL` as the certificate-validated HTTPS hostname. This separates routing from TLS identity safely.
 

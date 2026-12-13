@@ -31,6 +31,8 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: Test vulnerability policy
         run: python3 -m unittest discover -s scripts/security -p 'test_*.py'
+      - name: Test private recovery receipt validation
+        run: python3 -m unittest discover -s scripts/recovery -p 'test_*.py'
 
   dependencies:
     name: Audit locked Rust dependencies

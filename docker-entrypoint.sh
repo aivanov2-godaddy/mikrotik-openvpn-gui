@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 umask 077
+ulimit -c 0
 
 if [ -n "${TLS_ENCRYPTED_KEY_FILE:-}" ]; then
     : "${TLS_CERT_FILE:?TLS_CERT_FILE is required with TLS_ENCRYPTED_KEY_FILE}"

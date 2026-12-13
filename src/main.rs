@@ -81,7 +81,7 @@ struct Config {
     tls: Option<TlsSettings>,
     database_url: String,
     database_path: PathBuf,
-    redis_url: String,
+    redis_url: Zeroizing<String>,
     owner_email: String,
     openvpn_public_host: String,
     setup_token: Option<Zeroizing<String>>,
@@ -133,8 +133,12 @@ enum ConfigError {
     RedisUnavailable,
     #[error("OWNER_SETUP_TOKEN must contain at least 32 characters")]
     SetupTokenTooShort,
-    #[error("ROUTEROS_URL, ROUTEROS_USERNAME, and ROUTEROS_PASSWORD must be set together")]
+    #[error(
+        "ROUTEROS_URL, ROUTEROS_USERNAME, and one RouterOS password source must be set together"
+    )]
     RouterOsConfigurationIncomplete,
+    #[error("A configured secret file must contain a readable, non-empty UTF-8 value")]
+    SecretFileInvalid,
     #[error("ROUTEROS_URL must be an HTTPS origin or /rest URL without embedded credentials")]
     RouterOsUrlInvalid,
     #[error("ROUTEROS_CONNECT_ADDRESS must be an IP address")]
@@ -175,7 +179,18 @@ impl Config {
         let database_path =
             database_file_path(&database_url).ok_or(ConfigError::InvalidDatabaseUrl)?;
 
-        let redis_url = env::var("REDIS_URL").map_err(|_| ConfigError::InvalidRedisUrl)?;
+        let redis_url_env = optional_env("REDIS_URL");
+        let redis_url_file = optional_env("REDIS_URL_FILE");
+        if redis_url_env.is_some() && redis_url_file.is_some() {
+            return Err(ConfigError::InvalidRedisUrl);
+        }
+        let redis_url = match redis_url_file {
+            Some(path) => read_secret_file(PathBuf::from(path).as_path())
+                .map_err(|_| ConfigError::InvalidRedisUrl)?,
+            None => redis_url_env
+                .map(Zeroizing::new)
+                .ok_or(ConfigError::InvalidRedisUrl)?,
+        };
         if !(redis_url.starts_with("redis://") || redis_url.starts_with("rediss://")) {
             return Err(ConfigError::InvalidRedisUrl);
         }
@@ -191,20 +206,36 @@ impl Config {
             .and_then(|value| parse_openvpn_public_host(&value))
             .ok_or(ConfigError::OpenVpnPublicHostInvalid)?;
 
-        let setup_token = env::var("OWNER_SETUP_TOKEN")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .map(Zeroizing::new);
+        let setup_token_env = optional_env("OWNER_SETUP_TOKEN");
+        let setup_token_file = optional_env("OWNER_SETUP_TOKEN_FILE");
+        if setup_token_env.is_some() && setup_token_file.is_some() {
+            return Err(ConfigError::SetupTokenTooShort);
+        }
+        let setup_token = match setup_token_file {
+            Some(path) => Some(
+                read_secret_file(PathBuf::from(path).as_path())
+                    .map_err(|_| ConfigError::SetupTokenTooShort)?,
+            ),
+            None => setup_token_env.map(Zeroizing::new),
+        };
         if setup_token.as_ref().is_some_and(|value| value.len() < 32) {
             return Err(ConfigError::SetupTokenTooShort);
         }
 
         let routeros_url = optional_env("ROUTEROS_URL");
         let routeros_username = optional_env("ROUTEROS_USERNAME");
-        let routeros_password = env::var("ROUTEROS_PASSWORD")
+        let routeros_password_env = env::var("ROUTEROS_PASSWORD")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .map(Zeroizing::new);
+        let routeros_password_file = optional_env("ROUTEROS_PASSWORD_FILE");
+        if routeros_password_env.is_some() && routeros_password_file.is_some() {
+            return Err(ConfigError::RouterOsConfigurationIncomplete);
+        }
+        let routeros_password = match routeros_password_file {
+            Some(path) => Some(read_secret_file(PathBuf::from(path).as_path())?),
+            None => routeros_password_env,
+        };
         let ca_certificate_path = optional_env("ROUTEROS_CA_CERT").map(PathBuf::from);
         let connect_address = optional_env("ROUTEROS_CONNECT_ADDRESS")
             .map(|value| {
@@ -313,6 +344,23 @@ fn optional_env(name: &str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+fn read_secret_file(path: &std::path::Path) -> Result<Zeroizing<String>, ConfigError> {
+    let mut contents =
+        Zeroizing::new(std::fs::read(path).map_err(|_| ConfigError::SecretFileInvalid)?);
+    if contents.ends_with(b"\r\n") {
+        let length = contents.len();
+        contents.truncate(length - 2);
+    } else if contents.ends_with(b"\n") {
+        let length = contents.len();
+        contents.truncate(length - 1);
+    }
+    let value = std::str::from_utf8(&contents).map_err(|_| ConfigError::SecretFileInvalid)?;
+    if value.is_empty() || value.contains('\0') || value.contains('\n') || value.contains('\r') {
+        return Err(ConfigError::SecretFileInvalid);
+    }
+    Ok(Zeroizing::new(value.to_owned()))
 }
 
 fn parse_wan_interface(value: Option<&str>) -> Result<Option<String>, ConfigError> {
@@ -4691,8 +4739,8 @@ mod tests {
     use super::{
         AppState, ConfigError, CreateVpnUserRequest, RouterOsClient, TEST_OWNER_EMAIL, app,
         hash_password, login_attempt_limit_exceeded, login_attempt_ttl_needed,
-        login_rate_limit_key, login_source_rate_limit_key, new_csrf_token, tls_settings,
-        validate_vpn_user_request,
+        login_rate_limit_key, login_source_rate_limit_key, new_csrf_token, read_secret_file,
+        tls_settings, validate_vpn_user_request,
     };
     use reqwest::Url;
     use std::{
@@ -4749,6 +4797,44 @@ mod tests {
             .unwrap();
         assert_eq!(tls.certificate_path, std::path::PathBuf::from("chain.pem"));
         assert_eq!(tls.private_key_path, std::path::PathBuf::from("key.pem"));
+    }
+
+    #[test]
+    fn secret_file_accepts_one_terminal_line_ending_and_preserves_spaces() {
+        let path = std::env::temp_dir().join(format!(
+            "mikrotik-openvpn-secret-{}.txt",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, b"  test secret  \r\n").unwrap();
+
+        let secret = read_secret_file(&path).unwrap();
+        assert_eq!(secret.as_str(), "  test secret  ");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn secret_file_rejects_missing_empty_and_multiline_values() {
+        let missing = std::env::temp_dir().join(format!(
+            "mikrotik-openvpn-secret-missing-{}.txt",
+            uuid::Uuid::new_v4()
+        ));
+        assert!(matches!(
+            read_secret_file(&missing),
+            Err(ConfigError::SecretFileInvalid)
+        ));
+
+        let path = std::env::temp_dir().join(format!(
+            "mikrotik-openvpn-secret-invalid-{}.txt",
+            uuid::Uuid::new_v4()
+        ));
+        for value in [b"".as_slice(), b"one\ntwo", b"one\0two"] {
+            std::fs::write(&path, value).unwrap();
+            assert!(matches!(
+                read_secret_file(&path),
+                Err(ConfigError::SecretFileInvalid)
+            ));
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]

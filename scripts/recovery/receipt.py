@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Create or verify a non-sensitive manifest for a private recovery bundle."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import sys
+import tempfile
+
+
+REQUIRED_ROLES = {
+    "routeros_backup",
+    "routeros_export",
+    "routeros_certificates",
+    "portal_sqlite",
+}
+OPTIONAL_ROLES = {"portal_profile_key"}
+ROLES = REQUIRED_ROLES | OPTIONAL_ROLES
+IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+REVISION = re.compile(r"[0-9a-f]{40,64}\Z")
+TARGET_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}\Z")
+ROUTEROS_VERSION = re.compile(r"[0-9][A-Za-z0-9.+_-]{0,63}\Z")
+
+
+class ReceiptError(ValueError):
+    """Invalid input or recovery bundle; messages never include file contents."""
+
+
+def _safe_regular_file(path: Path) -> os.stat_result:
+    try:
+        info = path.lstat()
+    except OSError as error:
+        raise ReceiptError("a listed artifact is missing or unreadable") from error
+    if not stat.S_ISREG(info.st_mode):
+        raise ReceiptError("recovery bundles may contain regular files only")
+    return info
+
+
+def _hash_file(path: Path) -> dict[str, int | str]:
+    original = _safe_regular_file(path)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        raise ReceiptError("an artifact could not be opened safely") from error
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with os.fdopen(descriptor, "rb", closefd=True) as artifact:
+            opened = os.fstat(artifact.fileno())
+            if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (original.st_dev, original.st_ino):
+                raise ReceiptError("an artifact changed while it was being inventoried")
+            for block in iter(lambda: artifact.read(1024 * 1024), b""):
+                digest.update(block)
+                size += len(block)
+            completed = os.fstat(artifact.fileno())
+        if size != opened.st_size or (completed.st_size, completed.st_mtime_ns) != (opened.st_size, opened.st_mtime_ns):
+            raise ReceiptError("an artifact changed while it was being hashed")
+    except OSError as error:
+        raise ReceiptError("an artifact could not be read completely") from error
+    return {"bytes": size, "sha256": digest.hexdigest()}
+
+
+def _inventory(bundle: Path) -> list[dict[str, int | str]]:
+    if bundle.is_symlink() or not bundle.is_dir():
+        raise ReceiptError("bundle path must be a real directory")
+    items: list[dict[str, int | str]] = []
+    for root, dirs, files in os.walk(bundle, followlinks=False):
+        current = Path(root)
+        for directory in list(dirs):
+            candidate = current / directory
+            if candidate.is_symlink():
+                raise ReceiptError("recovery bundles may not contain symbolic links")
+        dirs.sort()
+        for name in sorted(files):
+            candidate = current / name
+            relative = candidate.relative_to(bundle).as_posix()
+            if relative == "receipt.json":
+                continue
+            if candidate.is_symlink():
+                raise ReceiptError("recovery bundles may not contain symbolic links")
+            if PurePosixPath(relative).is_absolute() or ".." in PurePosixPath(relative).parts:
+                raise ReceiptError("bundle contains an unsafe path")
+            if any(marker in name.lower() for marker in (".partial", ".part", ".tmp", ".download")):
+                raise ReceiptError("bundle contains an unfinished transfer file")
+            items.append({"path": relative, **_hash_file(candidate)})
+    if not items:
+        raise ReceiptError("recovery bundle is empty")
+    return items
+
+
+def _artifact_map(values: list[str], bundle: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for item in values:
+        role, separator, relative = item.partition("=")
+        path = PurePosixPath(relative)
+        if not separator or role not in ROLES or role in result:
+            raise ReceiptError("artifact roles must be unique known names")
+        if not relative or path.is_absolute() or ".." in path.parts or "\\" in relative:
+            raise ReceiptError("artifact paths must be relative bundle paths")
+        _safe_regular_file(bundle.joinpath(*path.parts))
+        result[role] = path.as_posix()
+    if len(set(result.values())) != len(result):
+        raise ReceiptError("artifact roles must point to separate files")
+    if not REQUIRED_ROLES.issubset(result):
+        raise ReceiptError("bundle must label RouterOS backup/export/certificates and portal SQLite")
+    return dict(sorted(result.items()))
+
+
+def _metadata(args: argparse.Namespace) -> dict[str, str]:
+    try:
+        ipaddress.ip_address(args.target_label)
+    except ValueError:
+        pass
+    else:
+        raise ReceiptError("target label must be a local alias, not an address")
+    if not TARGET_LABEL.fullmatch(args.target_label):
+        raise ReceiptError("target label must be a short local alias using letters, digits, _ or -")
+    if not args.board_name or len(args.board_name) > 64 or any(ord(c) < 32 for c in args.board_name):
+        raise ReceiptError("board name is invalid")
+    if not ROUTEROS_VERSION.fullmatch(args.routeros_version):
+        raise ReceiptError("RouterOS version is invalid")
+    if not IMAGE_DIGEST.fullmatch(args.portal_image_digest):
+        raise ReceiptError("portal image must be an immutable SHA-256 digest")
+    if not REVISION.fullmatch(args.source_revision):
+        raise ReceiptError("source revision must be a full Git object ID")
+    return {
+        "target_label": args.target_label,
+        "board_name": args.board_name,
+        "architecture": args.architecture,
+        "routeros_version": args.routeros_version,
+        "portal_image_digest": args.portal_image_digest,
+        "source_revision": args.source_revision,
+    }
+
+
+def _parse_utc(value: str, label: str) -> dt.datetime:
+    try:
+        parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as error:
+        raise ReceiptError(f"{label} must be an ISO-8601 UTC timestamp") from error
+    if parsed.tzinfo is None or parsed.utcoffset() != dt.timedelta(0):
+        raise ReceiptError(f"{label} must be an ISO-8601 UTC timestamp")
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def _write_exclusive(path: Path, data: bytes) -> None:
+    resolved_parent = path.parent.resolve()
+    if path.name != "receipt.json" or any(
+        (ancestor / ".git").exists() for ancestor in (resolved_parent, *resolved_parent.parents)
+    ):
+        # Recovery evidence and private bundles must never be written into a
+        # repository working tree, even when a subdirectory is gitignored.
+        raise ReceiptError("receipt must be written inside a private recovery bundle")
+    descriptor = -1
+    try:
+        descriptor = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+            0o600,
+        )
+        with os.fdopen(descriptor, "wb", closefd=True) as output:
+            descriptor = -1
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+    except FileExistsError as error:
+        raise ReceiptError("receipt already exists; choose a fresh bundle name") from error
+    except OSError as error:
+        raise ReceiptError("receipt could not be written completely") from error
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
+def create(args: argparse.Namespace) -> dict[str, object]:
+    bundle = Path(args.bundle)
+    metadata = _metadata(args)
+    captured = _parse_utc(args.captured_utc, "backup capture time")
+    if captured > dt.datetime.now(dt.timezone.utc):
+        raise ReceiptError("backup capture time is in the future")
+    artifacts = _artifact_map(args.artifact, bundle)
+    inventory = _inventory(bundle)
+    if "portal_profile_key" in artifacts and not args.profile_key_required:
+        raise ReceiptError("profile-key artifact requires --profile-key-required")
+    if args.profile_key_required and "portal_profile_key" not in artifacts:
+        raise ReceiptError("enabled profile encryption requires a labelled key artifact")
+    listed_paths = {item["path"] for item in inventory}
+    if not set(artifacts.values()).issubset(listed_paths):
+        raise ReceiptError("a labelled artifact is missing from the bundle")
+    receipt = {
+        "format": "mikrotik-openvpn-gui-recovery-receipt-v1",
+        "created_utc": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "captured_utc": captured.isoformat(),
+        "metadata": metadata,
+        "profile_key_required": args.profile_key_required,
+        "artifacts": artifacts,
+        "files": inventory,
+    }
+    output = json.dumps(receipt, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+    _write_exclusive(bundle / "receipt.json", output)
+    return {"result": "created", "files": len(inventory), "receipt": "receipt.json"}
+
+
+def verify(args: argparse.Namespace) -> dict[str, object]:
+    bundle = Path(args.bundle)
+    metadata_expected = _metadata(args)
+    receipt_path = bundle / "receipt.json"
+    _safe_regular_file(receipt_path)
+    try:
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ReceiptError("receipt is missing or invalid JSON") from error
+    if receipt.get("format") != "mikrotik-openvpn-gui-recovery-receipt-v1":
+        raise ReceiptError("receipt format is unsupported")
+    try:
+        created = dt.datetime.fromisoformat(receipt["created_utc"])
+        captured = _parse_utc(receipt["captured_utc"], "backup capture time")
+    except (KeyError, TypeError, ValueError) as error:
+        raise ReceiptError("receipt creation time is invalid") from error
+    now = dt.datetime.now(dt.timezone.utc)
+    if (
+        created.tzinfo is None
+        or created > now
+        or captured > now
+        or (now - captured) > dt.timedelta(hours=args.max_age_hours)
+    ):
+        raise ReceiptError("receipt is stale or has a future timestamp")
+    if receipt.get("metadata") != metadata_expected:
+        raise ReceiptError("receipt target, RouterOS version, source, or image does not match expected values")
+    if bool(receipt.get("profile_key_required")) != args.profile_key_required:
+        raise ReceiptError("profile-key recovery requirement does not match")
+    artifacts = receipt.get("artifacts")
+    if not isinstance(artifacts, dict) or not REQUIRED_ROLES.issubset(artifacts):
+        raise ReceiptError("receipt does not identify all required artifact classes")
+    if args.profile_key_required and "portal_profile_key" not in artifacts:
+        raise ReceiptError("receipt is missing the required profile-encryption key")
+    if not set(artifacts).issubset(ROLES):
+        raise ReceiptError("receipt contains an unknown artifact role")
+    actual = _inventory(bundle)
+    if actual != receipt.get("files"):
+        raise ReceiptError("artifact inventory differs from the receipt")
+    paths = {item["path"] for item in actual}
+    if not set(artifacts.values()).issubset(paths):
+        raise ReceiptError("a required artifact is missing")
+    return {"result": "verified", "files": len(actual), "receipt": "receipt.json"}
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(description=__doc__)
+    commands = root.add_subparsers(dest="command", required=True)
+    for name in ("create", "verify"):
+        command = commands.add_parser(name)
+        command.add_argument("--bundle", required=True, type=Path)
+        command.add_argument("--target-label", required=True)
+        command.add_argument("--board-name", required=True)
+        command.add_argument("--architecture", choices=("arm64", "arm", "x86_64"), required=True)
+        command.add_argument("--routeros-version", required=True)
+        command.add_argument("--portal-image-digest", required=True)
+        command.add_argument("--source-revision", required=True)
+        command.add_argument("--profile-key-required", action="store_true")
+        if name == "verify":
+            command.add_argument("--max-age-hours", type=int, default=24)
+        if name == "create":
+            command.add_argument("--captured-utc", required=True, help="UTC time RouterOS created the backup")
+            command.add_argument("--artifact", action="append", default=[], metavar="ROLE=PATH")
+    return root
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        result = create(args) if args.command == "create" else verify(args)
+    except ReceiptError as error:
+        print(json.dumps({"result": "rejected", "reason": str(error)}))
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
