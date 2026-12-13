@@ -13,7 +13,7 @@
         - "6379"
       restart: unless-stopped
     portal:
-      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:b5901ca1a033fb821e252b1137544b668fe292383b4fca3f94702c43e43ec3a1 # v2.9.13 linux/arm64
+      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:001ecc9c652b328f5d5f54747fde579c5c39fcae77abdcdbb0b9ba3534de9515 # v2.9.14 linux/arm64
       container_name: mikrotik-openvpn-gui
       depends_on:
         - redis
