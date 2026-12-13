@@ -679,6 +679,9 @@ body { font-size: 18px; }
 .statusbar-item { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .statusbar-identity { white-space: normal; overflow-wrap: anywhere; }
 .statusbar-metric-label { color: #c1cdd5; font-weight: 600; }
+.statusbar-wan { max-width: 100%; flex-wrap: wrap; row-gap: 2px; white-space: normal; }
+.statusbar-wan .statusbar-metric-label { white-space: nowrap; }
+.statusbar-wan-reading { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .statusbar-brand { display: none; }
   #footer-status-copy { justify-content: flex-start; gap: 8px 14px; }
