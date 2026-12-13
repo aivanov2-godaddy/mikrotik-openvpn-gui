@@ -260,19 +260,21 @@ body::before {
   inset: -28%;
   pointer-events: none;
   content: "";
-  background:
-    radial-gradient(ellipse at 50% 45%, #07152fe0 0 12%, transparent 39%),
-    radial-gradient(ellipse at 23% 55%, #13c6c87a 0, transparent 38%),
-    radial-gradient(ellipse at 76% 38%, #1379ec80 0, transparent 42%),
-    radial-gradient(ellipse at 55% 78%, #1ab1df55 0, transparent 39%);
-  filter: blur(38px) saturate(1.2);
-  opacity: .9;
-  transform: translate3d(-4%, 3%, 0) rotate(-5deg);
-  animation: ocean-haze-drift 16s ease-in-out infinite alternate;
+  background-image:
+    radial-gradient(circle, #53c8f2 0 1.4px, transparent 2px),
+    linear-gradient(30deg, transparent 49.5%, #46c1e139 50%, transparent 50.5%),
+    linear-gradient(150deg, transparent 49.5%, #46c1e12e 50%, transparent 50.5%),
+    radial-gradient(ellipse at 50% 48%, #15415a38 0, transparent 68%);
+  background-size: 94px 82px, 94px 82px, 94px 82px, 100% 100%;
+  background-position: center, center, center, center;
+  mask-image: radial-gradient(ellipse at 50% 50%, #000 8%, transparent 76%);
+  opacity: .34;
+  transform: translate3d(-2%, 1%, 0);
+  animation: signal-mesh-drift 8s linear infinite alternate;
   will-change: transform;
 }
-@keyframes ocean-haze-drift {
-  to { transform: translate3d(5%, -4%, 0) rotate(6deg) scale(1.08); }
+@keyframes signal-mesh-drift {
+  to { transform: translate3d(2%, -1%, 0); }
 }
 
 .topbar {
