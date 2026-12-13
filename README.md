@@ -1,10 +1,3 @@
-<table>
-  <tr>
-    <th><a href="README.md">README</a></th>
-    <th><a href="INSTALLATION.md">Installation →</a></th>
-  </tr>
-</table>
-
 # MikroTik OpenVPN Portal
 
 
