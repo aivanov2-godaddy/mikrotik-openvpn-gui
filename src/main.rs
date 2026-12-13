@@ -29,7 +29,9 @@ use tower_sessions::{Expiry, Session, SessionManagerLayer, SessionStore, cookie:
 use tower_sessions_redis_store::{
     RedisStore,
     fred::interfaces::{ClientLike, KeysInterface},
-    fred::prelude::{Config as RedisConfig, PerformanceConfig, Pool},
+    fred::prelude::{
+        Config as RedisConfig, ConnectionConfig, PerformanceConfig, Pool, ReconnectPolicy,
+    },
 };
 use tracing_subscriber::EnvFilter;
 use zeroize::Zeroizing;
@@ -102,6 +104,7 @@ struct RouterOsSettings {
     password: Zeroizing<String>,
     ca_certificate_path: Option<PathBuf>,
     connect_address: Option<IpAddr>,
+    wan_interface: Option<String>,
 }
 
 struct RouterOsClient {
@@ -109,6 +112,7 @@ struct RouterOsClient {
     username: String,
     password: Zeroizing<String>,
     http: HttpClient,
+    wan_interface: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -135,6 +139,10 @@ enum ConfigError {
     RouterOsUrlInvalid,
     #[error("ROUTEROS_CONNECT_ADDRESS must be an IP address")]
     RouterOsConnectAddressInvalid,
+    #[error(
+        "ROUTEROS_WAN_INTERFACE must be an interface name up to 255 bytes without control characters"
+    )]
+    RouterOsWanInterfaceInvalid,
     #[error("ROUTEROS_CA_CERT could not be loaded as a PEM certificate")]
     RouterOsCaCertificateInvalid,
     #[error("RouterOS HTTPS client could not be initialized")]
@@ -204,13 +212,19 @@ impl Config {
                     .ok_or(ConfigError::RouterOsConnectAddressInvalid)
             })
             .transpose()?;
+        let wan_interface =
+            parse_wan_interface(env::var("ROUTEROS_WAN_INTERFACE").ok().as_deref())?;
         let profile_encryption_key_file =
             optional_env("PROFILE_ENCRYPTION_KEY_FILE").map(PathBuf::from);
         let device_lifecycle_enabled =
             parse_optional_env_bool(optional_env("ROUTEROS_DEVICE_LIFECYCLE_ENABLED").as_deref())
                 .ok_or(ConfigError::DeviceLifecycleFlagInvalid)?;
         let routeros = match (routeros_url, routeros_username, routeros_password) {
-            (None, None, None) if ca_certificate_path.is_none() && connect_address.is_none() => {
+            (None, None, None)
+                if ca_certificate_path.is_none()
+                    && connect_address.is_none()
+                    && wan_interface.is_none() =>
+            {
                 None
             }
             (Some(url), Some(username), Some(password)) => Some(RouterOsSettings {
@@ -219,6 +233,7 @@ impl Config {
                 password,
                 ca_certificate_path,
                 connect_address,
+                wan_interface,
             }),
             _ => return Err(ConfigError::RouterOsConfigurationIncomplete),
         };
@@ -298,6 +313,20 @@ fn optional_env(name: &str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+fn parse_wan_interface(value: Option<&str>) -> Result<Option<String>, ConfigError> {
+    match value {
+        None => Ok(None),
+        Some(value) if value.len() > 255 || value.chars().any(char::is_control) => {
+            Err(ConfigError::RouterOsWanInterfaceInvalid)
+        }
+        Some(value) if value.trim().is_empty() => Ok(None),
+        Some(value) => {
+            // Interface names are exact identifiers; retain spaces and symbols.
+            Ok(Some(value.to_owned()))
+        }
+    }
 }
 
 fn parse_optional_env_bool(value: Option<&str>) -> Option<bool> {
@@ -503,6 +532,24 @@ struct RouterDevice {
     cpu_usage_percent: Option<u8>,
     memory_used_bytes: Option<u64>,
     memory_total_bytes: Option<u64>,
+    // Decimal strings preserve all 64 bits for browser formatting.
+    wan_tx_bytes: Option<String>,
+    wan_rx_bytes: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RouterInterfaceCounters {
+    name: Option<String>,
+    #[serde(rename = "tx-byte")]
+    tx_bytes: Option<String>,
+    #[serde(rename = "rx-byte")]
+    rx_bytes: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct WanByteCounters {
+    tx_bytes: Option<u64>,
+    rx_bytes: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -3296,14 +3343,7 @@ async fn build_state(
 
     let redis_config =
         RedisConfig::from_url(&config.redis_url).map_err(|_| ConfigError::InvalidRedisConfig)?;
-    let redis = Pool::new(
-        redis_config,
-        Some(redis_performance_config()),
-        None,
-        None,
-        6,
-    )
-    .map_err(|_| ConfigError::InvalidRedisConfig)?;
+    let redis = redis_pool(redis_config, 6).map_err(|_| ConfigError::InvalidRedisConfig)?;
     let _redis_connection = redis.connect();
     redis
         .wait_for_connect()
@@ -3350,6 +3390,27 @@ fn redis_performance_config() -> PerformanceConfig {
         default_command_timeout: Duration::from_secs(5),
         ..PerformanceConfig::default()
     }
+}
+
+fn redis_pool(
+    config: RedisConfig,
+    size: usize,
+) -> Result<Pool, tower_sessions_redis_store::fred::error::Error> {
+    // A disconnected connection must keep retrying after startup. Every
+    // command still has its own five-second deadline while Redis is absent.
+    let mut reconnect = ReconnectPolicy::new_exponential(0, 250, 3000, 2);
+    reconnect.set_jitter(100);
+    let connection = ConnectionConfig {
+        max_command_buffer_len: 256,
+        ..ConnectionConfig::default()
+    };
+    Pool::new(
+        config,
+        Some(redis_performance_config()),
+        Some(connection),
+        Some(reconnect),
+        size,
+    )
 }
 
 async fn read_bounded_routeros_body(
@@ -3406,6 +3467,7 @@ impl RouterOsClient {
             username: settings.username.clone(),
             password: settings.password.clone(),
             http,
+            wan_interface: settings.wan_interface.clone(),
         })
     }
 
@@ -3679,8 +3741,29 @@ impl RouterOsClient {
         }
     }
 
+    async fn read_wan_counters(&self) -> Option<WanByteCounters> {
+        let interface = self.wan_interface.as_deref()?;
+        let url = self.base_url.join("interface").ok()?;
+        let response = self
+            .http
+            .get(url)
+            .basic_auth(&self.username, Some(self.password.as_str()))
+            .query(&[(".proplist", "name,tx-byte,rx-byte"), ("name", interface)])
+            .header(header::ACCEPT, "application/json")
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let bytes = read_bounded_routeros_body(response, 64 * 1024).await.ok()?;
+        let records = serde_json::from_slice::<Vec<RouterInterfaceCounters>>(&bytes).ok()?;
+        project_wan_counters(records, interface)
+    }
+
     async fn read_inventory(&self) -> Result<RouterInventoryResponse, ()> {
-        let (resource, servers, sessions, users, certificate_settings) = tokio::try_join!(
+        let (resource, servers, sessions, users, certificate_settings, wan_counters) = tokio::try_join!(
             self.get_single_json::<RouterResource>(
                 "system/resource",
                 "board-name,architecture-name,version,uptime,cpu-load,free-memory,total-memory"
@@ -3698,6 +3781,7 @@ impl RouterOsClient {
                 "certificate/settings",
                 "crl-use,crl-download"
             ),
+            async { Ok::<_, ()>(self.read_wan_counters().await) },
         )?;
         // HTTP CRL serving is a separate RouterOS webserver setting. Treat it
         // as best-effort so an older or restricted RouterOS REST identity does
@@ -3706,14 +3790,19 @@ impl RouterOsClient {
             .get_json::<serde_json::Value>("ip/service/webserver", "crl-plain")
             .await
             .ok();
-        map_router_inventory(
+        let mut inventory = map_router_inventory(
             vec![resource],
             servers,
             sessions,
             users,
             vec![certificate_settings],
             webserver_settings,
-        )
+        )?;
+        if let Some(counters) = wan_counters {
+            inventory.router.wan_tx_bytes = counters.tx_bytes.map(|value| value.to_string());
+            inventory.router.wan_rx_bytes = counters.rx_bytes.map(|value| value.to_string());
+        }
+        Ok(inventory)
     }
 }
 
@@ -4375,7 +4464,32 @@ fn project_router_device(resource: RouterResource) -> RouterDevice {
         cpu_usage_percent,
         memory_used_bytes: memory.map(|(used, _)| used),
         memory_total_bytes: memory.map(|(_, total)| total),
+        wan_tx_bytes: None,
+        wan_rx_bytes: None,
     }
+}
+
+fn parse_byte_counter(value: Option<&str>) -> Option<u64> {
+    let value = value
+        .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))?;
+    value.parse().ok()
+}
+
+fn project_wan_counters(
+    records: Vec<RouterInterfaceCounters>,
+    interface: &str,
+) -> Option<WanByteCounters> {
+    let mut matching = records
+        .into_iter()
+        .filter(|record| record.name.as_deref() == Some(interface));
+    let record = matching.next()?;
+    if matching.next().is_some() {
+        return None;
+    }
+    Some(WanByteCounters {
+        tx_bytes: parse_byte_counter(record.tx_bytes.as_deref()),
+        rx_bytes: parse_byte_counter(record.rx_bytes.as_deref()),
+    })
 }
 
 fn map_router_inventory(
@@ -4677,6 +4791,9 @@ mod tests {
         pending_active_deletes: Arc<Mutex<HashMap<String, usize>>>,
         active_read_delay: Arc<Mutex<std::time::Duration>>,
         resource_reads: Arc<AtomicUsize>,
+        interface_counters: Arc<Mutex<Vec<serde_json::Value>>>,
+        interface_queries: Arc<Mutex<Vec<String>>>,
+        interface_forbidden: Arc<AtomicBool>,
     }
 
     #[derive(Default)]
@@ -4993,6 +5110,7 @@ mod tests {
             base_url: Url::parse(&format!("http://{address}/rest/")).unwrap(),
             username: "local-test".to_owned(),
             password: Zeroizing::new(test_credential()),
+            wan_interface: None,
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(8))
                 .build()
@@ -5167,6 +5285,21 @@ mod tests {
         axum::Json(json!({"board-name":"RB5009"}))
     }
 
+    async fn mock_interface_counters(
+        State(state): State<MockRouterState>,
+        request: Request<Body>,
+    ) -> Response {
+        state
+            .interface_queries
+            .lock()
+            .await
+            .push(request.uri().query().unwrap_or_default().to_owned());
+        if state.interface_forbidden.load(Ordering::SeqCst) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        axum::Json(state.interface_counters.lock().await.clone()).into_response()
+    }
+
     async fn mock_list_certificate_settings(
         State(state): State<MockRouterState>,
     ) -> impl IntoResponse {
@@ -5320,6 +5453,7 @@ mod tests {
             .route("/rest/ip/address", get(mock_list_setup_addresses))
             .route("/rest/ip/route", get(mock_list_setup_routes))
             .route("/rest/system/resource", get(mock_system_resource))
+            .route("/rest/interface", get(mock_interface_counters))
             .route(
                 "/rest/certificate/settings",
                 get(mock_list_certificate_settings),
@@ -5347,6 +5481,7 @@ mod tests {
             base_url: Url::parse(&format!("http://{address}/rest/")).unwrap(),
             username: "test-router-user".to_owned(),
             password: Zeroizing::new("test-router-password".to_owned()),
+            wan_interface: None,
             http: reqwest::Client::builder()
                 .https_only(false)
                 .build()
@@ -7242,8 +7377,7 @@ mod tests {
     async fn stalled_redis_commands_and_readiness_finish_with_finite_deadlines() {
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
         use tower_sessions_redis_store::fred::{
-            interfaces::ClientLike,
-            prelude::{Config as RedisConfig, Pool},
+            interfaces::ClientLike, prelude::Config as RedisConfig,
         };
 
         let performance = super::redis_performance_config();
@@ -7304,11 +7438,8 @@ mod tests {
                     .unwrap();
             }
         });
-        let redis = Pool::new(
+        let redis = super::redis_pool(
             RedisConfig::from_url(&format!("redis://{address}")).unwrap(),
-            Some(performance),
-            None,
-            None,
             1,
         )
         .unwrap();
@@ -7375,25 +7506,20 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires an explicitly provisioned isolated Redis at TEST_REDIS_URL"]
-    async fn redis_integration_success_keeps_peer_budget_and_logout_revokes_cookie() {
+    async fn redis_integration_login_limits_sessions_recover_after_all_pool_connections_are_killed()
+    {
         use tower_sessions_redis_store::{
             RedisStore,
             fred::{
                 interfaces::{ClientLike, KeysInterface},
-                prelude::{Config as RedisConfig, Pool},
+                prelude::Config as RedisConfig,
+                types::{ClusterHash, CustomCommand},
             },
         };
 
         let redis_url = std::env::var("TEST_REDIS_URL")
             .expect("provision an isolated test Redis and set TEST_REDIS_URL explicitly");
-        let redis = Pool::new(
-            RedisConfig::from_url(&redis_url).unwrap(),
-            Some(super::redis_performance_config()),
-            None,
-            None,
-            2,
-        )
-        .unwrap();
+        let redis = super::redis_pool(RedisConfig::from_url(&redis_url).unwrap(), 2).unwrap();
         let connection = redis.connect();
         tokio::time::timeout(std::time::Duration::from_secs(5), redis.wait_for_connect())
             .await
@@ -7507,6 +7633,96 @@ mod tests {
             None
         );
 
+        // Kill only this fixture's exact pooled connection IDs from a distinct
+        // control connection. Keeping any subject connection alive would let
+        // prefer_connected mask a missing reconnect policy.
+        let client_command = || CustomCommand::new("CLIENT", ClusterHash::Random, false);
+        let mut original_ids = Vec::new();
+        for client in redis.clients() {
+            original_ids.push(
+                client
+                    .custom::<i64, _>(client_command(), vec!["ID"])
+                    .await
+                    .unwrap(),
+            );
+        }
+        assert_eq!(original_ids.len(), 2);
+        assert_ne!(original_ids[0], original_ids[1]);
+        let control = super::redis_pool(RedisConfig::from_url(&redis_url).unwrap(), 1).unwrap();
+        let control_connection = control.connect();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            control.wait_for_connect(),
+        )
+        .await
+        .expect("isolated Redis control connection timed out")
+        .unwrap();
+        let control_id = control
+            .custom::<i64, _>(client_command(), vec!["ID"])
+            .await
+            .unwrap();
+        assert!(!original_ids.contains(&control_id));
+        for id in &original_ids {
+            let killed = control
+                .custom::<i64, _>(
+                    client_command(),
+                    vec![
+                        "KILL".to_owned(),
+                        "ID".to_owned(),
+                        id.to_string(),
+                        "SKIPME".to_owned(),
+                        "yes".to_owned(),
+                    ],
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                killed, 1,
+                "every original subject connection must be dropped"
+            );
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let mut reconnected_ids = Vec::new();
+                for client in redis.clients() {
+                    if let Ok(id) = client.custom::<i64, _>(client_command(), vec!["ID"]).await {
+                        reconnected_ids.push(id);
+                    }
+                }
+                if reconnected_ids.len() == original_ids.len()
+                    && reconnected_ids.iter().all(|id| !original_ids.contains(id))
+                    && matches!(redis.ping::<String>(None).await, Ok(value) if value == "PONG")
+                {
+                    // This is the original Router/AppState/RedisStore and the
+                    // original browser cookie; no application or pool rebuild.
+                    let response = app
+                        .clone()
+                        .oneshot(
+                            Request::builder()
+                                .uri("/api/session")
+                                .header(header::COOKIE, &cookie)
+                                .body(Body::empty())
+                                .unwrap(),
+                        )
+                        .await
+                        .unwrap();
+                    assert_eq!(response.status(), StatusCode::OK);
+                    let session: serde_json::Value = serde_json::from_slice(
+                        &to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(session["authenticated"], true);
+                    assert_eq!(session["role"], "owner");
+                    assert_eq!(session["user_id"], identity);
+                    assert_eq!(session["csrf_token"], csrf);
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("the same pool and authenticated session must recover after socket loss");
+
         let limited = app.clone().oneshot(
             Request::builder().method("POST").uri("/api/session")
                 .extension(ConnectInfo(peer)).header(header::CONTENT_TYPE, "application/json")
@@ -7550,7 +7766,9 @@ mod tests {
             let _: i64 = redis.del(key).await.unwrap();
         }
         redis.quit().await.unwrap();
+        control.quit().await.unwrap();
         connection.abort();
+        control_connection.abort();
     }
 
     #[test]
@@ -8760,6 +8978,175 @@ mod tests {
             super::deserialize_single_routeros_record::<super::RouterResource>(json!([{}, {}]))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn wan_interface_configuration_is_optional_exact_and_bounded() {
+        assert_eq!(super::parse_wan_interface(None).unwrap(), None);
+        assert_eq!(super::parse_wan_interface(Some("  ")).unwrap(), None);
+        assert_eq!(
+            super::parse_wan_interface(Some("uplink + primary"))
+                .unwrap()
+                .as_deref(),
+            Some("uplink + primary")
+        );
+        assert_eq!(
+            super::parse_wan_interface(Some(" uplink "))
+                .unwrap()
+                .as_deref(),
+            Some(" uplink ")
+        );
+        assert!(super::parse_wan_interface(Some("uplink\nprimary")).is_err());
+        assert!(super::parse_wan_interface(Some("\n")).is_err());
+        assert!(super::parse_wan_interface(Some(&"a".repeat(256))).is_err());
+    }
+
+    #[test]
+    fn wan_byte_counters_reject_missing_invalid_and_overflow_without_inventing_zeroes() {
+        assert_eq!(super::parse_byte_counter(Some("0")), Some(0));
+        assert_eq!(
+            super::parse_byte_counter(Some("18446744073709551615")),
+            Some(u64::MAX)
+        );
+        assert_eq!(super::parse_byte_counter(None), None);
+        for value in [
+            "",
+            "-1",
+            "+1",
+            "1.5",
+            "1e3",
+            " 1",
+            "1 ",
+            "unknown",
+            "18446744073709551616",
+        ] {
+            assert_eq!(super::parse_byte_counter(Some(value)), None);
+        }
+        let records = serde_json::from_value(json!([
+            {"name":"unrelated","tx-byte":"999","rx-byte":"999","comment":"WAN"},
+            {"name":"uplink + primary","tx-byte":"1024","rx-byte":"2048","mac-address":"private"},
+            {"name":"UPLINK + PRIMARY","tx-byte":"888","rx-byte":"888"}
+        ]))
+        .unwrap();
+        let counters = super::project_wan_counters(records, "uplink + primary").unwrap();
+        assert_eq!(
+            counters,
+            super::WanByteCounters {
+                tx_bytes: Some(1024),
+                rx_bytes: Some(2048)
+            }
+        );
+        let duplicates = serde_json::from_value(json!([
+            {"name":"uplink","tx-byte":"1","rx-byte":"2"},
+            {"name":"uplink","tx-byte":"3","rx-byte":"4"}
+        ]))
+        .unwrap();
+        assert_eq!(super::project_wan_counters(duplicates, "uplink"), None);
+        let unrelated =
+            serde_json::from_value(json!([{"name":"other","tx-byte":"1","rx-byte":"2"}])).unwrap();
+        assert_eq!(super::project_wan_counters(unrelated, "uplink"), None);
+        let partial =
+            serde_json::from_value(json!([{"name":"uplink","tx-byte":"invalid","rx-byte":"0"}]))
+                .unwrap();
+        assert_eq!(
+            super::project_wan_counters(partial, "uplink"),
+            Some(super::WanByteCounters {
+                tx_bytes: None,
+                rx_bytes: Some(0)
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn wan_counters_bind_encoded_interface_and_remain_owner_only_and_best_effort() {
+        let (mut routeros, mock, task) = start_mock_routeros().await;
+        assert!(routeros.read_wan_counters().await.is_none());
+        assert!(
+            mock.interface_queries.lock().await.is_empty(),
+            "unset configuration must not query interfaces"
+        );
+        Arc::get_mut(&mut routeros).unwrap().wan_interface = Some("uplink + primary".to_owned());
+        *mock.interface_counters.lock().await = vec![
+            json!({"name":"unrelated","comment":"WAN","tx-byte":"7","rx-byte":"8"}),
+            json!({"name":"uplink + primary","tx-byte":"18446744073709551615","rx-byte":"0","mac-address":"must-not-be-returned"}),
+        ];
+        let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let (owner_cookie, _) = insert_test_owner(&app, &database).await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/inventory")
+                    .header(header::COOKIE, &owner_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let inventory: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(inventory["router"]["wan_tx_bytes"], "18446744073709551615");
+        assert_eq!(inventory["router"]["wan_rx_bytes"], "0");
+        assert!(!String::from_utf8_lossy(&body).contains("must-not-be-returned"));
+        assert!(!String::from_utf8_lossy(&body).contains("unrelated"));
+        let query = mock.interface_queries.lock().await[0].clone();
+        assert!(
+            query.contains("%2B"),
+            "a literal plus must not become a space"
+        );
+        let url = Url::parse(&format!("http://mock/interface?{query}")).unwrap();
+        let properties: HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(
+            properties.get("name").map(|value| value.as_ref()),
+            Some("uplink + primary")
+        );
+        assert_eq!(
+            properties.get(".proplist").map(|value| value.as_ref()),
+            Some("name,tx-byte,rx-byte")
+        );
+
+        let password = test_credential();
+        sqlx::query("INSERT INTO vpn_account (username,email,password_hash,routeros_id,account_id,status) VALUES ('client-one','client@example.test',?,'*1','account-one','active')")
+            .bind(hash_password(Zeroizing::new(password.clone())).await.unwrap()).execute(&database).await.unwrap();
+        add_mock_managed_vpn_user(&mock, "client-one", "*1", "account-one", "false").await;
+        let (client_cookie, _) = authenticate(&app, "client-one", &password).await;
+        let queries_before = mock.interface_queries.lock().await.len();
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/inventory")
+                    .header(header::COOKIE, client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(mock.interface_queries.lock().await.len(), queries_before);
+        mock.interface_forbidden.store(true, Ordering::SeqCst);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/routeros/inventory")
+                    .header(header::COOKIE, owner_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "optional denied counters must not break owner inventory"
+        );
+        let inventory: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert!(inventory["router"]["wan_tx_bytes"].is_null());
+        assert!(inventory["router"]["wan_rx_bytes"].is_null());
+        task.abort();
     }
 
     #[test]
