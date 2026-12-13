@@ -58,6 +58,7 @@ let inventoryTimer = null;
 let activeView = "overview";
 let currentRole = null;
 let portalGeneration = 0;
+let inventoryRequestId = 0;
 let profileDownloadController = null;
 let ovpnServerReady = false;
 let openDevicesUsername = null;
@@ -199,6 +200,23 @@ function setFooterStatus(state, message) {
   footerStatusCopy.textContent = message;
 }
 
+function formatByteCount(value) {
+  let bytes;
+  if (typeof value === "string" && /^[0-9]{1,20}$/u.test(value)) {
+    bytes = BigInt(value);
+  } else if (Number.isSafeInteger(value) && value >= 0) {
+    bytes = BigInt(value);
+  } else {
+    return "—";
+  }
+  if (bytes > 18446744073709551615n) return "—";
+  const terabytes = bytes >= 1000000000000n;
+  const divisor = terabytes ? 1000000000000n : 1000000000n;
+  const hundredths = (bytes * 100n + divisor / 2n) / divisor;
+  return (hundredths / 100n) + "." + (hundredths % 100n).toString().padStart(2, "0")
+    + (terabytes ? " TB" : " GB");
+}
+
 function renderRouterFooter(router) {
   const cpu = router.cpu_usage_percent;
   const used = router.memory_used_bytes;
@@ -214,10 +232,15 @@ function renderRouterFooter(router) {
     ["", (router.model || "MikroTik router") + " · " + (router.version || "RouterOS version unknown")],
     ["CPU", cpuCopy],
     ["RAM", memoryCopy],
+    ["Tx/Rx Bytes", formatByteCount(router.wan_tx_bytes) + " / " + formatByteCount(router.wan_rx_bytes)],
     ["Uptime", uptime],
   ]) {
     const item = document.createElement("span");
     item.className = label ? "statusbar-item" : "statusbar-item statusbar-identity";
+    if (label === "Tx/Rx Bytes") {
+      item.className += " statusbar-wan";
+      item.title = "WAN interface cumulative bytes reported by RouterOS, since its counters were reset.";
+    }
     if (label) {
       const name = document.createElement("span");
       name.className = "statusbar-metric-label";
@@ -225,6 +248,7 @@ function renderRouterFooter(router) {
       item.append(name);
     }
     const reading = document.createElement("span");
+    if (label === "Tx/Rx Bytes") reading.className = "statusbar-wan-reading";
     reading.textContent = value;
     item.append(reading);
     footerStatusCopy.append(item);
@@ -816,7 +840,9 @@ async function applyOpenVpnSetup() {
 
 async function refreshInventory() {
   const generation = portalGeneration;
-  const isCurrentOwnerView = () => currentRole === "owner" && generation === portalGeneration;
+  const requestId = ++inventoryRequestId;
+  const isCurrentOwnerView = () => currentRole === "owner" && generation === portalGeneration
+    && requestId === inventoryRequestId;
   if (!isCurrentOwnerView()) return;
   try {
     const response = await fetch("/api/routeros/inventory", { cache: "no-store" });
