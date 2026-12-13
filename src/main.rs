@@ -1405,7 +1405,7 @@ async fn build_client_profile(
     );
     record_session_audit(
         &state.database,
-        &session,
+        session,
         "download_profile",
         Some(&account.username),
         "success",
@@ -2818,7 +2818,7 @@ async fn set_vpn_user_state_inner(
             })
             .and_then(|secret| secret.disabled.as_deref())
             .and_then(parse_routeros_bool)
-            .is_some_and(|disabled| disabled == !request.enabled);
+            .is_some_and(|disabled| disabled != request.enabled);
         if !confirmed {
             return Err(api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
