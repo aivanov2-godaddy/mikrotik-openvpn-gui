@@ -76,3 +76,12 @@ The App catalog and Compose file pin immutable registry digests for the ARM64 po
 
 
 See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/rebuild/05-client-profiles.md`](docs/rebuild/05-client-profiles.md), and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md). Current implementation and acceptance state are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md).
+
+
+## Live VPN statistics and activity history
+
+
+The owner VPN users view lists live OpenVPN sessions, their available RouterOS details, per-user byte totals, and aggregate totals for sessions that are active at the time of each refresh. RouterOS session counters reset when a client reconnects; these are not lifetime account totals. Missing counters are shown as unavailable, and a failed RouterOS refresh clears the prior session readings. The portal polls every 15 seconds while the owner view is active.
+
+
+The owner-only History view records portal sign-ins and VPN user actions in the persistent SQLite database. Entries include the actor and role, action, target, time, outcome, and limited action metadata. Control characters are removed from recorded fields, and the newest 10,000 events are retained. The history covers actions performed through this portal; it does not include RouterOS activity outside the portal.
