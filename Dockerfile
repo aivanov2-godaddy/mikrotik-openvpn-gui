@@ -15,6 +15,7 @@ RUN cargo install cargo-auditable --version 0.7.8 --locked \
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
+# RouterOS writes /etc/hostname during init after applying the image user.
 RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ca-certificates openssl \
@@ -22,6 +23,7 @@ RUN apt-get update \
     && groupadd --system --gid 10001 vpn \
     && useradd --system --uid 10001 --gid vpn --home-dir /data --no-create-home vpn \
     && install -d -o vpn -g vpn /data /app/static \
+    && install -o vpn -g vpn -m 0644 /dev/null /etc/hostname \
     && find / -xdev -type f -perm /6000 -exec chmod a-s '{}' +
 
 WORKDIR /app
