@@ -50,12 +50,12 @@ Deleting a user disables the PPP secret, disconnects its active OpenVPN sessions
 
 
 
-Copy `.env.example` to `.env`, fill in the owner, VPN, and RouterOS settings, and use a random setup token of at least 32 characters. Compose passes the configured RouterOS and TLS values into the portal. Place its CA/certificate/key files in the ignored `secrets/` directory (or set `PORTAL_SECRETS_DIR`); this directory is mounted read-only at `/run/secrets`. For direct HTTPS, set `TLS_CERT_FILE` and `TLS_KEY_FILE` to those in-container paths and keep `LISTEN_ADDR=0.0.0.0:8080`. Then run `docker compose up -d`.
+Copy `.env.example` to `.env`, fill in the owner, VPN, and RouterOS settings, and use a random setup token of at least 32 characters. Compose passes only named application settings to the portal. For RouterOS password, authenticated Redis URL, and setup token, prefer the `ROUTEROS_PASSWORD_FILE`, `REDIS_URL_FILE`, and `OWNER_SETUP_TOKEN_FILE` options with secret files instead of environment values; set only one source for each. Place the files in the ignored `secrets/` directory (or set `PORTAL_SECRETS_DIR`); it is mounted read-only at `/run/secrets`. For direct HTTPS, set `TLS_CERT_FILE` and `TLS_KEY_FILE` to those in-container paths and keep `LISTEN_ADDR=0.0.0.0:8080`. Then run `docker compose up -d`.
 
 
 
 
-Compose runs Redis on a private project network and publishes the portal locally on `127.0.0.1:18888` for development. Use HTTPS for sign-in because session cookies require it. Remove `OWNER_SETUP_TOKEN` from `.env` after owner setup; an existing owner account does not require the token on restart.
+Compose runs Redis on a private project network and publishes the portal locally on `127.0.0.1:18888` for development. Use HTTPS for sign-in because session cookies require it. Remove `OWNER_SETUP_TOKEN` from `.env` (or delete its secret file) after owner setup; an existing owner account does not require the token on restart.
 
 
 

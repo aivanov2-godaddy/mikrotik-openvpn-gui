@@ -46,6 +46,7 @@ jobs:
           cargo test --all-targets --locked
           node --test tests/*.test.mjs
           python3 -m unittest discover -s scripts/security -p 'test_*.py'
+          python3 -m unittest discover -s scripts/recovery -p 'test_*.py'
           mkdir -p security-reports
           cargo audit --file Cargo.lock --deny warnings --json > security-reports/cargo-audit.json
 
