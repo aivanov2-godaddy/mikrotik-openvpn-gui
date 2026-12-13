@@ -9,8 +9,8 @@ The public repository should let another operator clone the same app and configu
 ## Repository and release checkpoint
 
 - Canonical source: https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui
-- Application baseline: `baa818994ea09191e0b9b78a976b0b5b6c1cd21a` (PR #1120).
-- Current image version: `v2.9.11`, Linux ARM64 manifest digest `sha256:f369b28d7120dfda9268721fea7f494fe4faa6ff2d32ccdfcf47e8113762be1d`.
+- Application baseline: `db32bd2d451a41d3eb18b7cb50eed43a813a788a` (PR #1123).
+- Current image version: `v2.9.13`, Linux ARM64 manifest digest `sha256:b5901ca1a033fb821e252b1137544b668fe292383b4fca3f94702c43e43ec3a1`.
 - Issue #1077 tracks the rebuild. Keep commits and pull requests attributed to the repository owner.
 - The deployment contains a portal service and private Redis service. SQLite runs inside the portal and persists on `/data`; do not add a separate SQL container.
 
@@ -38,3 +38,13 @@ The public repository should let another operator clone the same app and configu
 - Windows OpenVPN Connect 3.9.0 also passed profile import, UDP/AES-128-GCM connection, tunnel-peer traffic, and reconnect rejection after revocation. Its disposable profile and saved credentials were removed.
 
 Do not add private production status, domains, router addresses, credentials, certificate material, or other operator-specific evidence to this handoff.
+
+## v2.9.13 accepted handoff
+
+The new source is `db32bd2d451a41d3eb18b7cb50eed43a813a788a` (PR #1123). Publisher run 49045932566 passed and the independently checked ARM64 manifest is `sha256:b5901ca1a033fb821e252b1137544b668fe292383b4fca3f94702c43e43ec3a1`, config `9a8a86825e5d6575dbeeb9fade737848721c8c21ee42602dee38a912a9d64d3e`.
+
+This release adds owner-only cumulative WAN Tx/Rx Bytes between RAM and Uptime. Each counter uses decimal GB with two decimals and switches to TB at 1,000 GB. Operators select an exact, case-sensitive RouterOS interface name through private `ROUTEROS_WAN_INTERFACE` configuration; interface comments are not identifiers. Unset, missing or invalid readings remain unknown. The existing inventory refresh and responsive layouts are retained.
+
+It also fixes Redis recovery after an established connection closes, using capped reconnect backoff with finite command deadlines and queue capacity. Real dedicated-service restart/lost-store recovery, durable-account portal restart, RouterOS API recovery, live counter readback and tunnel/revocation checks passed on the canary. The subsequent 30-minute soak completed 120 samples with no unexpected HTTP results or restarts. The exact image then passed production profile/traffic/status/WAN/revocation acceptance, validated public/direct TLS readiness and tagged-source asset checks. Both deployment definitions pin that digest. The previous accepted image is retained stopped for rollback; the temporary canary was removed while preserving the production cache. Production Redis was not interrupted. See the acceptance and security records for measured results and remaining limits.
+
+A parser test fixture uses a documentation-only address. That edit is inside `#[cfg(test)]`; release logic before the test module is unchanged and the focused fixture test passed. It does not change the accepted application artifact or its recorded revision.
