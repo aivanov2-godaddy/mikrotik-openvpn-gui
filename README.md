@@ -1,22 +1,31 @@
+<table>
+  <tr>
+    <th><a href="README.md">README</a></th>
+    <th><a href="INSTALLATION.md">Installation →</a></th>
+  </tr>
+</table>
+
 # MikroTik OpenVPN Portal
 
 
+
+
 A small Rust portal for managing OpenVPN users on one MikroTik router. Each operator supplies their own owner email, portal hostname, VPN hostname, RouterOS access, and network settings. The repository and image contain no operator domain or router address.
-
-## Installation
-
-[**🚀 Installation guide →**](INSTALLATION.md)
-
-Follow the MikroTik terminal walkthrough to install the portal and configure your own router.
 
 
 ## What runs
 
 
+
+
 The project needs two containers on RouterOS: `portal` and private `redis`. The portal stores durable SQLite data on its persistent `/data` volume; Redis stores sessions and login rate limits. There is no separate SQL container, and Redis has no public port mapping. The portal uses RouterOS REST over verified HTTPS.
 
 
+
+
 ## Clone and configure
+
+
 
 
 1. Copy [`.env.example`](.env.example) to `.env` and set a unique owner email, one-time setup token, and the VPN hostname that clients will use.
@@ -26,32 +35,51 @@ The project needs two containers on RouterOS: `portal` and private `redis`. The 
 5. Keep `.env`, passwords, router certificates, private keys, and deployment settings out of Git and image layers.
 
 
+
+
 The owner creates each VPN user's username, email, and password. The portal stores an Argon2id hash and sets the same password on that user's RouterOS PPP secret over HTTPS. After signing in, the client can download a ready-to-import `.ovpn` file containing their verified VPN username/password and the public CA certificate. Import it into OpenVPN Connect and connect; no client private key is included. **Keep the downloaded file private: anyone holding it has that VPN account's password.** The portal reads only that client's current RouterOS secret for this explicit export and does not add a recoverable password store.
+
+
 
 
 Current OpenVPN Connect on Windows, macOS, Android, and iOS/iPadOS, OpenVPN 3 Linux, and current OpenVPN for Android support the inline credential format. Community clients support it in maintained 2.6.x and 2.7.3+; older versions and third-party importers may require the **Download without saved login** option and manual credential entry. For portable ready-to-import downloads, use 12–127 printable ASCII password characters; spaces and symbols are preserved literally. Existing passwords that cannot be represented safely remain usable with the download without saved login.
 
 
+
+
 Deleting a user disables the PPP secret, disconnects its active OpenVPN sessions, removes the secret, and verifies the RouterOS readback. Revocation applies to that user's whole account, including previously downloaded ready-to-import profiles.
+
+
 
 
 ## Run with Docker Compose
 
 
+
+
 Copy `.env.example` to `.env`, fill in the owner, VPN, and RouterOS settings, and use a random setup token of at least 32 characters. Compose passes the configured RouterOS and TLS values into the portal. Place its CA/certificate/key files in the ignored `secrets/` directory (or set `PORTAL_SECRETS_DIR`); this directory is mounted read-only at `/run/secrets`. For direct HTTPS, set `TLS_CERT_FILE` and `TLS_KEY_FILE` to those in-container paths and keep `LISTEN_ADDR=0.0.0.0:8080`. Then run `docker compose up -d`.
+
+
 
 
 Compose runs Redis on a private project network and publishes the portal locally on `127.0.0.1:18888` for development. Use HTTPS for sign-in because session cookies require it. Remove `OWNER_SETUP_TOKEN` from `.env` after owner setup; an existing owner account does not require the token on restart.
 
 
+
+
 ## Logo asset
+
+
 
 
 The OpenVPN logo SVG in `static/openvpn-logo.svg` comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:OpenVPN_logo.svg), where it is marked public domain. The Commons page also notes that OpenVPN is a trademark of OpenVPN Inc.
 
 
+
+
 The App catalog and Compose file pin immutable registry digests for the ARM64 portal image and private Redis image. Update the portal digests in both files to the exact published manifest when preparing a release. Keep DNS/CDN rules, certificate files, and TLS key passwords in the operator's deployment environment.
 
 
-See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/rebuild/05-client-profiles.md`](docs/rebuild/05-client-profiles.md), and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md). Current implementation and acceptance state are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md).
 
+
+See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/rebuild/05-client-profiles.md`](docs/rebuild/05-client-profiles.md), and [`docs/rebuild/08-image-and-rollout.md`](docs/rebuild/08-image-and-rollout.md). Current implementation and acceptance state are in [`docs/rebuild/09-acceptance-and-current-blockers.md`](docs/rebuild/09-acceptance-and-current-blockers.md).
