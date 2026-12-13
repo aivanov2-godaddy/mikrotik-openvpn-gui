@@ -8826,10 +8826,8 @@ mod tests {
     #[test]
     fn routeros_connect_address_accepts_only_ip_literals() {
         assert_eq!(
-            super::parse_routeros_connect_address(" 172.31.251.1 "),
-            Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
-                172, 31, 251, 1
-            )))
+            super::parse_routeros_connect_address(" 192.0.2.1 "),
+            Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)))
         );
         assert_eq!(
             super::parse_routeros_connect_address("2001:db8::1"),
