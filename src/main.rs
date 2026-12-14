@@ -638,6 +638,13 @@ struct RouterInterfaceCounters {
     rx_bytes: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RouterOpenVpnInterface {
+    name: Option<String>,
+    user: Option<String>,
+    running: Option<String>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct WanByteCounters {
     tx_bytes: Option<u64>,
@@ -4547,7 +4554,7 @@ impl RouterOsClient {
         let response = self.http.post(url)
             .basic_auth(&self.username, Some(self.password.as_str()))
             .header(header::ACCEPT, "application/json")
-            .json(&serde_json::json!({"stats":"", ".proplist":".id,name,service,uptime,address,caller-id,encoding,bytes"}))
+            .json(&serde_json::json!({".proplist":".id,name,service,uptime,address,caller-id,encoding,bytes"}))
             .send().await.map_err(|_| ())?;
         if !response.status().is_success() {
             return Err(());
@@ -4742,7 +4749,7 @@ impl RouterOsClient {
     }
 
     async fn read_inventory(&self) -> Result<RouterInventoryResponse, ()> {
-        let (resource, servers, sessions, users, certificate_settings, wan_counters) = tokio::try_join!(
+        let (resource, servers, mut sessions, users, certificate_settings, wan_counters) = tokio::try_join!(
             self.get_single_json::<RouterResource>(
                 "system/resource",
                 "board-name,architecture-name,version,uptime,cpu-load,free-memory,total-memory"
@@ -4762,6 +4769,29 @@ impl RouterOsClient {
             ),
             async { Ok::<_, ()>(self.read_wan_counters().await) },
         )?;
+        // PPP active does not support `stats` on RouterOS 7.25.3. Bind
+        // counters through the server-interface user field, never guessed names.
+        if sessions
+            .iter()
+            .any(|session| is_openvpn_active(session.service.as_deref()))
+        {
+            let counters = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::try_join!(
+                    self.get_json::<Vec<RouterOpenVpnInterface>>(
+                        "interface/ovpn-server",
+                        "name,user,running"
+                    ),
+                    self.get_json::<Vec<RouterInterfaceCounters>>(
+                        "interface",
+                        "name,tx-byte,rx-byte"
+                    )
+                )
+            })
+            .await;
+            if let Ok(Ok((interfaces, counters))) = counters {
+                bind_session_counters(&mut sessions, &interfaces, &counters);
+            }
+        }
         // HTTP CRL serving is a separate RouterOS webserver setting. Treat it
         // as best-effort so an older or restricted RouterOS REST identity does
         // not make the rest of the owner inventory unavailable.
@@ -4783,6 +4813,60 @@ impl RouterOsClient {
             inventory.router.wan_rx_bytes = counters.rx_bytes.map(|value| value.to_string());
         }
         Ok(inventory)
+    }
+}
+
+fn bind_session_counters(
+    sessions: &mut [RouterActiveVpnSession],
+    interfaces: &[RouterOpenVpnInterface],
+    counters: &[RouterInterfaceCounters],
+) {
+    let mut counts = HashMap::<String, usize>::new();
+    for session in sessions
+        .iter()
+        .filter(|s| is_openvpn_active(s.service.as_deref()))
+    {
+        if let Some(name) = &session.name {
+            *counts.entry(name.clone()).or_default() += 1;
+        }
+    }
+    for session in sessions
+        .iter_mut()
+        .filter(|s| is_openvpn_active(s.service.as_deref()))
+    {
+        let Some(user) = session.name.as_deref() else {
+            continue;
+        };
+        if counts.get(user) != Some(&1) {
+            session.bytes = None;
+            continue;
+        }
+        let matching: Vec<_> = interfaces
+            .iter()
+            .filter(|i| {
+                i.user.as_deref() == Some(user)
+                    && i.running.as_deref().and_then(parse_routeros_bool) == Some(true)
+            })
+            .collect();
+        if matching.len() != 1 {
+            continue;
+        }
+        let Some(name) = matching[0].name.as_deref() else {
+            continue;
+        };
+        let matching: Vec<_> = counters
+            .iter()
+            .filter(|c| c.name.as_deref() == Some(name))
+            .collect();
+        if matching.len() != 1 {
+            continue;
+        }
+        if let (Some(tx), Some(rx)) = (
+            parse_byte_counter(matching[0].tx_bytes.as_deref()),
+            parse_byte_counter(matching[0].rx_bytes.as_deref()),
+        ) {
+            session.bytes = Some(format!("{tx}/{rx}"));
+        }
     }
 }
 
@@ -9209,13 +9293,48 @@ mod tests {
         );
         let requests = mock.active_stats_requests.lock().await;
         assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0]["stats"], "");
+        assert!(requests[0].get("stats").is_none());
         assert_eq!(
             requests[0][".proplist"],
             ".id,name,service,uptime,address,caller-id,encoding,bytes"
         );
         drop(requests);
         server_task.abort();
+    }
+
+    #[test]
+    fn interface_counters_bind_only_unambiguous_openvpn_users() {
+        let session = || {
+            serde_json::from_value::<super::RouterActiveVpnSession>(
+                json!({".id":"*100","name":"client-one","service":"ovpn"}),
+            )
+            .unwrap()
+        };
+        let interfaces = vec![
+            serde_json::from_value::<super::RouterOpenVpnInterface>(
+                json!({"name":"custom-tunnel","user":"client-one","running":"true"}),
+            )
+            .unwrap(),
+        ];
+        let counters = vec![serde_json::from_value::<super::RouterInterfaceCounters>(json!({"name":"custom-tunnel","tx-byte":"18446744073709551615","rx-byte":"9007199254740993"})).unwrap()];
+        let mut sessions = vec![session()];
+        super::bind_session_counters(&mut sessions, &interfaces, &counters);
+        assert_eq!(
+            sessions[0].bytes.as_deref(),
+            Some("18446744073709551615/9007199254740993")
+        );
+        sessions.push(session());
+        super::bind_session_counters(&mut sessions, &interfaces, &counters);
+        assert!(sessions.iter().all(|s| s.bytes.is_none()));
+        let mut sessions = vec![session()];
+        let wrong_user = vec![
+            serde_json::from_value::<super::RouterOpenVpnInterface>(
+                json!({"name":"custom-tunnel","user":"other-client","running":"true"}),
+            )
+            .unwrap(),
+        ];
+        super::bind_session_counters(&mut sessions, &wrong_user, &counters);
+        assert!(sessions[0].bytes.is_none());
     }
 
     #[tokio::test]

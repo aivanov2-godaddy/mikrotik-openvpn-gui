@@ -241,7 +241,7 @@ function renderSessionTraffic(sessions) {
   sessionUsageState.textContent = sessions.some(session =>
     parseSessionCounter(session.upload_bytes) === null || parseSessionCounter(session.download_bytes) === null)
     ? "Some counters unavailable"
-    : "Live session counters";
+    : "Live tunnel counters";
   sessionUsageState.dataset.state = sessions.some(session =>
     parseSessionCounter(session.upload_bytes) === null || parseSessionCounter(session.download_bytes) === null)
     ? "unknown"
