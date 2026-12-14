@@ -23,6 +23,8 @@ jobs:
         run: docker build --platform linux/arm64 --tag mikrotik-openvpn-portal:ci-arm64 .
       - name: Verify image architecture
         run: test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' mikrotik-openvpn-portal:ci-arm64)" = "linux/arm64"
+      - name: Smoke exact candidate process and file protections
+        run: bash scripts/security/smoke-runtime.sh mikrotik-openvpn-portal:ci-arm64
       - name: Install verified scanner
         run: |
           bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
