@@ -1,6 +1,10 @@
 import importlib.util
 import datetime as dt
+import copy
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -50,8 +54,14 @@ class RecoveryReceiptTests(unittest.TestCase):
 
     def verify_args(self, **overrides):
         return receipt.argparse.Namespace(
-            command="verify", max_age_hours=24, **{**self.metadata, **overrides}
+            **{"command": "verify", "max_age_hours": 24, **self.metadata, **overrides}
         )
+
+    def replace_receipt(self, value):
+        (self.bundle / "receipt.json").write_text(receipt.json.dumps(value), encoding="utf-8")
+
+    def read_receipt(self):
+        return receipt.json.loads((self.bundle / "receipt.json").read_text(encoding="utf-8"))
 
     def test_create_and_verify_keeps_receipt_non_sensitive_and_target_bound(self):
         result = receipt.create(self.create_args())
@@ -157,6 +167,161 @@ class RecoveryReceiptTests(unittest.TestCase):
                 path.write_bytes(content)
             with self.assertRaisesRegex(receipt.ReceiptError, "private recovery bundle"):
                 receipt.create(args)
+
+    def test_malformed_receipt_shapes_fail_with_controlled_errors(self):
+        receipt.create(self.create_args())
+        original = self.read_receipt()
+        malformed = [None, [], True, 123, "synthetic-private-marker"]
+        for field in ("created_utc", "captured_utc", "metadata", "artifacts", "files"):
+            value = copy.deepcopy(original)
+            value[field] = ["synthetic-private-marker"]
+            malformed.append(value)
+        for value in malformed:
+            with self.subTest(value_type=type(value).__name__):
+                self.replace_receipt(value)
+                with self.assertRaises(receipt.ReceiptError) as error:
+                    receipt.verify(self.verify_args())
+                self.assertNotIn("synthetic-private-marker", str(error.exception))
+
+    def test_non_boolean_profile_key_requirement_is_rejected(self):
+        receipt.create(self.create_args())
+        for invalid in ("false", "true", 0, 1, None, []):
+            with self.subTest(value=invalid):
+                value = self.read_receipt()
+                value["profile_key_required"] = invalid
+                self.replace_receipt(value)
+                with self.assertRaisesRegex(receipt.ReceiptError, "requirement does not match"):
+                    receipt.verify(self.verify_args())
+
+    def test_aliased_role_paths_are_rejected_even_when_inventory_matches(self):
+        receipt.create(self.create_args())
+        value = self.read_receipt()
+        value["artifacts"]["portal_sqlite"] = value["artifacts"]["routeros_backup"]
+        self.replace_receipt(value)
+        with self.assertRaisesRegex(receipt.ReceiptError, "separate files"):
+            receipt.verify(self.verify_args())
+
+    def test_malformed_and_noncanonical_role_paths_are_rejected(self):
+        receipt.create(self.create_args())
+        original = self.read_receipt()
+        for invalid in ([], {}, 123, None, "../outside", "/outside", "C:/outside", "portal/../outside", "portal//portal.sqlite", "portal\\portal.sqlite"):
+            with self.subTest(path_type=type(invalid).__name__):
+                value = copy.deepcopy(original)
+                value["artifacts"]["portal_sqlite"] = invalid
+                self.replace_receipt(value)
+                with self.assertRaisesRegex(receipt.ReceiptError, "relative bundle paths"):
+                    receipt.verify(self.verify_args())
+
+    def test_duplicate_json_fields_are_rejected_before_interpretation(self):
+        receipt.create(self.create_args())
+        path = self.bundle / "receipt.json"
+        contents = path.read_text(encoding="utf-8")
+        path.write_text('{"format":"synthetic-private-marker",' + contents[1:], encoding="utf-8")
+        with self.assertRaisesRegex(receipt.ReceiptError, "duplicate object fields") as error:
+            receipt.verify(self.verify_args())
+        self.assertNotIn("synthetic-private-marker", str(error.exception))
+
+    def test_malformed_file_inventory_is_rejected(self):
+        receipt.create(self.create_args())
+        original = self.read_receipt()
+        mutations = (
+            lambda files: files.append(copy.deepcopy(files[0])),
+            lambda files: files[0].update(bytes=True),
+            lambda files: files[0].update(bytes=-1),
+            lambda files: files[0].update(sha256=[]),
+            lambda files: files[0].update(sha256="bad"),
+            lambda files: files[0].update(path="receipt.json"),
+            lambda files: files[0].update(extra="synthetic-private-marker"),
+        )
+        for index, mutate in enumerate(mutations):
+            with self.subTest(mutation=index):
+                value = copy.deepcopy(original)
+                mutate(value["files"])
+                self.replace_receipt(value)
+                with self.assertRaises(receipt.ReceiptError) as error:
+                    receipt.verify(self.verify_args())
+                self.assertNotIn("synthetic-private-marker", str(error.exception))
+
+    def test_profile_key_role_cannot_be_added_under_false_requirement(self):
+        (self.bundle / "portal/profile-key").write_bytes(b"synthetic-key")
+        receipt.create(self.create_args())
+        value = self.read_receipt()
+        value["artifacts"]["portal_profile_key"] = "portal/profile-key"
+        self.replace_receipt(value)
+        with self.assertRaisesRegex(receipt.ReceiptError, "requires --profile-key-required"):
+            receipt.verify(self.verify_args())
+
+    def test_non_utc_creation_time_is_rejected(self):
+        receipt.create(self.create_args())
+        value = self.read_receipt()
+        value["created_utc"] = "2000-01-01T02:00:00+02:00"
+        self.replace_receipt(value)
+        with self.assertRaisesRegex(receipt.ReceiptError, "creation time is invalid"):
+            receipt.verify(self.verify_args())
+
+    def test_invalid_maximum_age_is_rejected(self):
+        receipt.create(self.create_args())
+        for invalid in (0, -1, True):
+            with self.subTest(value=invalid), self.assertRaisesRegex(receipt.ReceiptError, "positive number"):
+                receipt.verify(self.verify_args(max_age_hours=invalid))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"), "requires Unix FIFO support")
+    def test_fifo_replacement_between_stat_and_open_cannot_block(self):
+        target = self.bundle / "portal/portal.sqlite"
+        code = '''
+import importlib.util,os,sys
+from pathlib import Path
+spec=importlib.util.spec_from_file_location("receipt",sys.argv[1])
+r=importlib.util.module_from_spec(spec);spec.loader.exec_module(r)
+target=Path(sys.argv[2]);original_open=r.os.open
+def replace_then_open(path,flags,*args,**kwargs):
+    if Path(path)==target:
+        target.unlink();os.mkfifo(target)
+    return original_open(path,flags,*args,**kwargs)
+r.os.open=replace_then_open
+try:r._hash_file(target)
+except r.ReceiptError:sys.exit(0)
+sys.exit(1)
+'''
+        result = subprocess.run(
+            [sys.executable, "-c", code, str(Path(receipt.__file__).resolve()), str(target)],
+            capture_output=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 0, "FIFO replacement did not fail safely")
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows junction support")
+    def test_windows_junction_in_bundle_is_rejected(self):
+        target = Path(self.temporary.name) / "outside"
+        target.mkdir()
+        (target / "synthetic-secret").write_bytes(b"private-marker")
+        junction = self.bundle / "junction"
+        result = subprocess.run(
+            ["cmd", "/d", "/c", "mklink", "/J", str(junction), str(target)],
+            capture_output=True, timeout=5,
+        )
+        if result.returncode:
+            self.skipTest("junction creation is unavailable")
+        try:
+            with self.assertRaisesRegex(receipt.ReceiptError, "reparse points"):
+                receipt.create(self.create_args())
+        finally:
+            junction.rmdir()
+        self.assertEqual((target / "synthetic-secret").read_bytes(), b"private-marker")
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows junction support")
+    def test_windows_junction_ancestor_of_bundle_is_rejected(self):
+        junction = Path(self.temporary.name) / "bundle-alias"
+        result = subprocess.run(
+            ["cmd", "/d", "/c", "mklink", "/J", str(junction), str(self.bundle)],
+            capture_output=True, timeout=5,
+        )
+        if result.returncode:
+            self.skipTest("junction creation is unavailable")
+        try:
+            with self.assertRaisesRegex(receipt.ReceiptError, "reparse points"):
+                receipt._validate_bundle(junction / "portal")
+        finally:
+            junction.rmdir()
 
 
 if __name__ == "__main__":
