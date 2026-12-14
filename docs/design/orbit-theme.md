@@ -41,8 +41,10 @@ Mobile user tables become cards with visible Edit actions.
 
 ## Motion and fallback
 
-- Orbit caps drawing at 30 frames per second, resolution at 720 pixels per axis,
-  and device pixel ratio at 1.25. These are resource limits, not GPU benchmarks.
+- Orbit caps drawing at 30 frames per second, device pixel ratio at 2, total canvas area at four million pixels,
+  and each axis at 4096 pixels or the lower hardware limit. Sustained slow animation
+  callbacks reduce only the decorative canvas resolution; paused/reduced-motion
+  stills restore the bounded full resolution. These are resource limits, not GPU benchmarks.
 - Pause and operating-system reduced-motion settings stop decorative animation.
 - The WebGL render loop stops while the document is hidden.
 - Unsupported WebGL and context loss retain a static CSS background.
@@ -57,3 +59,17 @@ mobile user cards. The previous optional-theme preview also covered Default mobi
 screenshots while running and identical screenshots across two paused samples.
 No page errors were captured in those scenarios. Physical mobile devices and GPU
 performance have not been benchmarked. The local preview does not deploy production; releases use the normal audited image workflow.
+
+## Clarity refinement
+
+The planet uses smooth studio lighting, restrained metal reflections, filmic tone
+mapping and correctly premultiplied transparent edges. Conditional high precision
+and derivative-based edge coverage keep the sphere silhouette and thin rings
+clean; resolution-based coverage remains available without the derivatives
+extension. The globe stays beside its content on ultrawide viewports. Text and
+SVGs use native browser resolution, and completed entrance animations remove
+their transforms so text does not retain an unnecessary composited layer.
+
+Additional controller tests cover high-DPI, hardware/pixel caps and adaptive
+resolution under sustained slow callbacks. These budgets are safeguards, not
+physical GPU benchmarks or a guarantee of identical rendering on every device.
