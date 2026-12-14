@@ -146,7 +146,7 @@ stage='actual entrypoint startup'
 setup_token="SmokeSetup-$run_id-$run_id"
 app_attempted=1
 docker run --detach --pull=never --name "$app" --label "$owner_label=$run_id" \
-  --network "$network" --publish 127.0.0.1::8080 \
+  --network "$network" \
   --mount "type=volume,source=$volume,target=/data" \
   --env LISTEN_ADDR=0.0.0.0:8080 --env DATABASE_URL=sqlite:///data/portal.sqlite?mode=rwc \
   --env "REDIS_URL=redis://:$redis_password@smoke-redis:6379/0" \
@@ -154,11 +154,17 @@ docker run --detach --pull=never --name "$app" --label "$owner_label=$run_id" \
   --env OPENVPN_PUBLIC_HOST=vpn.example.invalid --env RUST_LOG=trace "$config" >/dev/null 2>&1
 owned_container "$app"
 [[ "$(docker container inspect --format '{{.Image}}' "$app")" == "$config" ]]
-port="$(docker container inspect --format '{{(index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort}}' "$app")"
-[[ "$port" =~ ^[0-9]+$ ]]
-base="http://127.0.0.1:$port"
+# The Linux runner can reach its internal bridge directly. Docker does not
+# reliably publish ports for containers attached only to an internal network.
+# Keep the fixture isolated and publish no host ports at all.
+app_ip="$(docker container inspect --format "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$app")"
+python3 - "$app_ip" <<'PY'
+import ipaddress,sys
+assert ipaddress.IPv4Address(sys.argv[1]).is_private
+PY
+base="http://$app_ip:8080"
 for attempt in $(seq 1 60); do
-  if curl --fail --silent --show-error --max-time 2 "$base/healthz" >"$work/health" 2>/dev/null; then break; fi
+  if curl --noproxy '*' --fail --silent --show-error --max-time 2 "$base/healthz" >"$work/health" 2>/dev/null; then break; fi
   [[ "$attempt" != 60 ]] || exit 1
   [[ "$(docker container inspect --format '{{.State.Running}}' "$app")" == true ]] || exit 1
   sleep 1
@@ -187,7 +193,7 @@ docker exec --user 10001:10001 "$app" /bin/sh -eu -c '
 
 # RouterOS is intentionally unconfigured: require actual SQLite/Redis health,
 # and the expected degraded RouterOS status rather than inventing readiness.
-status="$(curl --silent --show-error --max-time 10 --output "$work/readiness" --write-out '%{http_code}' "$base/readyz" 2>/dev/null)"
+status="$(curl --noproxy '*' --silent --show-error --max-time 10 --output "$work/readiness" --write-out '%{http_code}' "$base/readyz" 2>/dev/null)"
 [[ "$status" == 503 ]]
 python3 - "$work/readiness" <<'PY'
 import json,sys
@@ -199,11 +205,11 @@ PY
 
 stage='verbose log redaction'
 marker="RequestPrivate-$run_id"
-curl --silent --show-error --max-time 10 --output /dev/null \
+curl --noproxy '*' --silent --show-error --max-time 10 --output /dev/null \
   --header "Authorization: Bearer $marker" --header "Cookie: marker=$marker" \
   "$base/healthz?password=$marker" 2>/dev/null
-curl --silent --show-error --max-time 10 --output /dev/null "$base/$marker?token=$marker" 2>/dev/null
-curl --silent --show-error --max-time 10 --output /dev/null --request POST \
+curl --noproxy '*' --silent --show-error --max-time 10 --output /dev/null "$base/$marker?token=$marker" 2>/dev/null
+curl --noproxy '*' --silent --show-error --max-time 10 --output /dev/null --request POST \
   --header 'Content-Type: application/json' --data "{\"identity\":\"$marker\",\"password\":\"$marker\"}" \
   "$base/api/session?token=$marker" 2>/dev/null
 docker logs "$app" >"$work/app-logs" 2>&1
