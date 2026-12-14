@@ -36,6 +36,7 @@ use tower_sessions_redis_store::{
 use tracing_subscriber::EnvFilter;
 use zeroize::Zeroizing;
 
+mod account_expiry;
 mod audit_history;
 pub mod device_http;
 pub mod device_lifecycle;
@@ -486,6 +487,8 @@ struct CreateVpnUserRequest {
 
 #[derive(Deserialize)]
 struct ChangeVpnUserPasswordRequest {
+    #[serde(default)]
+    disconnect_sessions: bool,
     password: Zeroizing<String>,
     password_confirmation: Zeroizing<String>,
 }
@@ -497,6 +500,8 @@ struct EditVpnUserProfileRequest {
 
 #[derive(Deserialize)]
 struct SetVpnUserStateRequest {
+    #[serde(default)]
+    disconnect_sessions: bool,
     enabled: bool,
 }
 
@@ -516,6 +521,7 @@ struct StoredVpnAccount {
 
 #[derive(FromRow)]
 struct PortalAccountLink {
+    expires_at: Option<i64>,
     account_id: String,
     username: String,
     routeros_id: String,
@@ -686,6 +692,7 @@ struct ActiveVpnSession {
 
 #[derive(Serialize)]
 struct VpnUser {
+    expires_at: Option<i64>,
     username: Option<String>,
     service: Option<String>,
     profile: Option<String>,
@@ -903,6 +910,8 @@ where
         )
         .route("/api/vpn-users", post(create_vpn_user))
         .route("/api/vpn-users/{username}", patch(edit_vpn_user_profile).delete(delete_vpn_user))
+        .route("/api/vpn-users/{username}/disconnect", post(account_expiry::disconnect_user))
+        .route("/api/vpn-users/{username}/expiry", patch(account_expiry::set_expiry))
         .route("/api/vpn-users/{username}/state", patch(set_vpn_user_state))
         .route("/api/vpn-users/{username}/password", put(change_vpn_user_password))
         .fallback_service(ServeDir::new("static").append_index_html_on_directories(true))
@@ -1011,7 +1020,7 @@ async fn routeros_inventory(
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
     let owned_accounts = sqlx::query_as::<_, PortalAccountLink>(
-        "SELECT account_id, username, routeros_id FROM vpn_account WHERE status IN ('active','revoking')",
+        "SELECT account_id, username, routeros_id, expires_at FROM vpn_account WHERE status IN ('active','revoking')",
     )
     .fetch_all(&state.database)
     .await
@@ -1030,6 +1039,15 @@ async fn routeros_inventory(
                         && user.comment.as_deref() == Some(expected_marker.as_str())
                 })
         });
+        user.expires_at = user
+            .managed_by_portal
+            .then(|| {
+                user.username
+                    .as_ref()
+                    .and_then(|name| account_links.get(&name.to_ascii_lowercase()))
+                    .and_then(|account| account.expires_at)
+            })
+            .flatten();
     }
     Ok(Json(inventory))
 }
@@ -2512,7 +2530,7 @@ async fn client_credential_is_current(
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
     let hash = sqlx::query_scalar::<_, String>(
-        "SELECT password_hash FROM vpn_account WHERE account_id = ? AND status = 'active' AND password_update_pending = 0",
+        "SELECT password_hash FROM vpn_account WHERE account_id = ? AND status = 'active' AND password_update_pending = 0 AND (expires_at IS NULL OR expires_at > unixepoch())",
     ).bind(account_id).fetch_optional(&state.database).await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
     Ok(match (stamp, hash) {
@@ -2527,7 +2545,7 @@ async fn active_routeros_client_account(
 ) -> Result<StoredVpnAccount, (StatusCode, Json<ApiError>)> {
     let account = sqlx::query_as::<_, StoredVpnAccount>(
         "SELECT account_id, username, routeros_id, status FROM vpn_account \
-         WHERE account_id = ? AND status = 'active' AND password_update_pending = 0",
+         WHERE account_id = ? AND status = 'active' AND password_update_pending = 0 AND (expires_at IS NULL OR expires_at > unixepoch())",
     )
     .bind(account_id)
     .fetch_optional(&state.database)
@@ -2852,6 +2870,9 @@ async fn set_vpn_user_state_inner(
             "vpn_user_operation_in_progress",
         ));
     }
+    if request.enabled && account_expiry::is_expired(&state.database, &account.account_id).await? {
+        return Err(api_error(StatusCode::CONFLICT, "vpn_user_expired"));
+    }
     let routeros = state
         .routeros
         .as_ref()
@@ -2898,6 +2919,7 @@ async fn set_vpn_user_state_inner(
         }
     }
     if !request.enabled
+        && request.disconnect_sessions
         && !routeros
             .disconnect_openvpn_sessions(&account.username)
             .await
@@ -3197,6 +3219,17 @@ async fn change_vpn_user_password_inner(
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "vpn_user_password_unverified",
+        ));
+    }
+    if request.disconnect_sessions
+        && !routeros
+            .disconnect_openvpn_sessions(&account.username)
+            .await
+            .unwrap_or(false)
+    {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "vpn_user_password_updated_disconnect_unverified",
         ));
     }
     record_session_audit(
@@ -3919,7 +3952,7 @@ async fn create_session(
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "sign_in_unavailable"))?
     .or(
         sqlx::query_as::<_, StoredCredential>(
-            "SELECT account_id, username AS user_id, password_hash, 'client' AS role FROM vpn_account WHERE status = 'active' AND password_update_pending = 0 AND (username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) LIMIT 1",
+            "SELECT account_id, username AS user_id, password_hash, 'client' AS role FROM vpn_account WHERE status = 'active' AND password_update_pending = 0 AND (expires_at IS NULL OR expires_at > unixepoch()) AND (username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) LIMIT 1",
         )
         .bind(identity)
         .bind(identity)
@@ -5605,6 +5638,7 @@ fn map_router_inventory(
             .into_iter()
             .filter(|user| is_openvpn_secret_service(user.service.as_deref()))
             .map(|user| VpnUser {
+                expires_at: None,
                 active: user
                     .name
                     .as_deref()
@@ -5659,6 +5693,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Config::from_env()?;
     let state = build_state(&config).await?;
     let usage_worker = usage::start(state.clone());
+    let expiry_worker = account_expiry::start_worker(state.clone());
     let session_store = RedisStore::new(
         state
             .redis
@@ -5694,6 +5729,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .await?;
     }
     usage_worker.abort();
+    expiry_worker.abort();
     Ok(())
 }
 
@@ -11498,5 +11534,250 @@ mod tests {
         .unwrap();
         assert!(csv.contains("\"'=FORMULA()\""));
         assert!(csv.contains("csv-user"));
+    }
+    fn expiry_test_state(database: sqlx::SqlitePool, routeros: Arc<RouterOsClient>) -> AppState {
+        AppState {
+            database,
+            redis: None,
+            routeros: Some(routeros),
+            owner_email: TEST_OWNER_EMAIL.into(),
+            openvpn_public_host: "vpn.example.test".into(),
+            profile_vault: None,
+            device_backend: None,
+            openvpn_setup: None,
+            setup_token: Arc::new(Mutex::new(None)),
+            account_lifecycle_lock: Arc::new(Mutex::new(())),
+            routeros_setup_lock: Arc::new(Mutex::new(())),
+            readiness: Arc::new(Mutex::new(None)),
+            dummy_password_hash: String::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn owner_disconnect_requires_csrf_and_preserves_other_users_and_services() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        *mock.active_sessions.lock().await = vec![
+            json!({".id":"*100","name":"client-one","service":"ovpn"}),
+            json!({".id":"*101","name":"client-one","service":"pppoe"}),
+            json!({".id":"*102","name":"client-two","service":"ovpn"}),
+        ];
+        let request = |token: &str| {
+            Request::builder()
+                .method("POST")
+                .uri("/api/vpn-users/client-one/disconnect")
+                .header(header::COOKIE, &cookie)
+                .header("x-csrf-token", token)
+                .body(Body::empty())
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone()
+                .oneshot(request("wrong"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert!(mock.operations.lock().await.is_empty());
+        assert_eq!(
+            app.clone().oneshot(request(&csrf)).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(mock.active_sessions.lock().await.len(), 2);
+        mock.secrets.lock().await[0]["comment"] = json!("external");
+        assert_eq!(
+            app.oneshot(request(&csrf)).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        let events: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM portal_audit_event WHERE action='disconnect_user' AND outcome='failure'").fetch_one(&db).await.unwrap();
+        assert!(events >= 1);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn expiry_schedule_is_persistent_validated_and_clear_does_not_activate() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        let id = insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        mock.secrets.lock().await[0]["disabled"] = json!("true");
+        let request = |expiry: serde_json::Value| {
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/vpn-users/client-one/expiry")
+                .header(header::COOKIE, &cookie)
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"expires_at":expiry}).to_string()))
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone()
+                .oneshot(request(json!(1)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let future = time::OffsetDateTime::now_utc().unix_timestamp() + 3600;
+        assert_eq!(
+            app.clone()
+                .oneshot(request(json!(future)))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let stored: Option<i64> =
+            sqlx::query_scalar("SELECT expires_at FROM vpn_account WHERE account_id=?")
+                .bind(&id)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(stored, Some(future));
+        assert_eq!(
+            app.oneshot(request(serde_json::Value::Null))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(mock.secrets.lock().await[0]["disabled"], "true");
+        assert!(mock.operations.lock().await.is_empty());
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn expiry_worker_retries_ambiguous_disable_and_denies_clients_before_enforcement() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros.clone())).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        let id = insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        let state = expiry_test_state(db.clone(), routeros);
+        sqlx::query("UPDATE vpn_account SET expires_at=1 WHERE account_id=?")
+            .bind(&id)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(matches!(
+            super::active_routeros_client_account(&state, &id).await,
+            Err((StatusCode::UNAUTHORIZED, _))
+        ));
+        let activate = Request::builder()
+            .method("PATCH")
+            .uri("/api/vpn-users/client-one/state")
+            .header(header::COOKIE, &cookie)
+            .header("x-csrf-token", &csrf)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"enabled":true}).to_string()))
+            .unwrap();
+        assert_eq!(
+            app.oneshot(activate).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        *mock.mutate_secret_identity_after_disable.lock().await = true;
+        assert!(super::account_expiry::enforce_due(&state).await.is_err());
+        let done: Option<i64> =
+            sqlx::query_scalar("SELECT expiry_enforced_at FROM vpn_account WHERE account_id=?")
+                .bind(&id)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert!(done.is_none());
+        *mock.mutate_secret_identity_after_disable.lock().await = false;
+        mock.secrets.lock().await[0]["comment"] = json!(format!("vpn-portal-managed:{id}"));
+        *mock.active_sessions.lock().await =
+            vec![json!({".id":"*100","name":"client-one","service":"ovpn"})];
+        assert!(super::account_expiry::enforce_due(&state).await.is_ok());
+        assert!(mock.active_sessions.lock().await.is_empty());
+        assert_eq!(mock.secrets.lock().await[0]["disabled"], "true");
+        assert!(super::account_expiry::enforce_due(&state).await.is_ok());
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM portal_audit_event WHERE action='expire_user'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(count, 1);
+        // A later external activation cannot evade the persisted deadline.
+        mock.secrets.lock().await[0]["disabled"] = json!("false");
+        assert!(super::account_expiry::enforce_due(&state).await.is_ok());
+        assert_eq!(mock.secrets.lock().await[0]["disabled"], "true");
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn suspend_without_disconnect_keeps_tunnel_but_explicit_option_removes_it() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        *mock.active_sessions.lock().await =
+            vec![json!({".id":"*100","name":"client-one","service":"ovpn"})];
+        let request = |disconnect: bool| {
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/vpn-users/client-one/state")
+                .header(header::COOKIE, &cookie)
+                .header("x-csrf-token", &csrf)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"enabled":false,"disconnect_sessions":disconnect}).to_string(),
+                ))
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone().oneshot(request(false)).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(mock.active_sessions.lock().await.len(), 1);
+        assert_eq!(
+            app.oneshot(request(true)).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert!(mock.active_sessions.lock().await.is_empty());
+        task.abort();
+    }
+    #[tokio::test]
+    async fn password_disconnect_failure_reports_saved_credentials_and_keeps_profile_sync() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        let id = insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        let password = test_credential();
+        let request = |disconnect: bool| {
+            Request::builder().method("PUT").uri("/api/vpn-users/client-one/password")
+            .header(header::COOKIE,&cookie).header("x-csrf-token",&csrf).header(header::CONTENT_TYPE,"application/json")
+            .body(Body::from(json!({"password":password,"password_confirmation":password,"disconnect_sessions":disconnect}).to_string())).unwrap()
+        };
+        *mock.active_sessions.lock().await =
+            vec![json!({".id":"*100","name":"client-one","service":"ovpn"})];
+        assert_eq!(
+            app.clone().oneshot(request(false)).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(mock.active_sessions.lock().await.len(), 1);
+        *mock.active_delete_read_delay.lock().await = usize::MAX;
+        let response = app.clone().oneshot(request(true)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"],
+            "vpn_user_password_updated_disconnect_unverified"
+        );
+        assert_eq!(mock.secrets.lock().await[0]["password"], password);
+        let (hash, pending): (String, i64) = sqlx::query_as(
+            "SELECT password_hash,password_update_pending FROM vpn_account WHERE account_id=?",
+        )
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(pending, 0);
+        assert!(super::verify_password(hash, Zeroizing::new(password.clone())).await);
+        task.abort();
     }
 }
