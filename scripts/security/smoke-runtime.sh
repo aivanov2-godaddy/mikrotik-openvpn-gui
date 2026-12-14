@@ -64,6 +64,8 @@ cleanup() {
   elif [[ "$network_attempted" == 1 ]] && docker network inspect "$network" >/dev/null 2>&1; then
     result=1
   fi
+  # Failed inspection must not be mistaken for absence if the daemon is down.
+  docker info >/dev/null 2>&1 || result=1
   case "$work" in
     "$temp_root"/portal-runtime-smoke.*)
       rm -rf -- "$work" || result=1
