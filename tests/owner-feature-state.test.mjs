@@ -5,16 +5,17 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../static/app.js", import.meta.url), "utf8");
 const clearSource = source.slice(source.indexOf("function clearOwnerFeatureState()"), source.indexOf("async function initializePortal()"));
-const historySource = source.slice(source.indexOf("async function loadHistory("), source.indexOf("for (const [dialog, form, status, resetTarget]"));
-const passwordSource = source.slice(source.indexOf('userPasswordForm.addEventListener("submit",'), source.indexOf("async function loadHistory("));
+const historySource = source.slice(source.indexOf("async function loadHistory("), source.indexOf('userProfileDialog.addEventListener("cancel",'));
+const editorSource = source.slice(source.indexOf("function resetVpnUserEditor()"), source.indexOf("async function loadHistory("));
 function node() {
   return {
     children: [], dataset: {}, hidden: false, value: "", textContent: "", disabled: false,
-    elements: { password: { value: "" }, password_confirmation: { value: "" } },
+    elements: { password: { value: "", focus() {} }, password_confirmation: { value: "" } },
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
     reset() { this.value = ""; for (const element of Object.values(this.elements)) element.value = ""; },
-    close() { this.open = false; }, reportValidity() { return true; },
+    close() { this.open = false; }, showModal() { this.open = true; }, reportValidity() { return true; },
+    setAttribute(name, value) { this[name] = value; }, focus() {},
     addEventListener(type, callback) { this[type] = callback; },
   };
 }
@@ -22,14 +23,14 @@ function deferred() { let resolve; const promise = new Promise(ok => { resolve =
 function harness(fetch) {
   const context = vm.createContext({
     fetch, currentRole: "owner", portalGeneration: 1, historyRequestId: 0,
-    historyCursor: null, historyHasMore: false, profileEditingUsername: "test", passwordEditingUsername: "test",
-    csrfToken: "csrf", URLSearchParams, document: { createElement: node },
+    historyCursor: null, historyHasMore: false, profileEditingUsername: "test", passwordEditingUsername: "test", editorEnabled: true, editorSerial: 0, openDevicesUsername: null, window: { confirm() { return true; } },
+    csrfToken: "csrf", URLSearchParams, document: { createElement: node, querySelector() { return node(); } },
     responseJson: response => response.json(), setFormEnabled(form, enabled) { form.disabled = !enabled; },
     setUsersStatus() {}, refreshInventory: async () => {}, messages: { passwords_do_not_match: "Mismatch" },
   });
-  for (const key of ["historyList", "historyFilters", "historyStatus", "historyButton", "loadMoreHistoryButton", "historyAction", "historyOutcome", "liveSessionList", "sessionTrafficUsers", "sessionCount", "sessionUpdatedAt", "sessionTotalTraffic", "sessionUsageState", "userProfileDialog", "userProfileForm", "userProfileStatus", "userPasswordDialog", "userPasswordForm", "userPasswordStatus"]) context[key] = node();
+  for (const key of ["historyList", "historyFilters", "historyStatus", "historyButton", "loadMoreHistoryButton", "historyAction", "historyOutcome", "liveSessionList", "sessionTrafficUsers", "sessionCount", "sessionUpdatedAt", "sessionTotalTraffic", "sessionUsageState", "userProfileDialog", "userProfileForm", "userProfileStatus", "userPasswordForm", "userPasswordStatus", "userProfileSelect", "userProfileDialogCopy", "userPasswordDialogCopy", "editUserPasswordButton", "toggleUserStateButton", "deleteEditorUserButton", "closeUserEditorButton", "saveUserProfileButton"]) context[key] = node();
   context.initializePortal = async () => { context.portalGeneration++; context.currentRole = null; context.clearOwnerFeatureState(); };
-  vm.runInContext(clearSource + historySource + passwordSource, context);
+  vm.runInContext(clearSource + historySource + editorSource, context);
   return context;
 }
 function historyResponse(events = [{ created_at: "now", actor: "owner@example.invalid", action: "sign_in", outcome: "success" }]) { return { ok: true, status: 200, json: async () => ({ events, next_before: null }) }; }
@@ -65,16 +66,16 @@ test("delayed history JSON cannot overwrite a newer owner's refreshed page", asy
 
 test("owner transition clears password inputs, open dialogs, traffic and audit content", () => {
   const context = harness();
-  context.userPasswordDialog.open = true;
+  context.userProfileDialog.open = true;
   context.userPasswordForm.elements.password.value = "sensitive-password";
-  context.userPasswordForm.dataset.busy = "true";
+  context.userProfileDialog.dataset.busy = "true";
   context.historyList.append(node());
   context.sessionTrafficUsers.append(node());
   context.clearOwnerFeatureState();
-  assert.equal(context.userPasswordDialog.open, false);
+  assert.equal(context.userProfileDialog.open, false);
   assert.equal(context.userPasswordForm.elements.password.value, "");
   assert.equal(context.passwordEditingUsername, null);
-  assert.equal(context.userPasswordForm.dataset.busy, undefined);
+  assert.equal(context.userProfileDialog.dataset.busy, undefined);
   assert.equal(context.historyList.children.length, 0);
   assert.equal(context.sessionTrafficUsers.children.length, 0);
 });
@@ -114,4 +115,28 @@ test("late password response cannot reset a different account's dialog", async (
   delayed.resolve({ ok: true, json: async () => ({}) });
   await saving;
   assert.equal(context.userPasswordForm.elements.password.value, "new-dialog-password");
+});
+
+
+test("single editor keeps account actions available without profiles and serializes inline changes", async () => {
+  const delayed = deferred();
+  let requests = 0;
+  const context = harness(() => { requests++; return delayed.promise; });
+  context.openVpnUserProfileEditor("test", "current-profile", [], true);
+  assert.equal(context.userProfileDialog.open, true);
+  assert.equal(context.saveUserProfileButton.disabled, true);
+  assert.equal(context.editUserPasswordButton.disabled, false);
+  assert.equal(context.toggleUserStateButton.disabled, false);
+  await context.changeVpnUserPassword("test");
+  assert.equal(context.userPasswordForm.hidden, false);
+  assert.equal(context.userProfileDialog.open, true);
+  const pending = context.setVpnUserEnabled("test", false);
+  await context.deleteVpnUser("test");
+  assert.equal(requests, 1, "a pending state save blocks another dialog action");
+  assert.equal(context.closeUserEditorButton.disabled, true);
+  delayed.resolve({ ok: true, json: async () => ({}) });
+  await pending;
+  assert.equal(context.userProfileDialog.open, true, "state action stays in the same editor");
+  assert.equal(context.toggleUserStateButton.textContent, "Activate");
+  assert.equal(context.saveUserProfileButton.disabled, true);
 });

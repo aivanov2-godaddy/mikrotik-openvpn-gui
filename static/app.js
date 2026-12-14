@@ -43,7 +43,11 @@ const userProfileForm = document.querySelector("#user-profile-form");
 const userProfileSelect = document.querySelector("#user-profile-select");
 const userProfileDialogCopy = document.querySelector("#user-profile-dialog-copy");
 const userProfileStatus = document.querySelector("#user-profile-status");
-const userPasswordDialog = document.querySelector("#user-password-dialog");
+const editUserPasswordButton = document.querySelector("#edit-user-password");
+const toggleUserStateButton = document.querySelector("#toggle-user-state");
+const deleteEditorUserButton = document.querySelector("#delete-editor-user");
+const closeUserEditorButton = document.querySelector("#cancel-user-profile");
+const saveUserProfileButton = document.querySelector("#save-user-profile");
 const userPasswordForm = document.querySelector("#user-password-form");
 const userPasswordDialogCopy = document.querySelector("#user-password-dialog-copy");
 const userPasswordStatus = document.querySelector("#user-password-status");
@@ -85,6 +89,8 @@ let ovpnServerReady = false;
 let openDevicesUsername = null;
 let profileEditingUsername = null;
 let passwordEditingUsername = null;
+let editorEnabled = null;
+let editorSerial = 0;
 let historyCursor = null;
 let historyRequestId = 0;
 let historyHasMore = false;
@@ -390,19 +396,8 @@ function clearOwnerFeatureState() {
   sessionTotalTraffic.textContent = "Traffic totals unavailable.";
   sessionUsageState.textContent = "Waiting for RouterOS";
   sessionUsageState.dataset.state = "unknown";
-  for (const [dialog, form, status] of [
-    [userProfileDialog, userProfileForm, userProfileStatus],
-    [userPasswordDialog, userPasswordForm, userPasswordStatus],
-  ]) {
-    dialog.close();
-    form.reset();
-    setFormEnabled(form, true);
-    delete form.dataset.busy;
-    status.textContent = "";
-    status.dataset.state = "info";
-  }
-  profileEditingUsername = null;
-  passwordEditingUsername = null;
+  userProfileDialog.close();
+  resetVpnUserEditor();
 }
 
 async function initializePortal() {
@@ -1092,36 +1087,14 @@ async function refreshInventory() {
           edit.className = "secondary-button user-action-button";
           edit.type = "button";
           edit.textContent = "Edit";
-          edit.setAttribute("aria-label", "Edit profile for VPN user " + user.username);
-          edit.disabled = !Array.isArray(inventory.available_profiles) || inventory.available_profiles.length === 0;
-          edit.title = edit.disabled ? "RouterOS profiles are unavailable." : "Change this user's PPP profile.";
+          edit.setAttribute("aria-label", "Edit VPN user " + user.username);
           edit.addEventListener("click", () => openVpnUserProfileEditor(
             user.username,
             user.profile,
             Array.isArray(inventory.available_profiles) ? inventory.available_profiles : [],
+            user.enabled,
           ));
           actions.append(edit);
-          const password = document.createElement("button");
-          password.className = "secondary-button user-action-button";
-          password.type = "button";
-          password.textContent = "Edit password";
-          password.setAttribute("aria-label", "Edit password for VPN user " + user.username);
-          password.addEventListener("click", () => changeVpnUserPassword(user.username));
-          actions.append(password);
-          const state = document.createElement("button");
-          state.className = "secondary-button user-action-button";
-          state.type = "button";
-          state.textContent = user.enabled === false ? "Activate" : "Suspend";
-          state.disabled = user.enabled === null || user.enabled === undefined;
-          state.addEventListener("click", () => setVpnUserEnabled(user.username, user.enabled === false, state));
-          actions.append(state);
-          const remove = document.createElement("button");
-          remove.className = "delete-button";
-          remove.type = "button";
-          remove.textContent = "Delete";
-          remove.setAttribute("aria-label", "Delete VPN user " + user.username);
-          remove.addEventListener("click", () => deleteVpnUser(user.username, remove));
-          actions.append(remove);
         } else {
           actions.textContent = "—";
         }
@@ -1343,154 +1316,162 @@ userForm.addEventListener("submit", async (event) => {
   }
 });
 
-async function deleteVpnUser(username, button) {
-  const generation = portalGeneration;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration;
-  if (!isCurrentOwner()) return;
-  if (!window.confirm("Delete VPN user \"" + username + "\"? Their portal sign-in will be revoked.")) return;
-  if (button) button.disabled = true;
-  setUsersStatus("Deleting " + username + " and verifying RouterOS…");
-  try {
-    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username), {
-      method: "DELETE",
-      headers: { "x-csrf-token": csrfToken || "" },
-    });
-    const body = await responseJson(response);
-    if (!isCurrentOwner()) return;
-    if (!response.ok) throw new Error(body.error || "vpn_user_unavailable");
-    if (openDevicesUsername === username.toLowerCase()) openDevicesUsername = null;
-    setUsersStatus(username + " was deleted and verified absent.", "success");
-    await refreshInventory();
-  } catch (error) {
-    if (!isCurrentOwner()) return;
-    const code = error instanceof Error ? error.message : "";
-    setUsersStatus(messages[code] || "The deletion could not be verified. Review the router state.", "error");
-    if (code === "csrf_token_invalid") await initializePortal();
-  } finally {
-    if (!isCurrentOwner()) return;
-    if (button) button.disabled = false;
-  }
+function resetVpnUserEditor() {
+  editorSerial++;
+  profileEditingUsername = null;
+  passwordEditingUsername = null;
+  editorEnabled = null;
+  delete userProfileDialog.dataset.busy;
+  userProfileForm.reset();
+  userPasswordForm.reset();
+  userPasswordForm.hidden = true;
+  userProfileStatus.textContent = "";
+  userProfileStatus.dataset.state = "info";
+  userPasswordStatus.textContent = "";
+  userPasswordStatus.dataset.state = "info";
+  userProfileDialogCopy.textContent = "";
+  editUserPasswordButton.setAttribute("aria-expanded", "false");
+  setVpnUserEditorBusy(false);
 }
 
-async function setVpnUserEnabled(username, enabled, button) {
-  const generation = portalGeneration;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration;
-  if (!isCurrentOwner()) return;
-  const action = enabled ? "Activate" : "Suspend";
-  if (!window.confirm(action + " VPN user \"" + username + "\"?")) return;
-  if (button) button.disabled = true;
-  setUsersStatus((enabled ? "Activating " : "Suspending ") + username + " and verifying RouterOS…");
-  try {
-    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username) + "/state", {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken || "" },
-      body: JSON.stringify({ enabled }),
-    });
-    const body = await responseJson(response);
-    if (!isCurrentOwner()) return;
-    if (!response.ok) throw new Error(body.error || "vpn_user_state_unverified");
-    setUsersStatus(username + (enabled ? " activated." : " suspended and disconnected."), "success");
-    await refreshInventory();
-  } catch (error) {
-    if (!isCurrentOwner()) return;
-    const code = error instanceof Error ? error.message : "";
-    setUsersStatus(messages[code] || "The user state could not be changed. Refresh and review RouterOS.", "error");
-    if (code === "csrf_token_invalid") await initializePortal();
-  } finally {
-    if (!isCurrentOwner()) return;
-    if (button) button.disabled = false;
-  }
+function setVpnUserEditorBusy(busy) {
+  if (busy) userProfileDialog.dataset.busy = "true";
+  else delete userProfileDialog.dataset.busy;
+  setFormEnabled(userProfileForm, !busy);
+  setFormEnabled(userPasswordForm, !busy);
+  for (const button of [editUserPasswordButton, toggleUserStateButton, deleteEditorUserButton, closeUserEditorButton]) button.disabled = busy;
+  const profilesAvailable = userProfileForm.dataset.profilesAvailable === "true";
+  userProfileSelect.disabled = busy || !profilesAvailable;
+  saveUserProfileButton.disabled = busy || !profilesAvailable;
+  toggleUserStateButton.disabled = busy || typeof editorEnabled !== "boolean";
+  toggleUserStateButton.textContent = editorEnabled === false ? "Activate" : "Suspend";
+  toggleUserStateButton.title = typeof editorEnabled === "boolean" ? "" : "Refresh the user list to verify the current state.";
 }
 
-function openVpnUserProfileEditor(username, currentProfile, profiles) {
-  if (currentRole !== "owner") return;
-  if (!Array.isArray(profiles) || profiles.length === 0) return;
+function openVpnUserProfileEditor(username, currentProfile, profiles, enabled) {
+  if (currentRole !== "owner" || userProfileDialog.dataset.busy) return;
+  resetVpnUserEditor();
   profileEditingUsername = username;
-  userProfileDialogCopy.textContent = "Choose an existing RouterOS PPP profile for " + username + ". Changing the profile does not change the password.";
+  editorEnabled = typeof enabled === "boolean" ? enabled : null;
+  userProfileDialogCopy.textContent = username + " · " + (editorEnabled === true ? "Enabled" : editorEnabled === false ? "Suspended" : "State unavailable");
+  const available = Array.isArray(profiles) && profiles.length > 0;
+  userProfileForm.dataset.profilesAvailable = String(available);
   userProfileSelect.replaceChildren();
-  for (const profile of profiles) {
+  for (const profile of available ? profiles : [currentProfile || "Profiles unavailable"]) {
     const option = document.createElement("option");
     option.value = profile;
     option.textContent = profile;
     userProfileSelect.append(option);
   }
-  if (profiles.includes(currentProfile)) userProfileSelect.value = currentProfile;
-  userProfileStatus.textContent = "";
-  userProfileForm.reset();
-  if (profiles.includes(currentProfile)) userProfileSelect.value = currentProfile;
+  if (available && profiles.includes(currentProfile)) userProfileSelect.value = currentProfile;
+  if (!available) userProfileStatus.textContent = "RouterOS profiles are unavailable. Other user actions remain available.";
+  setVpnUserEditorBusy(false);
   userProfileDialog.showModal();
-  userProfileSelect.focus();
+  closeUserEditorButton.focus();
 }
 
-document.querySelector("#cancel-user-profile").addEventListener("click", () => {
-  userProfileDialog.close();
-  userProfileForm.reset();
-  profileEditingUsername = null;
-});
-
-userProfileForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
+async function runVpnUserEditorAction(username, method, suffix, payload, message, options = {}) {
   const generation = portalGeneration;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration;
-  if (!isCurrentOwner()) return;
-  if (!profileEditingUsername || !userProfileForm.reportValidity()) return;
-  const username = profileEditingUsername;
-  const profile = userProfileSelect.value;
-  userProfileForm.dataset.busy = "true";
-  setFormEnabled(userProfileForm, false);
-  userProfileStatus.textContent = "Saving the RouterOS profile and verifying readback…";
+  const serial = editorSerial;
+  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration
+    && serial === editorSerial && profileEditingUsername === username;
+  if (!isCurrentOwner() || userProfileDialog.dataset.busy) return;
+  const status = options.password ? userPasswordStatus : userProfileStatus;
+  setVpnUserEditorBusy(true);
+  status.textContent = "Saving and verifying RouterOS…";
+  status.dataset.state = "info";
   try {
-    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username), {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken || "" },
-      body: JSON.stringify({ profile }),
+    const headers = { "x-csrf-token": csrfToken || "" };
+    if (payload) headers["content-type"] = "application/json";
+    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username) + suffix, {
+      method, headers, ...(payload ? { body: JSON.stringify(payload) } : {}),
     });
     const body = await responseJson(response);
     if (!isCurrentOwner()) return;
-    if (!response.ok) throw new Error(body.error || "vpn_user_profile_unverified");
-    userProfileStatus.textContent = "Profile updated. Password unchanged.";
-    userProfileStatus.dataset.state = "success";
-    setUsersStatus(username + " profile updated. Password unchanged.", "success");
+    if (!response.ok) throw new Error(body.error || "vpn_user_unavailable");
+    status.textContent = message;
+    status.dataset.state = "success";
+    setUsersStatus(username + ": " + message, "success");
+    if (typeof options.enabled === "boolean") {
+      editorEnabled = options.enabled;
+      userProfileDialogCopy.textContent = username + " · " + (editorEnabled ? "Enabled" : "Suspended");
+    }
     await refreshInventory();
     if (!isCurrentOwner()) return;
-    userProfileDialog.close();
-    userProfileForm.reset();
-    profileEditingUsername = null;
+    if (options.deleted) {
+      if (openDevicesUsername === username.toLowerCase()) openDevicesUsername = null;
+      userProfileDialog.close();
+      resetVpnUserEditor();
+    }
   } catch (error) {
     if (!isCurrentOwner()) return;
     const code = error instanceof Error ? error.message : "";
-    userProfileStatus.textContent = messages[code] || "The profile could not be verified. Refresh the user list and try again.";
-    userProfileStatus.dataset.state = "error";
+    status.textContent = messages[code] || "The change could not be verified. Refresh the user list and review RouterOS.";
+    status.dataset.state = "error";
+    if (code === "csrf_token_invalid") await initializePortal();
   } finally {
-    if (!isCurrentOwner()) return;
-    delete userProfileForm.dataset.busy;
-    setFormEnabled(userProfileForm, true);
+    if (isCurrentOwner()) {
+      if (options.password) userPasswordForm.reset();
+      setVpnUserEditorBusy(false);
+    }
   }
+}
+
+async function deleteVpnUser(username) {
+  if (currentRole !== "owner" || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
+  if (!window.confirm("Delete VPN user \"" + username + "\"? Their portal sign-in will be revoked.")) return;
+  await runVpnUserEditorAction(username, "DELETE", "", null, "Deleted and verified absent.", { deleted: true });
+}
+
+async function setVpnUserEnabled(username, enabled) {
+  if (currentRole !== "owner" || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
+  if (!window.confirm((enabled ? "Activate" : "Suspend") + " VPN user \"" + username + "\"?")) return;
+  await runVpnUserEditorAction(username, "PATCH", "/state", { enabled },
+    enabled ? "Activated." : "Suspended and disconnected.", { enabled });
+}
+
+closeUserEditorButton.addEventListener("click", () => {
+  if (userProfileDialog.dataset.busy) return;
+  userProfileDialog.close();
+  resetVpnUserEditor();
+});
+editUserPasswordButton.addEventListener("click", () => changeVpnUserPassword(profileEditingUsername));
+toggleUserStateButton.addEventListener("click", () => {
+  if (typeof editorEnabled === "boolean") void setVpnUserEnabled(profileEditingUsername, !editorEnabled);
+});
+deleteEditorUserButton.addEventListener("click", () => void deleteVpnUser(profileEditingUsername));
+
+userProfileForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (currentRole !== "owner" || !profileEditingUsername || userProfileDialog.dataset.busy
+    || userProfileForm.dataset.profilesAvailable !== "true" || !userProfileForm.reportValidity()) return;
+  await runVpnUserEditorAction(profileEditingUsername, "PATCH", "", { profile: userProfileSelect.value }, "Profile updated. Password unchanged.");
 });
 
 async function changeVpnUserPassword(username) {
-  if (currentRole !== "owner") return;
+  if (currentRole !== "owner" || !username || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
   passwordEditingUsername = username;
   userPasswordForm.reset();
-  userPasswordDialogCopy.textContent = "Set a new 12–127 printable ASCII character password for " + username + ". The value is not shown again after saving.";
+  userPasswordForm.hidden = false;
+  editUserPasswordButton.setAttribute("aria-expanded", "true");
+  userPasswordDialogCopy.textContent = "Use 12–127 printable ASCII characters. The next profile download includes the new password. It will not be shown after saving.";
   userPasswordStatus.textContent = "";
-  userPasswordDialog.showModal();
   userPasswordForm.elements.password.focus();
 }
 
 document.querySelector("#cancel-user-password").addEventListener("click", () => {
-  userPasswordDialog.close();
+  if (userProfileDialog.dataset.busy) return;
   userPasswordForm.reset();
+  userPasswordForm.hidden = true;
+  userPasswordStatus.textContent = "";
   passwordEditingUsername = null;
+  editUserPasswordButton.setAttribute("aria-expanded", "false");
 });
 
 userPasswordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const generation = portalGeneration;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration;
-  if (!isCurrentOwner()) return;
-  if (!passwordEditingUsername || !userPasswordForm.reportValidity()) return;
-  const username = passwordEditingUsername;
+  if (currentRole !== "owner" || !passwordEditingUsername || passwordEditingUsername !== profileEditingUsername
+    || userProfileDialog.dataset.busy || !userPasswordForm.reportValidity()) return;
   const password = userPasswordForm.elements.password.value;
   const confirmation = userPasswordForm.elements.password_confirmation.value;
   if (!/^[\x20-\x7e]{12,127}$/u.test(password) || password.includes("</auth-user-pass>")) {
@@ -1503,37 +1484,8 @@ userPasswordForm.addEventListener("submit", async (event) => {
     userPasswordStatus.dataset.state = "error";
     return;
   }
-  userPasswordForm.dataset.busy = "true";
-  setFormEnabled(userPasswordForm, false);
-  userPasswordStatus.textContent = "Updating the RouterOS password and verifying it…";
-  userPasswordStatus.dataset.state = "info";
-  try {
-    const response = await fetch("/api/vpn-users/" + encodeURIComponent(username) + "/password", {
-      method: "PUT",
-      headers: { "content-type": "application/json", "x-csrf-token": csrfToken || "" },
-      body: JSON.stringify({ password, password_confirmation: confirmation }),
-    });
-    const body = await responseJson(response);
-    if (!isCurrentOwner()) return;
-    if (!response.ok) throw new Error(body.error || "vpn_user_password_unverified");
-    setUsersStatus(username + " password updated. Their next Download profile uses the new password.", "success");
-    userPasswordStatus.textContent = "Password updated. It will not be shown again.";
-    userPasswordStatus.dataset.state = "success";
-    await refreshInventory();
-    if (!isCurrentOwner()) return;
-    userPasswordDialog.close();
-    passwordEditingUsername = null;
-  } catch (error) {
-    if (!isCurrentOwner()) return;
-    const code = error instanceof Error ? error.message : "";
-    userPasswordStatus.textContent = messages[code] || "The password could not be updated. Check the current RouterOS state.";
-    userPasswordStatus.dataset.state = "error";
-  } finally {
-    if (!isCurrentOwner()) return;
-    userPasswordForm.reset();
-    delete userPasswordForm.dataset.busy;
-    setFormEnabled(userPasswordForm, true);
-  }
+  await runVpnUserEditorAction(passwordEditingUsername, "PUT", "/password", { password, password_confirmation: confirmation },
+    "Password updated. The next Download profile uses the new password.", { password: true });
 });
 
 async function loadHistory(reset) {
@@ -1601,20 +1553,13 @@ async function loadHistory(reset) {
   }
 }
 
-for (const [dialog, form, status, resetTarget] of [
-  [userProfileDialog, userProfileForm, userProfileStatus, () => { profileEditingUsername = null; }],
-  [userPasswordDialog, userPasswordForm, userPasswordStatus, () => { passwordEditingUsername = null; }],
-]) {
-  dialog.addEventListener("cancel", (event) => {
-    if (form.dataset.busy) event.preventDefault();
-    else { form.reset(); status.textContent = ""; resetTarget(); }
-  });
-  dialog.addEventListener("close", () => {
-    form.reset();
-    status.textContent = "";
-    resetTarget();
-  });
-}
+userProfileDialog.addEventListener("cancel", (event) => {
+  if (userProfileDialog.dataset.busy) event.preventDefault();
+  else resetVpnUserEditor();
+});
+userProfileDialog.addEventListener("close", () => {
+  if (!userProfileDialog.open) resetVpnUserEditor();
+});
 
 historyButton.addEventListener("click", () => void loadHistory(true));
 historyFilters.addEventListener("submit", (event) => {

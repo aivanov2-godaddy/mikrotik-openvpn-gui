@@ -729,3 +729,17 @@ body { font-size: 18px; }
 #live-session-list li, #history-list li { overflow-wrap: anywhere; min-width: 0; }
 .editor-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
 #stats-panel .section-heading, #history-panel .section-heading { flex-wrap: wrap; }
+
+/* One editor keeps every account action together. */
+.editor-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.editor-heading p { margin-top: 6px; overflow-wrap: anywhere; }
+.editor-heading > div { min-width: 0; }
+.editor-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 18px; margin-top: 18px; border-top: 1px solid var(--line); }
+.editor-dialog #user-password-form { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.editor-dialog h3 { margin: 0; font-size: 20px; }
+.editor-dialog .editor-help { font-size: 16px; }
+.editor-dialog > .users-status { margin-top: 14px; }
+@media (max-width: 600px) {
+  .editor-actions { display: grid; grid-template-columns: 1fr; }
+  .editor-heading { gap: 10px; }
+}
