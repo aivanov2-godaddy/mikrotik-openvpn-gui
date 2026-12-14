@@ -65,7 +65,10 @@ cleanup() {
     result=1
   fi
   case "$work" in
-    "$temp_root"/portal-runtime-smoke.*) rm -rf -- "$work" ;;
+    "$temp_root"/portal-runtime-smoke.*)
+      rm -rf -- "$work" || result=1
+      [[ ! -e "$work" ]] || result=1
+      ;;
     *) result=1 ;;
   esac
   mkdir -p security-reports || result=1
@@ -138,13 +141,14 @@ for attempt in $(seq 1 30); do
 done
 
 stage='actual entrypoint startup'
+setup_token="SmokeSetup-$run_id-$run_id"
 app_attempted=1
 docker run --detach --pull=never --name "$app" --label "$owner_label=$run_id" \
   --network "$network" --publish 127.0.0.1::8080 \
   --mount "type=volume,source=$volume,target=/data" \
   --env LISTEN_ADDR=0.0.0.0:8080 --env DATABASE_URL=sqlite:///data/portal.sqlite?mode=rwc \
   --env "REDIS_URL=redis://:$redis_password@smoke-redis:6379/0" \
-  --env OWNER_EMAIL=owner@example.invalid --env "OWNER_SETUP_TOKEN=SmokeSetup-$run_id-$run_id" \
+  --env OWNER_EMAIL=owner@example.invalid --env "OWNER_SETUP_TOKEN=$setup_token" \
   --env OPENVPN_PUBLIC_HOST=vpn.example.invalid --env RUST_LOG=trace "$config" >/dev/null 2>&1
 owned_container "$app"
 [[ "$(docker container inspect --format '{{.Image}}' "$app")" == "$config" ]]
@@ -186,6 +190,7 @@ status="$(curl --silent --show-error --max-time 10 --output "$work/readiness" --
 python3 - "$work/readiness" <<'PY'
 import json,sys
 body=json.load(open(sys.argv[1]))
+assert body["status"]=="degraded"
 assert body["database"]=="ok" and body["sessions"]=="ok"
 assert body["routeros_configured"] is False and body["routeros_connected"] is False
 PY
@@ -200,7 +205,7 @@ curl --silent --show-error --max-time 10 --output /dev/null --request POST \
   --header 'Content-Type: application/json' --data "{\"identity\":\"$marker\",\"password\":\"$marker\"}" \
   "$base/api/session?token=$marker" 2>/dev/null
 docker logs "$app" >"$work/app-logs" 2>&1
-if grep -Fq "$marker" "$work/app-logs" || grep -Fq "$redis_password" "$work/app-logs"; then exit 1; fi
+if grep -Fq "$marker" "$work/app-logs" || grep -Fq "$redis_password" "$work/app-logs" || grep -Fq "$setup_token" "$work/app-logs"; then exit 1; fi
 grep -q 'VPN portal HTTP listener starting' "$work/app-logs"
 grep -q 'request' "$work/app-logs"
 
