@@ -51,10 +51,7 @@ class Preview(SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             screen = query.get("screen", [""])[0]
             role = screen if screen in ("owner", "client") else "" if screen == "login" else self.role()
-            theme = query.get("theme", [""])[0]
             html = (STATIC / "index.html").read_text(encoding="utf-8")
-            if theme in ("orbit", "default"):
-                html = html.replace("<head>", "<head><script>try{localStorage.setItem('vpn-portal-theme'," + json.dumps(theme) + ")}catch{}</script>", 1)
             toolbar = '''<nav aria-label="Design preview screens" style="position:fixed;z-index:10000;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 16px;border:1px solid #7283a050;border-radius:30px;background:#0b1124ed;box-shadow:0 6px 30px #0005;color:#bacce5;font:12px system-ui;white-space:nowrap;max-width:96vw"><strong style="font-size:10px;letter-spacing:1px;color:#95e4ff">SAMPLE DATA</strong><a href="/?screen=login">Sign in</a><a href="/?screen=client">Client</a><a href="/?screen=owner">Owner</a></nav>'''
             html = html.replace("</body>", toolbar + "</body>")
             return self.payload(html.encode(), "text/html; charset=utf-8", cookie=role)
@@ -112,5 +109,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8767)
     args = parser.parse_args()
-    print(f"Theme preview: http://127.0.0.1:{args.port}/?screen=login&theme=orbit", flush=True)
+    print(f"Theme preview: http://127.0.0.1:{args.port}/?screen=login", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Preview).serve_forever()

@@ -1,8 +1,10 @@
 # Orbit appearance preview
 
-Orbit is an optional appearance for the existing portal. Default keeps the current
-visual style. Choose either with the header theme selector; the preference is
-stored locally in the browser, separately from accounts and router configuration.
+Orbit is the sole production appearance. The previous Default design is archived
+in Git at tag `backup/default-theme-before-orbit` (commit
+`51380fcefcd02b2c7a6615a33609b62c23b9fc6c`). It is no longer selectable in the
+portal. Shared structural styles remain in styles.css because Orbit inherits them.
+Motion preferences stay local to the browser.
 
 ## Try it locally
 
@@ -14,10 +16,9 @@ python scripts/preview_theme.py --port 8767
 
 Open these on the same computer:
 
-- [Orbit sign in](http://127.0.0.1:8767/?screen=login&theme=orbit)
-- [Orbit owner console](http://127.0.0.1:8767/?screen=owner&theme=orbit)
-- [Orbit client](http://127.0.0.1:8767/?screen=client&theme=orbit)
-- [Default](http://127.0.0.1:8767/?screen=login&theme=default)
+- [Orbit sign in](http://127.0.0.1:8767/?screen=login)
+- [Orbit owner console](http://127.0.0.1:8767/?screen=owner)
+- [Orbit client](http://127.0.0.1:8767/?screen=client)
 
 This loopback-only server uses labelled synthetic data and does not connect to a
 router or production. Account mutations and profile downloads are unavailable.
@@ -40,7 +41,6 @@ Mobile user tables become cards with visible Edit actions.
 
 ## Motion and fallback
 
-- Default starts no graphics context or animation loop.
 - Orbit caps drawing at 30 frames per second, resolution at 720 pixels per axis,
   and device pixel ratio at 1.25. These are resource limits, not GPU benchmarks.
 - Pause and operating-system reduced-motion settings stop decorative animation.
@@ -50,10 +50,10 @@ Mobile user tables become cards with visible Edit actions.
 
 ## Verification
 
-The Node preference/controller tests cover defaults, invalid preferences, blocked
+The Node preference/controller tests cover migration from saved Default, invalid preferences, blocked
 storage, missing WebGL, pause/resume, document visibility and reduced motion.
 Real Chrome captures covered desktop sign in, client and owner views, tablet Stats,
-mobile user cards and Default mobile. A timed browser capture showed changing
+mobile user cards. The previous optional-theme preview also covered Default mobile. A timed browser capture showed changing
 screenshots while running and identical screenshots across two paused samples.
 No page errors were captured in those scenarios. Physical mobile devices and GPU
-performance have not been benchmarked. This preview does not deploy production.
+performance have not been benchmarked. The local preview does not deploy production; releases use the normal audited image workflow.

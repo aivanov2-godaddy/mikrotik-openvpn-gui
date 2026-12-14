@@ -23,7 +23,7 @@ function harness({ saved = {}, blockedStorage = false, reduced = false, webgl = 
   canvas.getContext = () => { contextCalls++; return webgl ? gl : null; };
   const media = { matches: reduced, addEventListener(k, fn) { callbacks.set("media:" + k, fn); } };
   const document = { documentElement: root, hidden: false,
-    querySelector: s => ({ "#portal-theme": picker, "#portal-motion": motion, "#orbit-scene": canvas })[s],
+    querySelector: s => ({ "#portal-motion": motion, "#orbit-scene": canvas })[s],
     addEventListener(k, fn) { callbacks.set("document:" + k, fn); },
   };
   const window = { devicePixelRatio: 3, innerWidth: 1440, innerHeight: 1000,
@@ -40,27 +40,31 @@ function harness({ saved = {}, blockedStorage = false, reduced = false, webgl = 
   vm.runInNewContext(source, context);
   return { root, picker, motion, canvas, document, media, callbacks, frames, writes,
     get contextCalls() { return contextCalls; }, get draws() { return draws; },
-    select(value) { picker.value = value; picker.listeners.get("change")(); },
     clickMotion() { motion.listeners.get("click")(); },
   };
 }
 
-test("Default does not initialize WebGL; invalid saved themes fail to Default", () => {
-  const h = harness({ saved: { "vpn-portal-theme": "unexpected" } });
-  assert.equal(h.root.dataset.theme, "default");
-  assert.equal(h.contextCalls, 0);
-  assert.equal(h.frames.size, 0);
-  assert.equal(h.motion.hidden, true);
+test("Orbit is the only theme despite previous Default, invalid preferences or cross-tab theme changes", () => {
+  for (const value of ["default", "unexpected", undefined]) {
+    const h = harness({ saved: { "vpn-portal-theme": value } });
+    assert.equal(h.root.dataset.theme, "orbit");
+    assert.equal(h.contextCalls, 1);
+    assert.equal(h.frames.size, 1);
+    assert.equal(h.motion.hidden, false);
+    h.callbacks.get("window:storage")({ key: "vpn-portal-theme", newValue: "default" });
+    assert.equal(h.root.dataset.theme, "orbit");
+  }
+  const html = readFileSync(new URL("../static/index.html", import.meta.url), "utf8");
+  assert.match(html, /<html[^>]+data-theme="orbit"/);
+  assert.doesNotMatch(html, /id="portal-theme"/);
 });
 
 test("appearance works when browser storage is blocked and WebGL unavailable", () => {
   const h = harness({ blockedStorage: true, webgl: false });
-  h.select("orbit");
   assert.equal(h.root.dataset.theme, "orbit");
   assert.equal(h.canvas.parentElement.dataset.renderer, "fallback");
   assert.equal(h.frames.size, 0);
-  h.select("default");
-  assert.equal(h.root.dataset.theme, "default");
+  assert.equal(h.contextCalls, 1);
 });
 
 test("motion pauses/resumes and hidden pages stop scheduling frames", () => {
@@ -78,9 +82,9 @@ test("motion pauses/resumes and hidden pages stop scheduling frames", () => {
   h.document.hidden = false;
   h.callbacks.get("document:visibilitychange")();
   assert.equal(h.frames.size, 1);
-  h.select("default");
+  h.callbacks.get("window:storage")({ key: "vpn-portal-motion", newValue: "paused" });
   assert.equal(h.frames.size, 0);
-  assert.ok(h.writes.every(([key]) => ["vpn-portal-theme", "vpn-portal-motion"].includes(key)));
+  assert.ok(h.writes.every(([key]) => key === "vpn-portal-motion"));
 });
 
 test("device reduced-motion preference renders a still scene and overrides saved animation", () => {
