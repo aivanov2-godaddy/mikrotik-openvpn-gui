@@ -264,22 +264,24 @@
     </main>
 
     <dialog class="editor-dialog" id="user-profile-dialog" aria-labelledby="user-profile-dialog-title">
+      <div class="editor-heading">
+        <div><h2 id="user-profile-dialog-title">Edit VPN user</h2><p id="user-profile-dialog-copy"></p></div>
+        <button class="secondary-button" id="cancel-user-profile" type="button">Close</button>
+      </div>
       <form id="user-profile-form">
-        <h2 id="user-profile-dialog-title">Edit VPN user profile</h2>
-        <p id="user-profile-dialog-copy"></p>
         <label for="user-profile-select">RouterOS PPP profile</label>
         <select id="user-profile-select" name="profile" required></select>
-        <p class="users-status" id="user-profile-status" role="status" aria-live="polite"></p>
-        <div class="user-form-actions">
-          <button class="secondary-button" id="cancel-user-profile" type="button">Cancel</button>
-          <button class="primary-button" type="submit">Save profile</button>
-        </div>
+        <p class="editor-help">Changing the profile keeps the current password.</p>
+        <button class="primary-button" id="save-user-profile" type="submit">Save profile</button>
       </form>
-    </dialog>
-
-    <dialog class="editor-dialog" id="user-password-dialog" aria-labelledby="user-password-dialog-title">
-      <form id="user-password-form">
-        <h2 id="user-password-dialog-title">Change VPN password</h2>
+      <div class="editor-actions" aria-label="VPN user actions">
+        <button class="secondary-button" id="edit-user-password" type="button" aria-controls="user-password-form" aria-expanded="false">Edit password</button>
+        <button class="secondary-button" id="toggle-user-state" type="button">Suspend</button>
+        <button class="delete-button" id="delete-editor-user" type="button">Delete</button>
+      </div>
+      <p class="users-status" id="user-profile-status" role="status" aria-live="polite"></p>
+      <form id="user-password-form" hidden>
+        <h3>Change VPN password</h3>
         <p id="user-password-dialog-copy"></p>
         <label for="user-password-input">New password</label>
         <input id="user-password-input" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required>
@@ -287,7 +289,7 @@
         <input id="user-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required>
         <p class="users-status" id="user-password-status" role="status" aria-live="polite"></p>
         <div class="user-form-actions">
-          <button class="secondary-button" id="cancel-user-password" type="button">Cancel</button>
+          <button class="secondary-button" id="cancel-user-password" type="button">Cancel password edit</button>
           <button class="primary-button" type="submit">Save password</button>
         </div>
       </form>
