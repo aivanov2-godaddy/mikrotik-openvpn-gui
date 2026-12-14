@@ -41,7 +41,7 @@ function harness(fetch) {
     signoutButton: { addEventListener(_type, callback) { this.click = callback; } },
     portalCard: {}, routerSummary: {}, authCard: {}, noticeCopy: {},
     noticeTitle: { textContent: "New account status" }, portalNotice: { dataset: {} },
-    setFooterStatus() {}, clientDevicePanel: { hidden: true },
+    setFooterStatus() {}, clearOwnerFeatureState() {}, clientDevicePanel: { hidden: true },
     clientDeviceTableWrap: { hidden: true },
     clientDeviceList: { replacements: 0, replaceChildren() { this.replacements++; } },
     clientDevicesStatus: { dataset: {}, textContent: "New account devices" },

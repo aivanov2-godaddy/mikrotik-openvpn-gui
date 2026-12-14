@@ -90,6 +90,9 @@ test("connection failure clears prior router and WAN readings", async () => {
   assert.equal(context.footerStatus.dataset.state, "error");
   assert.equal(context.footerStatusCopy.children.length, 0);
   assert.equal(context.footerStatusCopy.textContent, "RouterOS unavailable · state unverified");
+  assert.equal(context.routerSummary.hidden, false, "owner History navigation stays usable during router outage");
+  assert.equal(context.routerModel.textContent, "Unavailable");
+  assert.equal(context.liveSessionList.children[0].textContent, "Live session data unavailable.");
 });
 
 test("an older owner refresh cannot overwrite newer WAN readings", async () => {
