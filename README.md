@@ -80,6 +80,12 @@ See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/reb
 
 ## Live VPN statistics and activity history
 
+Owners can use Edit, Suspend/Activate, Edit password, and Delete for portal-managed users. Suspending a user disables the RouterOS account and disconnects its VPN sessions. Password edits accept 12–127 printable ASCII characters compatible with saved-login imports. After a password change the client must sign in again with the new password, then download and import a fresh profile; previously downloaded files keep the old password.
+
+Password changes verify RouterOS readback before completing. If a change is interrupted, client sign-in and profile downloads remain blocked for that account until the owner retries Edit password successfully. Other users remain available. Client portal sessions created before this release must sign in again.
+
+Stats shows the VPN session's username, tunnel address, endpoint and uptime when RouterOS exposes them. It does not collect browsing destinations or packet contents. Unavailable data is labeled rather than inferred.
+
 
 The owner VPN users view lists live OpenVPN sessions, their available RouterOS details, per-user byte totals, and aggregate totals for sessions that are active at the time of each refresh. RouterOS session counters reset when a client reconnects; these are not lifetime account totals. Missing counters are shown as unavailable, and a failed RouterOS refresh clears the prior session readings. The portal polls every 15 seconds while the owner view is active.
 

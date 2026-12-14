@@ -50,6 +50,7 @@ pub mod routeros_setup;
 const TEST_OWNER_EMAIL: &str = "owner@example.test";
 const SESSION_USER_ID: &str = "user_id";
 const SESSION_ACCOUNT_ID: &str = "account_id";
+const SESSION_CREDENTIAL_STAMP: &str = "credential_stamp";
 const SESSION_ROLE: &str = "role";
 const SESSION_CSRF: &str = "csrf_token";
 const CSRF_HEADER: &str = "x-csrf-token";
@@ -1243,6 +1244,29 @@ async fn download_ready_import_profile(
 }
 
 async fn build_client_profile(
+    state: &AppState,
+    session: &Session,
+    include_credentials: bool,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    let result = build_client_profile_inner(state, session, include_credentials).await;
+    if let Err((_, error)) = &result
+        && let Ok((Some(actor), Some(role))) = session_user(session).await
+    {
+        let _ = record_audit_event(
+            &state.database,
+            &actor,
+            &role,
+            "download_profile",
+            Some(&actor),
+            "failure",
+            Some(error.0.error),
+        )
+        .await;
+    }
+    result
+}
+
+async fn build_client_profile_inner(
     state: &AppState,
     session: &Session,
     include_credentials: bool,
@@ -2447,7 +2471,40 @@ async fn current_routeros_client_account(
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?
         .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, "authentication_required"))?;
+    if !client_credential_is_current(state, session, &account_id).await? {
+        return Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        ));
+    }
     active_routeros_client_account(state, &account_id).await
+}
+
+fn credential_stamp(password_hash: &str) -> String {
+    let mut stamp = String::with_capacity(64);
+    for byte in Sha256::digest(password_hash.as_bytes()) {
+        let _ = write!(stamp, "{byte:02x}");
+    }
+    stamp
+}
+
+async fn client_credential_is_current(
+    state: &AppState,
+    session: &Session,
+    account_id: &str,
+) -> Result<bool, (StatusCode, Json<ApiError>)> {
+    let stamp = session
+        .get::<String>(SESSION_CREDENTIAL_STAMP)
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
+    let hash = sqlx::query_scalar::<_, String>(
+        "SELECT password_hash FROM vpn_account WHERE account_id = ? AND status = 'active' AND password_update_pending = 0",
+    ).bind(account_id).fetch_optional(&state.database).await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
+    Ok(match (stamp, hash) {
+        (Some(stamp), Some(hash)) => stamp == credential_stamp(&hash),
+        _ => false,
+    })
 }
 
 async fn active_routeros_client_account(
@@ -2456,7 +2513,7 @@ async fn active_routeros_client_account(
 ) -> Result<StoredVpnAccount, (StatusCode, Json<ApiError>)> {
     let account = sqlx::query_as::<_, StoredVpnAccount>(
         "SELECT account_id, username, routeros_id, status FROM vpn_account \
-         WHERE account_id = ? AND status = 'active'",
+         WHERE account_id = ? AND status = 'active' AND password_update_pending = 0",
     )
     .bind(account_id)
     .fetch_optional(&state.database)
@@ -3029,13 +3086,10 @@ async fn change_vpn_user_password_inner(
     if request.password != request.password_confirmation {
         return Err(api_error(StatusCode::BAD_REQUEST, "passwords_do_not_match"));
     }
-    if request.password.len() < 12
-        || request.password.len() > 128
-        || request.password.chars().any(char::is_control)
-    {
+    if !profile::portable_inline_password(&request.password) {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
-            "password_length_invalid",
+            "profile_credentials_incompatible",
         ));
     }
     let _operation = state.account_lifecycle_lock.lock().await;
@@ -3075,6 +3129,17 @@ async fn change_vpn_user_password_inner(
         .await
         .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "password_hash_failed"))?;
     let password = Zeroizing::new(request.password.to_string());
+    // Block client sign-in/export before a remote write whose result can be ambiguous.
+    // An owner can retry this operation to reconcile a pending update safely.
+    let pending = sqlx::query("UPDATE vpn_account SET password_update_pending = 1 WHERE account_id = ? AND status = 'active'")
+        .bind(&account.account_id).execute(&state.database).await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_password_unverified"))?;
+    if pending.rows_affected() != 1 {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "vpn_user_password_unverified",
+        ));
+    }
     routeros
         .set_ppp_secret_password(&account.routeros_id, password.as_str())
         .await
@@ -3111,7 +3176,7 @@ async fn change_vpn_user_password_inner(
             "vpn_user_password_unverified",
         ));
     }
-    let updated = sqlx::query("UPDATE vpn_account SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE account_id = ? AND status = 'active'")
+    let updated = sqlx::query("UPDATE vpn_account SET password_hash = ?, password_update_pending = 0, updated_at = CURRENT_TIMESTAMP WHERE account_id = ? AND status = 'active'")
         .bind(password_hash).bind(&account.account_id).execute(&state.database).await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_password_unverified"))?;
     if updated.rows_affected() != 1 {
@@ -3612,13 +3677,7 @@ async fn current_session(
             .await
             .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
         let active = if let Some(account_id) = account_id {
-            sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM vpn_account WHERE account_id = ? AND status = 'active')",
-            )
-            .bind(account_id)
-            .fetch_one(&state.database)
-            .await
-            .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?
+            client_credential_is_current(&state, &session, &account_id).await?
         } else {
             false
         };
@@ -3889,7 +3948,7 @@ async fn create_session(
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "sign_in_unavailable"))?
     .or(
         sqlx::query_as::<_, StoredCredential>(
-            "SELECT account_id, username AS user_id, password_hash, 'client' AS role FROM vpn_account WHERE status = 'active' AND (username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) LIMIT 1",
+            "SELECT account_id, username AS user_id, password_hash, 'client' AS role FROM vpn_account WHERE status = 'active' AND password_update_pending = 0 AND (username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) LIMIT 1",
         )
         .bind(identity)
         .bind(identity)
@@ -3974,6 +4033,13 @@ async fn create_session(
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
     session
         .insert(SESSION_ACCOUNT_ID, credential.account_id.clone())
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
+    session
+        .insert(
+            SESSION_CREDENTIAL_STAMP,
+            credential_stamp(&credential.password_hash),
+        )
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
     let csrf = new_csrf_token();
@@ -8212,14 +8278,29 @@ mod tests {
         );
         let (updated_client_cookie, updated_client_csrf) =
             authenticate(&app, "client-one", &changed_password).await;
+        // A session authenticated before the reset cannot obtain the replacement credential.
+        let stale_download = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, &client_cookie)
+                    .header("x-csrf-token", &client_csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stale_download.status(), StatusCode::UNAUTHORIZED);
         let downloaded_profile = app
             .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
                     .uri("/api/me/profile")
-                    .header(header::COOKIE, updated_client_cookie)
-                    .header("x-csrf-token", updated_client_csrf)
+                    .header(header::COOKIE, &updated_client_cookie)
+                    .header("x-csrf-token", &updated_client_csrf)
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -8235,6 +8316,72 @@ mod tests {
         .unwrap();
         assert!(downloaded_profile.contains("<auth-user-pass>\nclient-one\n"));
         assert!(downloaded_profile.contains(&format!("\n{changed_password}\n</auth-user-pass>")));
+        // Failure after the remote password write durably blocks client access until owner retry.
+        sqlx::raw_sql("CREATE TRIGGER fail_password_completion BEFORE UPDATE OF password_hash ON vpn_account BEGIN SELECT RAISE(FAIL, 'test completion failure'); END;")
+            .execute(&database).await.unwrap();
+        let retry_password = test_credential();
+        let reset_request = || {
+            Request::builder()
+                .method("PUT")
+                .uri("/api/vpn-users/client-one/password")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, &owner_cookie)
+                .header("x-csrf-token", &owner_csrf)
+                .body(Body::from(
+                    json!({"password":retry_password,"password_confirmation":retry_password})
+                        .to_string(),
+                ))
+                .unwrap()
+        };
+        let failed_completion = app.clone().oneshot(reset_request()).await.unwrap();
+        assert_eq!(failed_completion.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            mock_router.secrets.lock().await[0]["password"],
+            retry_password
+        );
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT password_update_pending FROM vpn_account WHERE account_id = ?",
+        )
+        .bind(&stored.0)
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(pending, 1);
+        let blocked_download = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/me/profile")
+                    .header(header::COOKIE, &updated_client_cookie)
+                    .header("x-csrf-token", &updated_client_csrf)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked_download.status(), StatusCode::UNAUTHORIZED);
+        sqlx::raw_sql("DROP TRIGGER fail_password_completion;")
+            .execute(&database)
+            .await
+            .unwrap();
+        let repaired = app.clone().oneshot(reset_request()).await.unwrap();
+        assert_eq!(repaired.status(), StatusCode::OK);
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT password_update_pending FROM vpn_account WHERE account_id = ?",
+        )
+        .bind(&stored.0)
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        assert_eq!(pending, 0);
+        // Restore the test's subsequent client credential through the same endpoint.
+        let restored = app.clone().oneshot(Request::builder().method("PUT")
+            .uri("/api/vpn-users/client-one/password")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &owner_cookie).header("x-csrf-token", &owner_csrf)
+            .body(Body::from(json!({"password":changed_password,"password_confirmation":changed_password}).to_string())).unwrap()).await.unwrap();
+        assert_eq!(restored.status(), StatusCode::OK);
         mock_router.operations.lock().await.clear();
 
         sqlx::query(
