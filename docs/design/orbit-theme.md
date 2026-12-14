@@ -1,0 +1,59 @@
+# Orbit appearance preview
+
+Orbit is an optional appearance for the existing portal. Default keeps the current
+visual style. Choose either with the header theme selector; the preference is
+stored locally in the browser, separately from accounts and router configuration.
+
+## Try it locally
+
+From the repository root, run:
+
+```sh
+python scripts/preview_theme.py --port 8767
+```
+
+Open these on the same computer:
+
+- [Orbit sign in](http://127.0.0.1:8767/?screen=login&theme=orbit)
+- [Orbit owner console](http://127.0.0.1:8767/?screen=owner&theme=orbit)
+- [Orbit client](http://127.0.0.1:8767/?screen=client&theme=orbit)
+- [Default](http://127.0.0.1:8767/?screen=login&theme=default)
+
+This loopback-only server uses labelled synthetic data and does not connect to a
+router or production. Account mutations and profile downloads are unavailable.
+Its toolbar switches between sample roles without credentials.
+
+## Design and reference analysis
+
+REA inspection of the public [Moon Phases homepage](https://jeffkoonsmoonphases.com/)
+observed seven looping videos and no canvas in the captured DOM. The inspected
+Next.js bundles use a shared animation-frame loop, eased scroll progress and CSS
+translation, scale and rotation. No identifiable Three.js renderer was found in
+the three inspected bundles; this is a bounded homepage finding, not a claim about
+every route on that website.
+
+Orbit uses original procedural WebGL graphics: a reflective sphere, orbital rings,
+moving light and pointer parallax, combined with glass panels and larger typography.
+No reference artwork, videos, fonts or source implementation were copied.
+The same appearance covers sign in, client profiles and owner administration.
+Mobile user tables become cards with visible Edit actions.
+
+## Motion and fallback
+
+- Default starts no graphics context or animation loop.
+- Orbit caps drawing at 30 frames per second, resolution at 720 pixels per axis,
+  and device pixel ratio at 1.25. These are resource limits, not GPU benchmarks.
+- Pause and operating-system reduced-motion settings stop decorative animation.
+- The WebGL render loop stops while the document is hidden.
+- Unsupported WebGL and context loss retain a static CSS background.
+- Browser preferences tolerate blocked storage and synchronize across tabs.
+
+## Verification
+
+The Node preference/controller tests cover defaults, invalid preferences, blocked
+storage, missing WebGL, pause/resume, document visibility and reduced motion.
+Real Chrome captures covered desktop sign in, client and owner views, tablet Stats,
+mobile user cards and Default mobile. A timed browser capture showed changing
+screenshots while running and identical screenshots across two paused samples.
+No page errors were captured in those scenarios. Physical mobile devices and GPU
+performance have not been benchmarked. This preview does not deploy production.

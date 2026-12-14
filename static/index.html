@@ -8,14 +8,20 @@
     <title>VPN Portal · MikroTik RouterOS</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/themes.css">
   </head>
   <body>
+    <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
     <header class="topbar">
       <div class="workspace-label">
         <span>Workspace:</span>
         <img class="workspace-logo" src="/openvpn-logo.svg" alt="OpenVPN">
       </div>
       <div class="topbar-actions">
+        <div class="appearance-controls">
+          <label class="theme-picker" for="portal-theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-35 12 12)"/></svg><span class="theme-picker-label">Theme</span><select id="portal-theme" aria-label="Portal theme"><option value="default">Default</option><option value="orbit">Orbit</option></select></label>
+          <button type="button" class="motion-control" id="portal-motion" aria-label="Pause decorative motion" aria-pressed="false" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5v10M13 5v10"/></svg><span>Pause motion</span></button>
+        </div>
         <div class="router-label" aria-label="RouterOS connection status">
           <span class="router-led" aria-hidden="true"></span>
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><path d="M5.5 8h9M5.5 11h5M14.5 12h.01"/></svg>
@@ -50,6 +56,10 @@
       </aside>
 
       <div class="workspace">
+        <section class="orbit-intro" aria-label="Orbit theme introduction">
+          <p class="orbit-edition"><span></span> A NEW PERSPECTIVE ON CONNECTION</p>
+          <div class="orbit-intro-copy"><p class="orbit-coordinate" aria-hidden="true">OPENVPN PORTAL / ORBIT EDITION</p><h2>Your network.<br>In a new <em>orbit.</em></h2><p>A clearer view of every connection.<br>One beautifully connected workspace.</p><div class="orbit-intro-rule"><span>PRIVATE ACCESS</span><span>CONNECTED BY DESIGN <span aria-hidden="true">↗</span></span></div></div>
+        </section>
         <section class="login-card" id="auth-card" aria-labelledby="page-title">
           <div class="card-heading">
             <span class="access-icon" aria-hidden="true">
@@ -99,6 +109,7 @@
         </section>
 
         <section class="portal-card" id="portal-card" aria-labelledby="portal-title" hidden>
+          <div class="orbit-console-heading"><p>ORBIT WORKSPACE <span aria-hidden="true">/</span> NETWORK CONTROL</p><h2>Your network,<br><em>in focus.</em></h2></div>
           <div class="portal-heading">
             <div>
               <p class="eyebrow">VPN PORTAL</p>
@@ -222,7 +233,7 @@
               </form>
               <p class="users-status" id="users-status" role="status" aria-live="polite"></p>
               <div class="users-table-wrap">
-                <table>
+                <table class="vpn-users-table" aria-label="VPN users">
                   <thead><tr><th scope="col">Username</th><th scope="col">Profile</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
                   <tbody id="user-list"></tbody>
                 </table>
@@ -328,6 +339,7 @@
         <span id="footer-status-copy">Router status not checked</span>
       </span>
     </footer>
+    <script src="/theme.js" defer></script>
     <script src="/app.js" defer></script>
   </body>
 </html>
