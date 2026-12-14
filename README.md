@@ -98,7 +98,7 @@ Set a future expiry in the Edit dialog (shown in your browser’s local time, st
 
 ### Persistent usage
 
-Stats includes 7-, 30-, and 90-day per-user totals and daily upload/download charts. A background collector samples every 30 seconds even when no owner page is open. Daily totals and counter baselines persist in SQLite, with 180-day retention. Collection begins when this version is installed; older traffic cannot be reconstructed. Account IDs isolate usage when a username is deleted and recreated.
+Stats includes 7-, 30-, and 90-day totals plus current-calendar-month (UTC) per-user totals and daily upload/download charts. A background collector samples every 30 seconds even when no owner page is open. Daily totals and counter baselines persist in SQLite, with 180-day retention. Collection begins when this version is installed; older traffic cannot be reconstructed. Account IDs isolate usage when a username is deleted and recreated.
 
 Accounting uses measured OpenVPN interface deltas. First samples, reconnects, router/counter resets, ambiguous or unavailable bindings and polling gaps are excluded. Multi-session users are excluded when RouterOS counters cannot be uniquely attributed. Short connections entirely between samples may be missed. Daily buckets use UTC and assign an interval to the day it ends. These are observed totals, not billing-grade accounting. Existing live tunnel counters remain a separate view.
 

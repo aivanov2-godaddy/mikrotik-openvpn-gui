@@ -1725,7 +1725,7 @@ async function loadUsage() {
   const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration && requestId === usageRequestId;
   if (!isCurrentOwner()) return;
   const username = usageUser.value;
-  const query = new URLSearchParams({ days: usageDays.value || "30" });
+  const query = new URLSearchParams(usageDays.value === "month" ? { period: "month" } : { days: usageDays.value || "30" });
   if (username) query.set("username", username);
   usageStatus.textContent = "Loading recorded traffic…";
   usageStatus.dataset.state = "info";

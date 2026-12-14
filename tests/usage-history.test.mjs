@@ -83,3 +83,13 @@ test("expiry save sends unix seconds and clearing leaves activation unchanged", 
   assert.equal(context.action[3].expires_at, null);
   assert.match(context.action[4], /activation is unchanged/);
 });
+
+
+test("calendar month selection requests a UTC month period", async () => {
+  let path;
+  const context = harness(async request => { path = request; return { ok: true, json: async () => data() }; });
+  context.usageDays.value = "month";
+  await context.loadUsage();
+  assert.match(path, /period=month/);
+  assert.doesNotMatch(path, /days=/);
+});

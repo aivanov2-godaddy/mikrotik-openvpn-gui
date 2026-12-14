@@ -8,6 +8,7 @@ const NOTE: &str = "Measured OpenVPN interface deltas, sampled every 30 seconds;
 #[derive(Deserialize)]
 pub(super) struct UsageQuery {
     days: Option<u16>,
+    period: Option<String>,
     username: Option<String>,
 }
 
@@ -50,8 +51,16 @@ pub(super) async fn history(
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<UsageResponse>, (StatusCode, Json<ApiError>)> {
     require_owner(&session).await?;
-    let days = query.days.unwrap_or(30);
-    if !matches!(days, 7 | 30 | 90) {
+    if query.period.as_deref().is_some_and(|p| p != "month") {
+        return Err(api_error(StatusCode::BAD_REQUEST, "usage_filter_invalid"));
+    }
+    let month = query.period.as_deref() == Some("month");
+    let days = if month {
+        u16::from(time::OffsetDateTime::now_utc().day())
+    } else {
+        query.days.unwrap_or(30)
+    };
+    if !month && !matches!(days, 7 | 30 | 90) {
         return Err(api_error(StatusCode::BAD_REQUEST, "usage_filter_invalid"));
     }
     let username = query.username.filter(|v| !v.is_empty());
@@ -65,7 +74,11 @@ pub(super) async fn history(
          WHERE d.day >= date('now', ?) AND d.day <= date('now') AND (? IS NULL OR a.username=?)
          ORDER BY d.day,a.username",
     )
-    .bind(format!("-{} days", days - 1))
+    .bind(if month {
+        "start of month".to_owned()
+    } else {
+        format!("-{} days", days - 1)
+    })
     .bind(username.as_deref())
     .bind(username.as_deref())
     .fetch_all(&state.database)
