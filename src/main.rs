@@ -1535,7 +1535,7 @@ async fn owner_vpn_user_devices(
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
     .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
 
-    let account = active_routeros_client_account(&state, &account.account_id).await?;
+    let client_access_allowed = verify_owner_managed_routeros_account(&state, &account).await?;
     let account_id = account.account_id;
     let mut devices = sqlx::query_as::<_, ClientDeviceSummary>(
         "SELECT id, device_name, status, created_at, revoked_at, \
@@ -1577,7 +1577,8 @@ async fn owner_vpn_user_devices(
     Ok(Json(OwnerVpnUserDevicesResponse {
         username: account.username,
         devices,
-        issuance_available: crl_ready
+        issuance_available: client_access_allowed
+            && crl_ready
             && capabilities.issuance_available
             && state.profile_vault.is_some(),
         revocation_available: crl_ready && capabilities.revocation_available,
@@ -2182,7 +2183,7 @@ async fn revoke_vpn_device(
             "vpn_user_operation_in_progress",
         ));
     }
-    let account = active_routeros_client_account(&state, &account.account_id).await?;
+    verify_owner_managed_routeros_account(&state, &account).await?;
     if !routeros_crl_ready(&routeros).await {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2537,6 +2538,48 @@ async fn client_credential_is_current(
         (Some(stamp), Some(hash)) => stamp == credential_stamp(&hash),
         _ => false,
     })
+}
+
+/// Owner cleanup must remain available after suspension/expiry. This verifier
+/// deliberately checks ownership rather than whether client access is allowed.
+async fn verify_owner_managed_routeros_account(
+    state: &AppState,
+    account: &StoredVpnAccount,
+) -> Result<bool, (StatusCode, Json<ApiError>)> {
+    if account.status != "active" {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "vpn_user_operation_in_progress",
+        ));
+    }
+    let routeros = state
+        .routeros
+        .as_ref()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let marker = format!("vpn-portal-managed:{}", account.account_id);
+    let secrets = routeros
+        .read_ppp_secrets()
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let Some(secret) = secrets.iter().find(|secret| {
+        is_managed_ppp_secret(secret, &account.routeros_id, &account.username, &marker)
+            && secret
+                .disabled
+                .as_deref()
+                .and_then(parse_routeros_bool)
+                .is_some()
+    }) else {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "vpn_user_routeros_mismatch",
+        ));
+    };
+    let locally_eligible = sqlx::query_scalar::<_, bool>(
+        "SELECT password_update_pending = 0 AND (expires_at IS NULL OR expires_at > unixepoch()) FROM vpn_account WHERE account_id = ? AND status = 'active'",
+    ).bind(&account.account_id).fetch_optional(&state.database).await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
+        .unwrap_or(false);
+    Ok(locally_eligible && secret.disabled.as_deref().and_then(parse_routeros_bool) == Some(false))
 }
 
 async fn active_routeros_client_account(
@@ -11854,6 +11897,98 @@ mod tests {
                 .unwrap(),
             0
         );
+        task.abort();
+    }
+    #[tokio::test]
+    async fn owner_device_cleanup_accepts_expired_disabled_managed_account_but_client_and_issue_stay_denied()
+     {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        enable_mock_crl_enforcement(&mock).await;
+        let backend = Arc::new(MockDeviceLifecycleBackend::default());
+        let (app, db) = test_app_with_device_backend(
+            None,
+            Some(routeros.clone()),
+            Some(Arc::new(
+                super::profile_vault::ProfileVault::new(&[0x5a; 32]).unwrap(),
+            )),
+            Some(backend.clone()),
+        )
+        .await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        let id = insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        sqlx::query("UPDATE vpn_account SET expires_at=1 WHERE account_id=?")
+            .bind(&id)
+            .execute(&db)
+            .await
+            .unwrap();
+        mock.secrets.lock().await[0]["disabled"] = json!("true");
+        sqlx::query("INSERT INTO vpn_device (id,account_id,device_name,certificate_id,certificate_fingerprint,status) VALUES ('expired-device',?,'Old device','*CERT','sha256:test','active')")
+            .bind(&id).execute(&db).await.unwrap();
+        let list = || {
+            Request::builder()
+                .uri("/api/vpn-users/client-one/devices")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let response = app.clone().oneshot(list()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let list_body = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
+        assert_eq!(list_body["devices"][0]["id"], "expired-device");
+        assert_eq!(list_body["issuance_available"], false);
+        assert_eq!(list_body["revocation_available"], true);
+        let revoke = || {
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/vpn-users/client-one/devices/expired-device")
+                .header(header::COOKIE, &cookie)
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let response = app.clone().oneshot(revoke()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["error"],
+            "device_revoke_unverified"
+        );
+        assert_eq!(backend.revoke_calls.load(Ordering::SeqCst), 1);
+        // Client access and new issuance still use the stricter active-access gate.
+        let state = expiry_test_state(db.clone(), routeros);
+        assert!(matches!(
+            super::active_routeros_client_account(&state, &id).await,
+            Err((StatusCode::UNAUTHORIZED, _))
+        ));
+        let issue = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/vpn-users/client-one/devices")
+                    .header(header::COOKIE, &cookie)
+                    .header("x-csrf-token", &csrf)
+                    .header("idempotency-key", "expired-device-create")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"device_name":"New device"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(issue.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(backend.issue_calls.load(Ordering::SeqCst), 0);
+        // Ownership mismatch still blocks owner cleanup, even with a valid owner session.
+        mock.secrets.lock().await[0]["comment"] = json!("external");
+        assert_eq!(
+            app.clone().oneshot(list()).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            app.oneshot(revoke()).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(backend.revoke_calls.load(Ordering::SeqCst), 1);
         task.abort();
     }
 }
