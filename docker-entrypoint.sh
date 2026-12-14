@@ -12,7 +12,7 @@ if [ -n "${TLS_ENCRYPTED_KEY_FILE:-}" ]; then
     if ! openssl pkey \
         -in "$TLS_ENCRYPTED_KEY_FILE" \
         -passin "file:$TLS_KEY_PASSWORD_FILE" \
-        -out "$runtime_key"; then
+        -out "$runtime_key" 2>/dev/null; then
         rm -f "$runtime_key"
         echo "Unable to decrypt the configured TLS private key" >&2
         exit 1

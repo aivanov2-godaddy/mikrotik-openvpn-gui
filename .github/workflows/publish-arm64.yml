@@ -64,6 +64,9 @@ jobs:
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' portal-release:candidate)" = "linux/arm64"
           docker image inspect --format '{{.Id}}' portal-release:candidate > "$RUNNER_TEMP/candidate-config.txt"
 
+      - name: Smoke exact candidate process and file protections
+        run: bash scripts/security/smoke-runtime.sh portal-release:candidate
+
       - name: Install verified scanner
         run: |
           bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"

@@ -22,13 +22,14 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 vpn \
     && useradd --system --uid 10001 --gid vpn --home-dir /data --no-create-home vpn \
-    && install -d -o vpn -g vpn /data /app/static \
+    && install -d -o vpn -g vpn -m 0700 /data \
+    && install -d -o root -g root -m 0755 /app/static \
     && install -o vpn -g vpn -m 0644 /dev/null /etc/hostname \
     && find / -xdev -type f -perm /6000 -exec chmod a-s '{}' +
 
 WORKDIR /app
-COPY --from=build --chown=vpn:vpn /workspace/target/release/vpn-portal /usr/local/bin/vpn-portal
-COPY --chown=vpn:vpn static ./static
+COPY --from=build --chown=root:root /workspace/target/release/vpn-portal /usr/local/bin/vpn-portal
+COPY --chown=root:root static ./static
 COPY --chown=root:root --chmod=0755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 ENV LISTEN_ADDR=0.0.0.0:8080
@@ -37,4 +38,15 @@ ENV DATABASE_URL=sqlite:///data/portal.sqlite?mode=rwc
 EXPOSE 8080 8443
 VOLUME ["/data"]
 USER 10001:10001
+# Enforce the application-user boundary in every candidate image build.
+RUN test ! -w /usr/local/bin/vpn-portal \
+    && test ! -w /usr/local/bin \
+    && test ! -w /usr/local/bin/docker-entrypoint.sh \
+    && test ! -w /app \
+    && test ! -w /app/static \
+    && test ! -w /app/static/index.html \
+    && test ! -w /app/static/app.js \
+    && test ! -w /app/static/styles.css \
+    && test ! -w /app/static/openvpn-logo.svg \
+    && test -w /data
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

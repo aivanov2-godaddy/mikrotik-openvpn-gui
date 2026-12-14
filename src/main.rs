@@ -33,7 +33,7 @@ use tower_sessions_redis_store::{
         Config as RedisConfig, ConnectionConfig, PerformanceConfig, Pool, ReconnectPolicy,
     },
 };
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 use zeroize::Zeroizing;
 
 mod account_expiry;
@@ -41,6 +41,7 @@ mod audit_history;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
+mod process_security;
 #[cfg_attr(not(test), allow(dead_code))]
 // The pure profile builder is covered before RouterOS export is wired.
 pub mod profile;
@@ -412,11 +413,32 @@ fn parse_routeros_connect_address(value: &str) -> Option<IpAddr> {
 }
 
 fn database_file_path(url: &str) -> Option<PathBuf> {
-    let path = url.strip_prefix("sqlite://")?.split('?').next()?;
-    if path.is_empty() || path == ":memory:" {
+    let raw = url.strip_prefix("sqlite://")?;
+    if raw.split('?').next()?.is_empty() {
         return None;
     }
-    Some(PathBuf::from(path))
+    let options = url.parse::<sqlx::sqlite::SqliteConnectOptions>().ok()?;
+    let path = options.get_filename();
+    if path.as_os_str().is_empty()
+        || path == std::path::Path::new(":memory:")
+        || path.to_str()?.to_ascii_lowercase().starts_with("file:")
+        || raw.starts_with(":memory:")
+    {
+        return None;
+    }
+    if let Some((_, query)) = url.split_once('?') {
+        let mut parsed = Url::parse("https://configuration.invalid/").ok()?;
+        parsed.set_query(Some(query));
+        if parsed
+            .query_pairs()
+            .any(|(key, value)| key == "vfs" || (key == "mode" && value == "memory"))
+        {
+            return None;
+        }
+    }
+    // Use SQLx's decoded filename, not the raw URL, so permission checks and
+    // directory creation target the file the pool will actually open.
+    Some(path.to_path_buf())
 }
 
 #[derive(Serialize)]
@@ -918,7 +940,7 @@ where
         .with_state(state)
         .layer(session_layer)
         .layer(DefaultBodyLimit::max(16 * 1024))
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(process_security::request_span))
         .layer(axum::middleware::map_response(|mut response: Response| async move {
             let headers = response.headers_mut();
             headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -4285,6 +4307,7 @@ async fn build_state(
     if let Some(parent) = config.database_path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
+    process_security::protect_database(&config.database_path)?;
     let database = SqlitePoolOptions::new()
         .max_connections(5)
         .after_connect(|connection, _| {
@@ -4300,6 +4323,7 @@ async fn build_state(
         })
         .connect(&config.database_url)
         .await?;
+    process_security::protect_database(&config.database_path)?;
     sqlx::migrate!().run(&database).await?;
 
     let profile_vault = match &config.profile_encryption_key_file {
@@ -5726,15 +5750,23 @@ fn parse_routeros_bool(value: &str) -> Option<bool> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    tracing_subscriber::fmt()
-        .json()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+    // Apply this before loading credentials, private keys or database state.
+    process_security::harden_process()?;
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with(tracing_subscriber::filter::filter_fn(
+            process_security::diagnostic_event_allowed,
+        ))
+        .with(tracing_subscriber::fmt::layer().json())
         .init();
 
     let config = Config::from_env()?;
     let state = build_state(&config).await?;
+    let listen_addr = config.listen_addr;
+    let tls_settings = config.tls.clone();
+    // Drop redundant startup copies of credentials. The active RouterOS client,
+    // Redis pool and one-time setup state still retain the values they need.
+    drop(config);
     let usage_worker = usage::start(state.clone());
     let expiry_worker = account_expiry::start_worker(state.clone());
     let session_store = RedisStore::new(
@@ -5744,7 +5776,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .expect("Redis connection verified at startup"),
     );
     let service = app(state, session_store).into_make_service_with_connect_info::<SocketAddr>();
-    if let Some(tls) = &config.tls {
+    if let Some(tls) = &tls_settings {
         let rustls = axum_server::tls_rustls::RustlsConfig::from_pem_chain_file(
             &tls.certificate_path,
             &tls.private_key_path,
@@ -5757,16 +5789,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             shutdown_signal().await;
             shutdown_handle.graceful_shutdown(Some(Duration::from_secs(10)));
         });
-        tracing::info!(address = %config.listen_addr, "VPN portal HTTPS listener starting");
-        let result = axum_server::bind_rustls(config.listen_addr, rustls)
+        tracing::info!(address = %listen_addr, "VPN portal HTTPS listener starting");
+        let result = axum_server::bind_rustls(listen_addr, rustls)
             .handle(handle)
             .serve(service)
             .await;
         shutdown_task.abort();
         result?;
     } else {
-        let listener = TcpListener::bind(config.listen_addr).await?;
-        tracing::info!(address = %config.listen_addr, "VPN portal HTTP listener starting");
+        let listener = TcpListener::bind(listen_addr).await?;
+        tracing::info!(address = %listen_addr, "VPN portal HTTP listener starting");
         axum::serve(listener, service)
             .with_graceful_shutdown(shutdown_signal())
             .await?;
@@ -11990,5 +12022,31 @@ mod tests {
         );
         assert_eq!(backend.revoke_calls.load(Ordering::SeqCst), 1);
         task.abort();
+    }
+    #[test]
+    fn database_permission_target_uses_sqlx_filename_and_rejects_memory_aliases() {
+        assert_eq!(
+            super::database_file_path("sqlite://data/portal%20db.sqlite?mode=rwc"),
+            Some(std::path::PathBuf::from("data/portal db.sqlite"))
+        );
+        assert_eq!(
+            super::database_file_path("sqlite://data/portal%3Fdb.sqlite?mode=rwc"),
+            Some(std::path::PathBuf::from("data/portal?db.sqlite"))
+        );
+        for url in [
+            "sqlite://",
+            "sqlite://:memory:",
+            "sqlite://%3Amemory%3A",
+            "sqlite://file:memory?mode=rwc",
+            "sqlite://FILE:memory?mode=rwc",
+            "sqlite://data/portal.sqlite?mode=memory",
+            "sqlite://data/portal.sqlite?m%6Fde=me%6Dory",
+            "sqlite://data/portal.sqlite?mode=unsupported",
+            "sqlite://data/portal.sqlite?mode=rwc&vfs=memdb",
+            "sqlite://data/portal.sqlite?mode=rwc&v%66s=memdb",
+            "sqlite://data/portal.sqlite?mode=rwc&vfs=unix",
+        ] {
+            assert!(super::database_file_path(url).is_none());
+        }
     }
 }
