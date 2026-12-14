@@ -229,6 +229,20 @@
               </div>
             </section>
             <section class="view-panel" id="stats-panel" data-view-panel="stats" hidden>
+              <section class="usage-history" aria-labelledby="usage-title">
+                <div class="section-heading"><h2 id="usage-title">Traffic history</h2></div>
+                <form class="history-filters" id="usage-filters">
+                  <label>Period<select id="usage-days"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
+                  <label>User<select id="usage-user"><option value="">All users</option></select></label>
+                  <button class="secondary-button" id="load-usage" type="submit">Refresh usage</button>
+                </form>
+                <p id="usage-status" class="users-status" role="status" aria-live="polite">Usage has not been loaded.</p>
+                <p id="usage-coverage" class="openvpn-setup-copy"></p>
+                <div id="usage-chart" class="usage-chart" role="img" aria-label="Daily uploaded and downloaded traffic"></div>
+                <div class="usage-legend"><span>↑ Uploaded</span><span>↓ Downloaded</span></div>
+                <div class="users-table-wrap"><table aria-label="Recorded traffic totals by user"><thead><tr><th>User</th><th>Uploaded</th><th>Downloaded</th></tr></thead><tbody id="usage-users"></tbody></table></div>
+                <details class="usage-daily-details"><summary>Daily traffic values</summary><div class="users-table-wrap"><table aria-label="Daily recorded traffic"><thead><tr><th>Day (UTC)</th><th>User</th><th>Uploaded</th><th>Downloaded</th></tr></thead><tbody id="usage-daily"></tbody></table></div></details>
+              </section>
               <section class="server-status" aria-labelledby="live-session-title">
                 <div class="section-heading"><h2 id="live-session-title">Live VPN sessions</h2><span class="server-readiness" id="session-usage-state">Waiting for RouterOS</span></div>
                 <p class="session-count" id="session-count"></p>
@@ -249,8 +263,12 @@
                 <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
                 <p class="openvpn-setup-copy">Portal sign-ins and actions only. RouterOS activity outside the portal is not recorded. History is retained to a maximum of 10,000 events.</p>
                 <form class="history-filters" id="history-filters" hidden>
-                  <label>Action<select id="history-action"><option value="">All actions</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option></select></label>
+                  <label>Action<select id="history-action"><option value="">All actions</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
                   <label>Outcome<select id="history-outcome"><option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option><option value="rate_limited">Rate limited</option></select></label>
+                  <label>User or actor<input id="history-username" type="text" maxlength="254" autocomplete="off" placeholder="Username or email"></label>
+                  <label>From (UTC)<input id="history-from" type="date"></label>
+                  <label>Through (UTC)<input id="history-until" type="date"></label>
+                  <button class="secondary-button" id="export-history" type="button">Export CSV</button>
                   <button class="secondary-button" id="apply-history-filters" type="submit">Apply filters</button>
                 </form>
                 <ul id="history-list" hidden></ul>
@@ -274,9 +292,17 @@
         <p class="editor-help">Changing the profile keeps the current password.</p>
         <button class="primary-button" id="save-user-profile" type="submit">Save profile</button>
       </form>
+      <form id="user-expiry-form" class="expiry-form">
+        <label for="user-expiry-input">Account expires (your local time)</label>
+        <input id="user-expiry-input" type="datetime-local" step="60">
+        <p class="editor-help">Leave empty for no expiry. Expiry suspends access and disconnects sessions. Clearing it does not activate a suspended account.</p>
+        <button class="secondary-button" id="save-user-expiry" type="submit">Save expiry</button>
+      </form>
+      <label class="editor-checkbox"><input id="disconnect-on-suspend" type="checkbox"> Disconnect active sessions when suspending</label>
       <div class="editor-actions" aria-label="VPN user actions">
         <button class="secondary-button" id="edit-user-password" type="button" aria-controls="user-password-form" aria-expanded="false">Edit password</button>
         <button class="secondary-button" id="toggle-user-state" type="button">Suspend</button>
+        <button class="secondary-button" id="disconnect-user" type="button">Disconnect sessions</button>
         <button class="delete-button" id="delete-editor-user" type="button">Delete</button>
       </div>
       <p class="users-status" id="user-profile-status" role="status" aria-live="polite"></p>
@@ -287,6 +313,7 @@
         <input id="user-password-input" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required>
         <label for="user-password-confirmation">Confirm new password</label>
         <input id="user-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required>
+        <label class="editor-checkbox"><input id="disconnect-on-password" type="checkbox"> Disconnect active sessions after changing password</label>
         <p class="users-status" id="user-password-status" role="status" aria-live="polite"></p>
         <div class="user-form-actions">
           <button class="secondary-button" id="cancel-user-password" type="button">Cancel password edit</button>

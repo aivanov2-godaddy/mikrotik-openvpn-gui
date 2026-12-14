@@ -23,12 +23,12 @@ function deferred() { let resolve; const promise = new Promise(ok => { resolve =
 function harness(fetch) {
   const context = vm.createContext({
     fetch, currentRole: "owner", portalGeneration: 1, historyRequestId: 0,
-    historyCursor: null, historyHasMore: false, profileEditingUsername: "test", passwordEditingUsername: "test", editorEnabled: true, editorSerial: 0, openDevicesUsername: null, window: { confirm() { return true; } },
+    historyCursor: null, historyHasMore: false, historyFilterKey: "", usageRequestId: 0, exportRequestId: 0, profileEditingUsername: "test", passwordEditingUsername: "test", editorEnabled: true, editorSerial: 0, openDevicesUsername: null, window: { confirm() { return true; } },
     csrfToken: "csrf", URLSearchParams, document: { createElement: node, querySelector() { return node(); } },
     responseJson: response => response.json(), setFormEnabled(form, enabled) { form.disabled = !enabled; },
     setUsersStatus() {}, refreshInventory: async () => {}, messages: { passwords_do_not_match: "Mismatch" },
   });
-  for (const key of ["historyList", "historyFilters", "historyStatus", "historyButton", "loadMoreHistoryButton", "historyAction", "historyOutcome", "liveSessionList", "sessionTrafficUsers", "sessionCount", "sessionUpdatedAt", "sessionTotalTraffic", "sessionUsageState", "userProfileDialog", "userProfileForm", "userProfileStatus", "userPasswordForm", "userPasswordStatus", "userProfileSelect", "userProfileDialogCopy", "userPasswordDialogCopy", "editUserPasswordButton", "toggleUserStateButton", "deleteEditorUserButton", "closeUserEditorButton", "saveUserProfileButton"]) context[key] = node();
+  for (const key of ["historyUsername", "historyFrom", "historyUntil", "exportHistoryButton", "usageUsers", "usageDaily", "usageChart", "usageUser", "usageFilters", "usageStatus", "usageCoverage", "loadUsageButton", "userExpiryForm", "userExpiryInput", "disconnectUserButton", "disconnectOnSuspend", "disconnectOnPassword", "historyList", "historyFilters", "historyStatus", "historyButton", "loadMoreHistoryButton", "historyAction", "historyOutcome", "liveSessionList", "sessionTrafficUsers", "sessionCount", "sessionUpdatedAt", "sessionTotalTraffic", "sessionUsageState", "userProfileDialog", "userProfileForm", "userProfileStatus", "userPasswordForm", "userPasswordStatus", "userProfileSelect", "userProfileDialogCopy", "userPasswordDialogCopy", "editUserPasswordButton", "toggleUserStateButton", "deleteEditorUserButton", "closeUserEditorButton", "saveUserProfileButton"]) context[key] = node();
   context.initializePortal = async () => { context.portalGeneration++; context.currentRole = null; context.clearOwnerFeatureState(); };
   vm.runInContext(clearSource + historySource + editorSource, context);
   return context;
@@ -139,4 +139,30 @@ test("single editor keeps account actions available without profiles and seriali
   assert.equal(context.userProfileDialog.open, true, "state action stays in the same editor");
   assert.equal(context.toggleUserStateButton.textContent, "Activate");
   assert.equal(context.saveUserProfileButton.disabled, true);
+});
+
+
+test("disconnect opt-in is explicit on suspension and password saves", async () => {
+  const requests = [];
+  const context = harness(async (path, options) => { requests.push([path, JSON.parse(options.body)]); return { ok: true, json: async () => ({}) }; });
+  context.disconnectOnSuspend.checked = true;
+  await context.setVpnUserEnabled("test", false);
+  assert.equal(requests[0][1].disconnect_sessions, true);
+  context.disconnectOnPassword.checked = true;
+  context.userPasswordForm.elements.password.value = "new-valid-password";
+  context.userPasswordForm.elements.password_confirmation.value = "new-valid-password";
+  await context.userPasswordForm.submit({ preventDefault() {} });
+  assert.equal(requests[1][1].disconnect_sessions, true);
+});
+
+test("changing History filters while paginating starts a new result set", async () => {
+  const paths = [];
+  const context = harness(async path => { paths.push(path); return historyResponse(); });
+  context.historyCursor = 42;
+  context.historyUsername.value = "pixel";
+  context.historyFrom.value = "2026-12-01";
+  context.historyUntil.value = "2026-12-14";
+  await context.loadHistory(false);
+  assert.match(paths[0], /username=pixel&from=2026-12-01&until=2026-12-14/);
+  assert.doesNotMatch(paths[0], /before=/);
 });

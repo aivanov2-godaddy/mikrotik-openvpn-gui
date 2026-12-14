@@ -20,7 +20,7 @@ function node() {
 
 function harness(fetch = async () => ({ status: 200, ok: true, json: async () => inventory("1073741824") })) {
   const context = vm.createContext({
-    currentRole: "owner", portalGeneration: 1, inventoryRequestId: 0, openDevicesUsername: null,
+    currentRole: "owner", activeView: "overview", portalGeneration: 1, inventoryRequestId: 0, openDevicesUsername: null,
     fetch, document: { createElement: node }, responseJson: response => response.json(),
     setServerReadiness() {}, setRouterState() {}, refreshOpenVpnSetup: async () => {},
   });
