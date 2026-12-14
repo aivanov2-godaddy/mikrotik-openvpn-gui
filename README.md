@@ -80,7 +80,7 @@ See [`docs/rebuild/05-deployment.md`](docs/rebuild/05-deployment.md), [`docs/reb
 
 ## Live VPN statistics and activity history
 
-Owners can use Edit, Suspend/Activate, Edit password, and Delete for portal-managed users. Suspending a user disables the RouterOS account and disconnects its VPN sessions. Password edits accept 12–127 printable ASCII characters compatible with saved-login imports. After a password change the client must sign in again with the new password, then download and import a fresh profile; previously downloaded files keep the old password.
+Each portal-managed user has one Edit button. Its dialog contains profile settings, Edit password, Suspend/Activate, Delete, Disconnect sessions, and an optional expiry date. Suspending blocks new connections; select the disconnect option to end current tunnels immediately. Password changes also offer immediate disconnect. Disconnect alone ends current tunnels but does not prevent automatic reconnect. Password edits accept 12–127 printable ASCII characters compatible with saved-login imports. After a password change the client must sign in again with the new password, then download and import a fresh profile; previously downloaded files keep the old password.
 
 Password changes verify RouterOS readback before completing. If a change is interrupted, client sign-in and profile downloads remain blocked for that account until the owner retries Edit password successfully. Other users remain available. Client portal sessions created before this release must sign in again.
 
@@ -91,3 +91,17 @@ The owner VPN users view lists live OpenVPN sessions, their available RouterOS d
 
 
 The owner-only History view records portal sign-ins and VPN user actions in the persistent SQLite database. Entries include the actor and role, action, target, time, outcome, and limited action metadata. Control characters are removed from recorded fields, and the newest 10,000 events are retained. The history covers actions performed through this portal; it does not include RouterOS activity outside the portal.
+
+### Account expiry
+
+Set a future expiry in the Edit dialog (shown in your browser’s local time, stored in UTC). Expired users immediately lose portal sign-in and profile access. A background worker checks every 30 seconds, disables the verified portal-managed RouterOS account and disconnects its VPN tunnels. Router outages delay enforcement on the router; the portal retries automatically. Clearing or extending expiry does not activate a disabled account: use Activate explicitly. The portal must be running to enforce expiry on RouterOS.
+
+### Persistent usage
+
+Stats includes 7-, 30-, and 90-day totals plus current-calendar-month (UTC) per-user totals and daily upload/download charts. A background collector samples every 30 seconds even when no owner page is open. Daily totals and counter baselines persist in SQLite, with 180-day retention. Collection begins when this version is installed; older traffic cannot be reconstructed. Account IDs isolate usage when a username is deleted and recreated.
+
+Accounting uses measured OpenVPN interface deltas. First samples, reconnects, router/counter resets, ambiguous or unavailable bindings and polling gaps are excluded. Multi-session users are excluded when RouterOS counters cannot be uniquely attributed. Short connections entirely between samples may be missed. Daily buckets use UTC and assign an interval to the day it ends. These are observed totals, not billing-grade accounting. Existing live tunnel counters remain a separate view.
+
+### History filters and export
+
+Filter History by action, outcome, exact actor/target user, and inclusive UTC dates. Export CSV downloads the matching retained events (up to 10,000), independently of pagination. CSV cells are quoted and spreadsheet formulas neutralized. Exports are owner-only and private/no-store. History records portal actions, including expiry and session disconnection; it does not record websites, packet contents, or router activity performed outside the portal.

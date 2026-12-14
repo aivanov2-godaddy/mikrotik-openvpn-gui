@@ -37,6 +37,19 @@ const historyStatus = document.querySelector("#history-status");
 const historyFilters = document.querySelector("#history-filters");
 const historyAction = document.querySelector("#history-action");
 const historyOutcome = document.querySelector("#history-outcome");
+const historyUsername = document.querySelector("#history-username");
+const historyFrom = document.querySelector("#history-from");
+const historyUntil = document.querySelector("#history-until");
+const exportHistoryButton = document.querySelector("#export-history");
+const usageFilters = document.querySelector("#usage-filters");
+const usageDays = document.querySelector("#usage-days");
+const usageUser = document.querySelector("#usage-user");
+const loadUsageButton = document.querySelector("#load-usage");
+const usageStatus = document.querySelector("#usage-status");
+const usageCoverage = document.querySelector("#usage-coverage");
+const usageChart = document.querySelector("#usage-chart");
+const usageUsers = document.querySelector("#usage-users");
+const usageDaily = document.querySelector("#usage-daily");
 const loadMoreHistoryButton = document.querySelector("#load-more-history");
 const userProfileDialog = document.querySelector("#user-profile-dialog");
 const userProfileForm = document.querySelector("#user-profile-form");
@@ -51,6 +64,11 @@ const saveUserProfileButton = document.querySelector("#save-user-profile");
 const userPasswordForm = document.querySelector("#user-password-form");
 const userPasswordDialogCopy = document.querySelector("#user-password-dialog-copy");
 const userPasswordStatus = document.querySelector("#user-password-status");
+const disconnectUserButton = document.querySelector("#disconnect-user");
+const disconnectOnSuspend = document.querySelector("#disconnect-on-suspend");
+const disconnectOnPassword = document.querySelector("#disconnect-on-password");
+const userExpiryForm = document.querySelector("#user-expiry-form");
+const userExpiryInput = document.querySelector("#user-expiry-input");
 const sidebar = document.querySelector("#sidebar");
 const workspaceTabs = document.querySelector("#workspace-tabs");
 const contentToolbar = document.querySelector("#content-toolbar");
@@ -94,8 +112,14 @@ let editorSerial = 0;
 let historyCursor = null;
 let historyRequestId = 0;
 let historyHasMore = false;
+let historyFilterKey = "";
+let usageRequestId = 0;
+let exportRequestId = 0;
 
 const messages = {
+  vpn_user_password_updated_disconnect_unverified: "The password was updated and new profile downloads use it, but disconnecting active sessions could not be verified. Do not retry the password change just to disconnect: refresh and use Disconnect sessions.",
+  vpn_user_expired: "This account has expired. Clear or extend its expiry before activating it.",
+  vpn_user_expiry_invalid: "Choose a future expiry time, or clear the field for no expiry.",
   credentials_invalid: "Email, username, or password is incorrect.",
   too_many_attempts: "Too many sign-in attempts. Try again in 15 minutes.",
   csrf_token_invalid: "This form expired. Please try again.",
@@ -114,7 +138,7 @@ const messages = {
   vpn_user_devices_active: "Revoke this user's devices before deleting the VPN account.",
   vpn_user_routeros_mismatch: "RouterOS user state changed. No account was deleted; refresh and review it.",
   vpn_user_delete_unverified: "RouterOS could not verify the deletion. The user remains unavailable until state is checked.",
-  vpn_user_disconnect_unverified: "RouterOS disabled the user, but could not verify that every active VPN session was disconnected. Refresh the user list and retry the action.",
+  vpn_user_disconnect_unverified: "RouterOS could not verify that every active VPN session was disconnected. Refresh the user list to check the account state and retry the disconnect.",
   vpn_user_partial_state: "The RouterOS change needs owner review before this account can be used.",
   vpn_user_operation_in_progress: "Another operation is already changing this user. Try again shortly.",
   vpn_user_state_unverified: "RouterOS did not confirm the user's state change. Refresh and review the current status.",
@@ -270,6 +294,7 @@ function setActiveView(view) {
   addUserButton.hidden = !isUsers;
   addUserButton.disabled = isUsers && !ovpnServerReady;
   if (view === "history") void loadHistory(true);
+  if (view === "stats") void loadUsage();
 }
 
 function setServerReadiness(ready, label, state, message) {
@@ -376,7 +401,24 @@ function renderRouterFooter(router) {
 }
 
 function clearOwnerFeatureState() {
+  usageRequestId++;
+  exportRequestId++;
+  usageUsers.replaceChildren();
+  usageDaily.replaceChildren();
+  usageChart.replaceChildren();
+  usageUser.replaceChildren();
+  const allUsers = document.createElement("option");
+  allUsers.value = "";
+  allUsers.textContent = "All users";
+  usageUser.append(allUsers);
+  usageFilters.reset();
+  usageCoverage.textContent = "";
+  usageStatus.textContent = "Usage has not been loaded.";
+  usageStatus.dataset.state = "info";
+  loadUsageButton.disabled = false;
+  exportHistoryButton.disabled = false;
   historyRequestId++;
+  historyFilterKey = "";
   historyCursor = null;
   historyHasMore = false;
   historyList.replaceChildren();
@@ -1081,6 +1123,9 @@ async function refreshInventory() {
         const status = document.createElement("td");
         const enabled = user.enabled === true ? "Enabled" : user.enabled === false ? "Disabled" : "Unknown";
         status.textContent = user.active ? "Connected · " + enabled : "Offline · " + enabled;
+        if (Number.isSafeInteger(user.expires_at)) {
+          status.textContent += " · " + (user.expires_at * 1000 <= Date.now() ? "Expired " : "Expires ") + new Date(user.expires_at * 1000).toLocaleString();
+        }
         const actions = document.createElement("td");
         if (user.managed_by_portal && user.username) {
           const edit = document.createElement("button");
@@ -1093,6 +1138,7 @@ async function refreshInventory() {
             user.profile,
             Array.isArray(inventory.available_profiles) ? inventory.available_profiles : [],
             user.enabled,
+            user.expires_at,
           ));
           actions.append(edit);
         } else {
@@ -1107,6 +1153,7 @@ async function refreshInventory() {
       ? "1 active VPN connection"
       : sessions.length + " active VPN connections";
     renderSessionTraffic(sessions);
+    if (activeView === "stats") void loadUsage();
     sessionUpdatedAt.textContent = "Last updated " + new Date().toLocaleTimeString();
     liveSessionList.replaceChildren();
     if (sessions.length === 0) {
@@ -1324,6 +1371,9 @@ function resetVpnUserEditor() {
   delete userProfileDialog.dataset.busy;
   userProfileForm.reset();
   userPasswordForm.reset();
+  userExpiryForm.reset();
+  disconnectOnSuspend.checked = false;
+  disconnectOnPassword.checked = false;
   userPasswordForm.hidden = true;
   userProfileStatus.textContent = "";
   userProfileStatus.dataset.state = "info";
@@ -1339,7 +1389,9 @@ function setVpnUserEditorBusy(busy) {
   else delete userProfileDialog.dataset.busy;
   setFormEnabled(userProfileForm, !busy);
   setFormEnabled(userPasswordForm, !busy);
-  for (const button of [editUserPasswordButton, toggleUserStateButton, deleteEditorUserButton, closeUserEditorButton]) button.disabled = busy;
+  setFormEnabled(userExpiryForm, !busy);
+  disconnectOnSuspend.disabled = busy;
+  for (const button of [editUserPasswordButton, toggleUserStateButton, disconnectUserButton, deleteEditorUserButton, closeUserEditorButton]) button.disabled = busy;
   const profilesAvailable = userProfileForm.dataset.profilesAvailable === "true";
   userProfileSelect.disabled = busy || !profilesAvailable;
   saveUserProfileButton.disabled = busy || !profilesAvailable;
@@ -1348,10 +1400,14 @@ function setVpnUserEditorBusy(busy) {
   toggleUserStateButton.title = typeof editorEnabled === "boolean" ? "" : "Refresh the user list to verify the current state.";
 }
 
-function openVpnUserProfileEditor(username, currentProfile, profiles, enabled) {
+function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, expiresAt = null) {
   if (currentRole !== "owner" || userProfileDialog.dataset.busy) return;
   resetVpnUserEditor();
   profileEditingUsername = username;
+  if (Number.isSafeInteger(expiresAt)) {
+    const date = new Date(expiresAt * 1000);
+    userExpiryInput.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  } else userExpiryInput.value = "";
   editorEnabled = typeof enabled === "boolean" ? enabled : null;
   userProfileDialogCopy.textContent = username + " · " + (editorEnabled === true ? "Enabled" : editorEnabled === false ? "Suspended" : "State unavailable");
   const available = Array.isArray(profiles) && profiles.length > 0;
@@ -1408,6 +1464,14 @@ async function runVpnUserEditorAction(username, method, suffix, payload, message
     const code = error instanceof Error ? error.message : "";
     status.textContent = messages[code] || "The change could not be verified. Refresh the user list and review RouterOS.";
     status.dataset.state = "error";
+    if (code === "vpn_user_disconnect_unverified" && suffix === "/state" && payload?.enabled === false) {
+      editorEnabled = false;
+      userProfileDialogCopy.textContent = username + " · Suspended";
+      status.textContent = "The user was suspended, but disconnecting active sessions could not be verified. Use Disconnect sessions to retry.";
+    }
+    if (code === "vpn_user_password_updated_disconnect_unverified" || code === "vpn_user_disconnect_unverified") {
+      await refreshInventory();
+    }
     if (code === "csrf_token_invalid") await initializePortal();
   } finally {
     if (isCurrentOwner()) {
@@ -1426,8 +1490,9 @@ async function deleteVpnUser(username) {
 async function setVpnUserEnabled(username, enabled) {
   if (currentRole !== "owner" || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
   if (!window.confirm((enabled ? "Activate" : "Suspend") + " VPN user \"" + username + "\"?")) return;
-  await runVpnUserEditorAction(username, "PATCH", "/state", { enabled },
-    enabled ? "Activated." : "Suspended and disconnected.", { enabled });
+  const disconnect = !enabled && disconnectOnSuspend.checked;
+  await runVpnUserEditorAction(username, "PATCH", "/state", { enabled, disconnect_sessions: disconnect },
+    enabled ? "Activated." : disconnect ? "Suspended and disconnected." : "Suspended. Existing sessions were not requested to disconnect.", { enabled });
 }
 
 closeUserEditorButton.addEventListener("click", () => {
@@ -1484,7 +1549,7 @@ userPasswordForm.addEventListener("submit", async (event) => {
     userPasswordStatus.dataset.state = "error";
     return;
   }
-  await runVpnUserEditorAction(passwordEditingUsername, "PUT", "/password", { password, password_confirmation: confirmation },
+  await runVpnUserEditorAction(passwordEditingUsername, "PUT", "/password", { password, password_confirmation: confirmation, disconnect_sessions: disconnectOnPassword.checked },
     "Password updated. The next Download profile uses the new password.", { password: true });
 });
 
@@ -1493,6 +1558,9 @@ async function loadHistory(reset) {
   const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration;
   if (!isCurrentOwner()) return;
   const requestId = ++historyRequestId;
+  const filterKey = JSON.stringify([historyAction.value, historyOutcome.value, historyUsername.value.trim(), historyFrom.value, historyUntil.value]);
+  if (filterKey !== historyFilterKey) reset = true;
+  historyFilterKey = filterKey;
   if (reset) historyCursor = null;
   historyFilters.hidden = false;
   historyList.hidden = false;
@@ -1510,6 +1578,9 @@ async function loadHistory(reset) {
     const query = new URLSearchParams({ limit: "50" });
     if (historyAction.value) query.set("action", historyAction.value);
     if (historyOutcome.value) query.set("outcome", historyOutcome.value);
+    if (historyUsername.value.trim()) query.set("username", historyUsername.value.trim());
+    if (historyFrom.value) query.set("from", historyFrom.value);
+    if (historyUntil.value) query.set("until", historyUntil.value);
     if (!reset && historyCursor !== null) query.set("before", String(historyCursor));
     const response = await fetch("/api/audit-history?" + query.toString(), { cache: "no-store" });
     if (!isCurrentOwner() || requestId !== historyRequestId) return;
@@ -1567,5 +1638,187 @@ historyFilters.addEventListener("submit", (event) => {
   void loadHistory(true);
 });
 loadMoreHistoryButton.addEventListener("click", () => void loadHistory(false));
+
+
+// Persistent usage is kept separate from live tunnel-counter rendering.
+function formatUsageBytes(value) {
+  const bytes = parseSessionCounter(value);
+  if (bytes === null) return "Unavailable";
+  const divisor = bytes >= 1000000000000n ? 1000000000000n : 1000000000n;
+  const scaled = (bytes * 100n + divisor / 2n) / divisor;
+  return String(scaled / 100n) + "." + String(scaled % 100n).padStart(2, "0")
+    + (divisor === 1000000000000n ? " TB" : " GB");
+}
+
+function renderUsageHistory(body) {
+  const users = Array.isArray(body.users) ? body.users : [];
+  const daily = Array.isArray(body.daily) ? body.daily : [];
+  usageUsers.replaceChildren();
+  usageDaily.replaceChildren();
+  usageChart.replaceChildren();
+  const addRow = (target, values) => {
+    const row = document.createElement("tr");
+    for (const value of values) {
+      const cell = document.createElement("td");
+      cell.textContent = String(value);
+      row.append(cell);
+    }
+    target.append(row);
+  };
+  for (const user of users) addRow(usageUsers, [user.username, formatUsageBytes(user.upload_bytes), formatUsageBytes(user.download_bytes)]);
+  if (!users.length) addRow(usageUsers, ["No recorded usage in this period.", "—", "—"]);
+  const byDay = new Map();
+  for (const point of daily) {
+    addRow(usageDaily, [point.day, point.username, formatUsageBytes(point.upload_bytes), formatUsageBytes(point.download_bytes)]);
+    const upload = parseSessionCounter(point.upload_bytes);
+    const download = parseSessionCounter(point.download_bytes);
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(point.day) || upload === null || download === null) continue;
+    const value = byDay.get(point.day) || { upload: 0n, download: 0n };
+    value.upload += upload;
+    value.download += download;
+    byDay.set(point.day, value);
+  }
+  if (!daily.length) addRow(usageDaily, ["No daily measurements yet.", "—", "—", "—"]);
+  const points = [...byDay].sort(([a], [b]) => a.localeCompare(b));
+  let maximum = 1n;
+  for (const [, value] of points) maximum = [maximum, value.upload, value.download].reduce((a, b) => a > b ? a : b);
+  if (points.length) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 900 190");
+    svg.setAttribute("aria-hidden", "true");
+    const width = 900 / points.length;
+    for (const [index, [day, value]] of points.entries()) {
+      for (const [offset, kind] of [[0, "upload"], [0.5, "download"]]) {
+        const height = Number(value[kind] * 15000n / maximum) / 100;
+        const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        bar.setAttribute("x", String(index * width + offset * width));
+        bar.setAttribute("y", String(160 - height));
+        bar.setAttribute("width", String(Math.max(1, width * 0.42)));
+        bar.setAttribute("height", String(height));
+        bar.setAttribute("class", "usage-bar-" + kind);
+        const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+        title.textContent = day + " · " + kind + " " + formatUsageBytes(String(value[kind]));
+        bar.append(title);
+        svg.append(bar);
+      }
+      if (index === 0 || index === points.length - 1 || index % Math.ceil(points.length / 6) === 0) {
+        const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        label.setAttribute("x", String(index * width));
+        label.setAttribute("y", "182");
+        label.setAttribute("text-anchor", index === points.length - 1 ? "end" : "start");
+        label.textContent = day.slice(5);
+        svg.append(label);
+      }
+    }
+    usageChart.append(svg);
+  }
+  usageChart.setAttribute("aria-label", points.length ? "Daily uploaded and downloaded traffic; exact values are in the Daily traffic values table." : "No measured traffic yet.");
+  usageCoverage.textContent = body.coverage_note || "Sampled traffic only. Collection gaps and traffic between samples cannot be recovered.";
+  const last = Number.isSafeInteger(body.last_sample_at) ? new Date(body.last_sample_at * 1000).toLocaleString() : "not sampled yet";
+  usageStatus.textContent = "Recorded usage · Last sample " + last + ". Measurements are collected about every " + (body.sampling_interval_seconds || 30) + " seconds.";
+  usageStatus.dataset.state = "info";
+}
+
+async function loadUsage() {
+  const generation = portalGeneration;
+  const requestId = ++usageRequestId;
+  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration && requestId === usageRequestId;
+  if (!isCurrentOwner()) return;
+  const username = usageUser.value;
+  const query = new URLSearchParams(usageDays.value === "month" ? { period: "month" } : { days: usageDays.value || "30" });
+  if (username) query.set("username", username);
+  usageStatus.textContent = "Loading recorded traffic…";
+  usageStatus.dataset.state = "info";
+  loadUsageButton.disabled = true;
+  try {
+    const response = await fetch("/api/usage?" + query.toString(), { cache: "no-store" });
+    if (!isCurrentOwner()) return;
+    if (response.status === 401) { await initializePortal(); return; }
+    const body = await responseJson(response);
+    if (!isCurrentOwner()) return;
+    if (!response.ok || !Array.isArray(body.users) || !Array.isArray(body.daily)) throw new Error("usage_unavailable");
+    if (!username) {
+      usageUser.replaceChildren();
+      const all = document.createElement("option");
+      all.value = "";
+      all.textContent = "All users";
+      usageUser.append(all);
+      for (const name of [...new Set(body.users.map(user => user.username))].sort()) {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        usageUser.append(option);
+      }
+    }
+    renderUsageHistory(body);
+  } catch {
+    if (!isCurrentOwner()) return;
+    usageUsers.replaceChildren();
+    usageDaily.replaceChildren();
+    usageChart.replaceChildren();
+    usageCoverage.textContent = "";
+    usageStatus.textContent = "Recorded traffic could not be loaded. Try again shortly.";
+    usageStatus.dataset.state = "error";
+  } finally {
+    if (isCurrentOwner()) loadUsageButton.disabled = false;
+  }
+}
+
+async function exportHistory() {
+  const generation = portalGeneration;
+  const requestId = ++exportRequestId;
+  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration && requestId === exportRequestId;
+  if (!isCurrentOwner()) return;
+  const query = new URLSearchParams();
+  if (historyAction.value) query.set("action", historyAction.value);
+  if (historyOutcome.value) query.set("outcome", historyOutcome.value);
+  if (historyUsername.value.trim()) query.set("username", historyUsername.value.trim());
+  if (historyFrom.value) query.set("from", historyFrom.value);
+  if (historyUntil.value) query.set("until", historyUntil.value);
+  exportHistoryButton.disabled = true;
+  historyStatus.textContent = "Preparing filtered CSV…";
+  try {
+    const response = await fetch("/api/audit-history/export.csv?" + query.toString(), { cache: "no-store" });
+    if (!isCurrentOwner()) return;
+    if (response.status === 401) { await initializePortal(); return; }
+    if (!response.ok) throw new Error("audit_export_unavailable");
+    const blob = await response.blob();
+    if (!isCurrentOwner()) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "vpn-portal-history.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    historyStatus.dataset.state = "info";
+    historyStatus.textContent = "CSV downloaded with the selected filters (up to 10,000 retained events).";
+  } catch {
+    if (!isCurrentOwner()) return;
+    historyStatus.dataset.state = "error";
+    historyStatus.textContent = "CSV export failed. Check the date range and try again.";
+  } finally {
+    if (isCurrentOwner()) exportHistoryButton.disabled = false;
+  }
+}
+
+usageFilters.addEventListener("submit", event => { event.preventDefault(); void loadUsage(); });
+exportHistoryButton.addEventListener("click", () => void exportHistory());
+disconnectUserButton.addEventListener("click", async () => {
+  const username = profileEditingUsername;
+  if (currentRole !== "owner" || !username || userProfileDialog.dataset.busy) return;
+  if (!window.confirm("Disconnect all active VPN sessions for \"" + username + "\"? The account’s enabled state will not change. Enabled, unexpired clients may reconnect.")) return;
+  await runVpnUserEditorAction(username, "POST", "/disconnect", null, "Active sessions disconnected and verified.");
+});
+userExpiryForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (currentRole !== "owner" || !profileEditingUsername || userProfileDialog.dataset.busy || !userExpiryForm.reportValidity()) return;
+  const expiresAt = userExpiryInput.value ? Math.floor(new Date(userExpiryInput.value).getTime() / 1000) : null;
+  if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() / 1000)) {
+    userProfileStatus.textContent = "Choose an expiry time in the future, or clear the field for no expiry.";
+    userProfileStatus.dataset.state = "error";
+    return;
+  }
+  await runVpnUserEditorAction(profileEditingUsername, "PATCH", "/expiry", { expires_at: expiresAt }, expiresAt === null ? "Expiry removed. Account activation is unchanged." : "Account expiry saved.");
+});
 
 initializePortal();
