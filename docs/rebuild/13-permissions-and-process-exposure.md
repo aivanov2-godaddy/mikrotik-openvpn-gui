@@ -95,7 +95,9 @@ Prefer read-only mounted `ROUTEROS_PASSWORD_FILE` and `REDIS_URL_FILE` inputs.
 They reduce environment exposure but retain plaintext in application memory and
 in the trusted secret mount. The encrypted TLS path creates a mode-0600 tmpfs
 key. Same-process compromise and privileged router/container/host access remain
-trusted boundaries. A non-dumpable process does not make secrets unreadable to
+trusted boundaries. Redundant startup configuration copies are dropped after
+client/state initialization; environment inputs and required client/library
+copies can remain. A non-dumpable process does not make secrets unreadable to
 the application that must use them.
 
 ## Running image and closure limits
