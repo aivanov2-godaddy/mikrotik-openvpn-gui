@@ -40,9 +40,8 @@ evidence. Optional certificate signing/revocation needs its own acceptance.
 
 ## Application hardening
 
-At this source-review checkpoint, the changes below await publication and
-running-candidate acceptance. Read-only v2.9.19 baseline observations do not
-validate these new protections. Deployment results must be recorded separately.
+The changes below shipped in v2.9.20. Source, exact-image CI and private target
+acceptance are separate evidence; the target results are summarized below.
 
 - **Process dumps:** On Linux, startup sets and reads back `PR_SET_DUMPABLE=0`
   before loading configuration secrets, and stops if that cannot be enforced.
@@ -104,6 +103,41 @@ copies can remain. A non-dumpable process does not make secrets unreadable to
 the application that must use them.
 
 ## Running image and closure limits
+
+### Accepted v2.9.20 checkpoint
+
+[PR #1149](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/pull/1149)
+merged source `9bd0d25ae29d746dfe5ce3618fe152ab0de491ab`.
+[Publisher 49310880676](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/actions/runs/49310880676)
+passed source checks, isolated Redis, exact-image ARM64 startup smoke and inventory
+gates. Registry bytes and the smoke receipt match its unsigned build record:
+
+```text
+manifest sha256:03b669897bfc0e6520e16eec977d645eb0b2a9389424bc10e1e3cea78c0c56c6
+config   sha256:b502145688571a54f64fd12900c31a3dea021d17c6d13aa48c654f39f91f8b81
+```
+
+Authorized private target acceptance confirmed the dedicated seven-policy identity
+with source restrictions, private file-secret inputs on a read-only mount,
+private SQLite modes, non-writable application code and ordinary same-UID
+process-environment denial. Canary owner/client access, user lifecycle,
+password/profile synchronization, expiry across restart, accounting and History
+passed. A disposable ready-import client established a real tunnel, transferred
+peer traffic, appeared in live status and was explicitly disconnected and removed.
+
+Production passed direct/public TLS readiness, source-asset checks, the same
+process/file protections and existing-client sign-in/current profile download.
+Owner/client database records matched the stopped pre-cutover copy, whose main
+SQLite bytes were independently compared. This preserves existing credentials;
+it is not a new production-owner password-login test. The immediate stopped
+rollback uses the verified file inputs. Historical stopped rollback definitions
+retain inactive legacy environment configuration; those persisted credential
+copies remain within the trusted RouterOS administrator boundary.
+
+The bounded target log scan found no selected known credential literals. Its
+finite buffer does not establish historical/encoded-secret absence. These checks
+do not establish an exhaustive minimum policy, resource-level ACLs, induced-crash
+protection, a new recovery soak or isolated restore/power-loss acceptance.
 
 Registry manifest/config identity and tagged-source asset hashes remain useful
 release checks. Root-owned code limits ordinary app-UID replacement, but does
