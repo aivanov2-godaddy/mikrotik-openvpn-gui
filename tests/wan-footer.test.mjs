@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../static/app.js", import.meta.url), "utf8");
 const footerSource = source.slice(source.indexOf("function setFooterStatus("), source.indexOf("async function initializePortal()"));
+const statsSource = source.slice(source.indexOf("function formatBytes("), source.indexOf("function setActiveView("));
 const refreshSource = source.slice(source.indexOf("async function refreshInventory()"), source.indexOf('setupForm.addEventListener("submit",'));
 
 function node() {
@@ -23,10 +24,11 @@ function harness(fetch = async () => ({ status: 200, ok: true, json: async () =>
     fetch, document: { createElement: node }, responseJson: response => response.json(),
     setServerReadiness() {}, setRouterState() {}, refreshOpenVpnSetup: async () => {},
   });
-  for (const name of ["footerStatus", "footerStatusCopy", "routerModel", "routerVersion", "routerUptime", "serverList", "userList", "userCount", "sessionCount", "noticeTitle", "portalNotice", "noticeCopy", "routerSummary"]) {
+  for (const name of ["footerStatus", "footerStatusCopy", "routerModel", "routerVersion", "routerUptime", "serverList", "userList", "userCount", "sessionCount", "liveSessionList", "noticeTitle", "portalNotice", "noticeCopy", "routerSummary"]) {
     context[name] = node();
   }
-  vm.runInContext(footerSource + refreshSource, context);
+  for (const name of ["sessionUsageState", "sessionUpdatedAt", "sessionTotalTraffic", "sessionTrafficUsers"]) context[name] = node();
+  vm.runInContext(footerSource + statsSource + refreshSource, context);
   context.initializePortal = async () => {
     context.portalGeneration++;
     context.currentRole = null;
@@ -88,6 +90,9 @@ test("connection failure clears prior router and WAN readings", async () => {
   assert.equal(context.footerStatus.dataset.state, "error");
   assert.equal(context.footerStatusCopy.children.length, 0);
   assert.equal(context.footerStatusCopy.textContent, "RouterOS unavailable · state unverified");
+  assert.equal(context.routerSummary.hidden, false, "owner History navigation stays usable during router outage");
+  assert.equal(context.routerModel.textContent, "Unavailable");
+  assert.equal(context.liveSessionList.children[0].textContent, "Live session data unavailable.");
 });
 
 test("an older owner refresh cannot overwrite newer WAN readings", async () => {

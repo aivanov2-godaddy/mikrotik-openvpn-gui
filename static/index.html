@@ -40,6 +40,8 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="7" r="3"/><path d="M2.5 16a4.5 4.5 0 0 1 9 0M14 6h3.5M14 10h3.5M14 14h3.5"/></svg>
             <span>VPN users</span>
           </button>
+            <button class="nav-item" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
+            <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
         </nav>
         <div class="sidebar-bottom" id="sidebar-status" data-state="unknown">
           <span class="sidebar-led" aria-hidden="true"></span>
@@ -114,6 +116,8 @@
               <span>VPN users</span>
               <span class="tab-count" id="user-count" hidden>0</span>
             </button>
+            <button class="workspace-tab" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
+            <button class="workspace-tab" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
           </div>
           <div class="content-toolbar" id="content-toolbar" hidden>
             <div class="toolbar-title">
@@ -201,7 +205,6 @@
                   <button class="primary-button" id="apply-openvpn-setup" type="button" disabled>Apply reviewed setup</button>
                 </div>
               </section>
-              <p class="session-count" id="session-count"></p>
             </section>
 
             <section class="view-panel" id="users-panel" data-view-panel="users" hidden>
@@ -209,8 +212,8 @@
                 <div class="user-form-grid">
                   <label>Username<input name="username" type="text" autocomplete="off" minlength="1" maxlength="27" pattern="[A-Za-z0-9._-]+" aria-describedby="username-hint" required><small id="username-hint">Up to 27 characters for RouterOS OpenVPN.</small></label>
                   <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
-                  <label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
-                  <label>Confirm password<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+                  <label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required></label>
+                  <label>Confirm password<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required></label>
                 </div>
                 <div class="user-form-actions">
                   <button class="secondary-button" id="cancel-user-button" type="button">Cancel</button>
@@ -225,11 +228,70 @@
                 </table>
               </div>
             </section>
+            <section class="view-panel" id="stats-panel" data-view-panel="stats" hidden>
+              <section class="server-status" aria-labelledby="live-session-title">
+                <div class="section-heading"><h2 id="live-session-title">Live VPN sessions</h2><span class="server-readiness" id="session-usage-state">Waiting for RouterOS</span></div>
+                <p class="session-count" id="session-count"></p>
+                <p class="session-updated" id="session-updated-at">Last updated —</p>
+                <p class="session-total-traffic" id="session-total-traffic">Total traffic —</p>
+                <div class="users-table-wrap">
+                  <table aria-label="Active VPN traffic by user">
+                    <thead><tr><th scope="col">Username</th><th scope="col">Sessions</th><th scope="col">Uploaded</th><th scope="col">Downloaded</th></tr></thead>
+                    <tbody id="session-traffic-users"></tbody>
+                  </table>
+                </div>
+                <ul id="live-session-list"><li>No active VPN sessions.</li></ul>
+                <p class="openvpn-setup-copy">Traffic is counted only for active sessions and resets on reconnect. RouterOS does not provide lifetime per-account totals here. Activity outside this portal is not included.</p>
+              </section>
+            </section>
+            <section class="view-panel" id="history-panel" data-view-panel="history" hidden>
+              <section class="server-status" aria-labelledby="history-title">
+                <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
+                <p class="openvpn-setup-copy">Portal sign-ins and actions only. RouterOS activity outside the portal is not recorded. History is retained to a maximum of 10,000 events.</p>
+                <form class="history-filters" id="history-filters" hidden>
+                  <label>Action<select id="history-action"><option value="">All actions</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option></select></label>
+                  <label>Outcome<select id="history-outcome"><option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option><option value="rate_limited">Rate limited</option></select></label>
+                  <button class="secondary-button" id="apply-history-filters" type="submit">Apply filters</button>
+                </form>
+                <ul id="history-list" hidden></ul>
+                <p class="users-status" id="history-status" role="status" aria-live="polite"></p>
+                <button class="secondary-button" id="load-more-history" type="button" hidden>Load older events</button>
+              </section>
+            </section>
           </section>
         </section>
       </div>
     </main>
 
+    <dialog class="editor-dialog" id="user-profile-dialog" aria-labelledby="user-profile-dialog-title">
+      <form id="user-profile-form">
+        <h2 id="user-profile-dialog-title">Edit VPN user profile</h2>
+        <p id="user-profile-dialog-copy"></p>
+        <label for="user-profile-select">RouterOS PPP profile</label>
+        <select id="user-profile-select" name="profile" required></select>
+        <p class="users-status" id="user-profile-status" role="status" aria-live="polite"></p>
+        <div class="user-form-actions">
+          <button class="secondary-button" id="cancel-user-profile" type="button">Cancel</button>
+          <button class="primary-button" type="submit">Save profile</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="editor-dialog" id="user-password-dialog" aria-labelledby="user-password-dialog-title">
+      <form id="user-password-form">
+        <h2 id="user-password-dialog-title">Change VPN password</h2>
+        <p id="user-password-dialog-copy"></p>
+        <label for="user-password-input">New password</label>
+        <input id="user-password-input" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required>
+        <label for="user-password-confirmation">Confirm new password</label>
+        <input id="user-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="127" pattern="[ -~]{12,127}" required>
+        <p class="users-status" id="user-password-status" role="status" aria-live="polite"></p>
+        <div class="user-form-actions">
+          <button class="secondary-button" id="cancel-user-password" type="button">Cancel</button>
+          <button class="primary-button" type="submit">Save password</button>
+        </div>
+      </form>
+    </dialog>
     <footer class="statusbar">
       <span class="statusbar-brand">VPN PORTAL</span>
       <span class="statusbar-message" id="footer-status" data-state="unknown">
