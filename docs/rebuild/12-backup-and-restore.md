@@ -1,6 +1,6 @@
 # Task 12 — Private backup and isolated restore
 
-This procedure separates RouterOS configuration recovery from portal SQLite recovery. It does not back up Redis sessions, which are ephemeral. It is a runbook and local receipt verifier; it does not automate RouterOS backup, copy files, restore a router, or prove power-loss recovery.
+This procedure separates RouterOS configuration recovery from portal SQLite recovery. It does not back up Redis sessions, which are ephemeral. It includes a runbook, receipt verifier and local SQLite fixture checker; it does not automate RouterOS backup/restore or prove power-loss recovery.
 
 **Production has not been used as a restore target.** A restore test requires a separate compatible MikroTik device in an isolated lab. Do not load a RouterOS binary backup onto a live router: it can restore the source MAC addresses and reboot the target.
 
@@ -17,14 +17,14 @@ Capture these artifacts into a new private bundle for each backup event:
 | Portal profile key | Exact mounted `PROFILE_ENCRYPTION_KEY_FILE` bytes if optional device-certificate/profile storage is enabled. | Default password-only deployments do not need this key. If the feature was enabled, restoring the database without this key does not recover encrypted private keys. |
 | Portal TLS material | Existing portal private key and certificate, or a separately documented reissuance plan. | Keep private keys outside the repository. This is separate from the RouterOS VPN certificate. |
 
-RouterOS backup/export behavior is described in the official [Backup](https://help.mikrotik.com/docs/spaces/ROS/pages/40992852/Backup), [Configuration Management](https://help.mikrotik.com/docs/spaces/ROS/pages/328155/Configuration%2BManagement), and [Certificates](https://help.mikrotik.com/docs/spaces/ROS/pages/2555969/Certificates) references. RouterOS documents binary backups as same-device restores and recommends the same RouterOS version. Plain-text export omits system passwords, installed certificates, and SSH keys; private certificate keys need their own protected export.
+For the accepted RouterOS 7.25 target, backup/export behavior is described in the versioned official [Backup](https://manual.mikrotik.com/docs/7.25/getting-started/configuration-management/backup/), [Configuration Management](https://manual.mikrotik.com/docs/7.25/getting-started/configuration-management/), and [Certificates](https://manual.mikrotik.com/docs/7.25/authentication-authorization-accounting/certificates/) references. RouterOS documents binary backups as same-device restores and recommends the same RouterOS version. Plain-text export omits system passwords, installed certificates, and SSH keys; private certificate keys need their own protected export. Do not treat a newer manual or an x86 emulator as proof of hardware restore compatibility.
 
 ## Capture and transfer safeguards
 
 1. Record the intended target with a private local alias, board model, architecture, exact RouterOS version, portal source revision, and immutable image digest. Do not use a router address, serial, DNS name, user name, password, certificate subject, or other identifying secret in the alias or receipt.
 2. Choose a new timestamped bundle directory and unique RouterOS filenames. Check that each name is unused before starting. Never overwrite an earlier artifact. If a command or transfer times out, inspect both ends and compare byte counts and hashes; do not retry into the same name or infer success from a lost response. Start a new unique name for a retry.
 3. Encrypt the private bundle at rest before it leaves the router administrator's custody. Use SFTP or WinBox/WebFig file transfer over a trusted management path. Do not place artifacts in the repository, a GitHub issue, CI logs, Ruflo memory, or a shared build directory.
-4. For the portal database, disable the app cleanly, confirm its containers are stopped, and copy all files from its `portal-data` host mount. Confirm the exact volume/source path in `/app/print detail` and the selected app disk first; never guess the disk path. Do not run `/app/cleanup`. Re-enable the app after the copy and confirm `/readyz` returns HTTP 200.
+4. For the portal database, first identify the actual deployment and persistent mount. For RouterOS Apps, inspect the selected `/app` definition and its container/mount references. For directly managed containers, inspect the selected `/container` and `/container/mounts` definitions instead; do not assume an Apps installation. In an authorized maintenance window, stop the portal cleanly, confirm it is stopped, and copy the complete data directory with all files. Preserve source files, other services and existing backup/cache resources. Do not run `/app/cleanup`. Start the portal again and confirm `/readyz` returns HTTP 200. This brief portal stop is distinct from router reboot, fault injection or restore.
 5. Independently hash each source and transferred file with SHA-256 and compare exact sizes before creating a receipt. A partial transfer, extra file, missing file, or hash mismatch means the bundle is incomplete; retain the partial artifact under its unique name and restart with a fresh name.
 
 The receipt helper only inventories files already captured. From a private, encrypted recovery directory outside the repository, label the artifact roles and create a receipt:
@@ -39,7 +39,19 @@ If optional profile encryption was enabled, also pass `--profile-key-required --
 python scripts/recovery/receipt.py verify --bundle <private-bundle> --target-label lab-router-a --board-name <board-model> --architecture arm64 --routeros-version <exact-version> --portal-image-digest sha256:<64-hex-digest> --source-revision <full-git-object-id>
 ```
 
-The helper refuses collisions, unfinished-transfer filenames, symlinks, changed/missing/extra files, stale backup timestamps, and mismatched target/version/candidate metadata. It emits only a non-sensitive manifest of file paths, sizes, and hashes. The helper does not encrypt, sign, transfer, or restore artifacts; a receipt can be rewritten with its bundle, so independently preserve the receipt SHA-256 in the private recovery record. Never publish raw files or hashes derived from secrets where they could enable guessing attacks.
+The helper refuses collisions, unfinished-transfer filenames, symbolic links/Windows reparse points (including ancestor junctions), changed/missing/extra files, stale backup timestamps, and mismatched target/version/candidate metadata. File opens are nonblocking/no-follow where supported, followed by descriptor identity/type checks. Malformed receipt types, duplicate JSON fields, repeated artifact-role paths and non-boolean key flags fail closed. It emits a private manifest of file paths, sizes, and hashes. The helper does not encrypt, sign, transfer, or restore artifacts; a receipt can be rewritten with its bundle, so independently preserve the receipt SHA-256 in the private recovery record. Never publish raw files or hashes derived from secrets where they could enable guessing attacks.
+
+## Local SQLite recovery fixture check
+
+For a previously quiesced single-file SQLite fixture, use a fresh destination outside every Git checkout. On Windows, first place its parent in private custody with an owner-only ACL; Unix creation modes do not configure Windows ACLs. Supply the independently recorded source hash and migrations from the selected published Linux source:
+
+```text
+python scripts/recovery/local_restore.py --source <private-offline-portal.sqlite> --expected-sha256 <64-hex-digest> --destination <new-private-directory> --migration-dir migrations
+```
+
+The checker refuses existing destinations and SQLite sidecars, checks the expected hash before copying, retains a failed partial destination rather than deleting it, and compares source/copy hashes. It runs SQLite integrity/foreign-key checks, SQLx migration checksums and in-memory owner/client record comparison. Migration CRLF is normalized to the LF bytes used by published Linux images. Credential values and derived account hashes are not emitted. A source containing WAL/SHM/journal sidecars needs the complete-volume restore procedure above; this checker does not reconstruct or discard them.
+
+This command does not establish that its input was captured consistently, authenticate an unsigned hash, start the portal, restore RouterOS, validate encrypted profile data or emulate physical power loss. Its output explicitly records `scope=local-file-only`, `routeros_restore_tested=false` and `physical_power_loss_tested=false`.
 
 ## Isolated restore acceptance
 
@@ -60,4 +72,12 @@ Run this only on a spare device of the compatible hardware model, isolated from 
 - Review verbose RouterOS/app logs and container crash handling privately. Do not save raw output in the bundle receipt or public repository.
 - Test malformed, passwordless, wrong-version, and incompatible-hardware restore failures on the isolated lab device. Preserve the last known-good lab backup; never experiment on production.
 
-The local Python tests use synthetic files only. They validate manifest integrity and rejection paths, not RouterOS backup semantics, certificate/key decryption, SQLite restoration on RouterOS storage, actual hardware compatibility, or power-loss recovery. Issue #1049 remains open until those physical lab checks produce owner-reviewed, non-sensitive evidence.
+The automated Python tests use synthetic files only. They validate manifest integrity, local SQLite copies and rejection paths, not RouterOS backup semantics, certificate/key decryption, SQLite restoration on RouterOS storage, actual hardware compatibility, or power-loss recovery.
+
+## Recorded local acceptance and remaining hardware work
+
+A private retained, stopped pre-update SQLite copy passed local file restoration, integrity/foreign-key checks, selected-source migration checksums and owner/client record preservation. It was not a new capture of the actively written database and was not restored into production.
+
+A separate authorized encrypted export of the selected VPN server certificate/private key passed two-transfer size/hash comparison, private passphrase recovery under the current Windows user, decryption, private/public-key matching and challenge signature verification. Missing/wrong passphrases and a modified archive were rejected. The unique RouterOS export file was removed after verified transfer; encrypted artifacts and protected passphrase custody remain private and outside Git. Windows-user-bound passphrase recovery is not portable key escrow or RouterOS import/restore proof. Portal TLS/profile-vault key recovery is a separate requirement when applicable.
+
+No compatible spare router or physical Apple devices are currently available. An x86 CHR emulator would not prove restoration of an ARM64 hardware backup to the supported device, and a clean restart is not physical power-loss acceptance. Issue #1049 stays open for compatible-device native backup/restore, key import, exact-image app/tunnel acceptance and physical power-loss checks. Issue #200 retains that recovery dependency; #1082 retains the physical macOS/iOS acceptance requirement. No production restore or abrupt power-loss test was performed for this checkpoint.
