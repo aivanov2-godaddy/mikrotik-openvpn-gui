@@ -56,5 +56,5 @@ test("empty live inventory reports known zero active-session traffic", () => {
   assert.equal(context.sessionTotalTraffic.textContent,
     "All active sessions · Uploaded 0 B · Downloaded 0 B");
   assert.equal(context.sessionTrafficUsers.children.length, 1);
-  assert.equal(context.sessionUsageState.textContent, "Live session counters");
+  assert.equal(context.sessionUsageState.textContent, "Live tunnel counters");
 });
