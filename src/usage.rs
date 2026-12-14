@@ -247,7 +247,7 @@ async fn persist(
     tx.commit().await
 }
 
-async fn collect(state: &AppState) -> Result<(), ()> {
+pub(super) async fn collect(state: &AppState) -> Result<(), ()> {
     let Some(router) = &state.routeros else {
         return Ok(());
     };
@@ -267,7 +267,7 @@ async fn collect(state: &AppState) -> Result<(), ()> {
     }
     bind_session_counters(&mut sessions, &interfaces, &counters);
     let accounts = sqlx::query_as::<_, PortalAccountLink>(
-        "SELECT account_id,username,routeros_id FROM vpn_account WHERE status='active'",
+        "SELECT account_id,username,routeros_id,expires_at FROM vpn_account WHERE status='active'",
     )
     .fetch_all(&state.database)
     .await
@@ -461,6 +461,41 @@ mod tests {
             .await
             .unwrap(),
             0
+        );
+    }
+    #[tokio::test]
+    async fn overflow_rolls_back_baseline_and_daily_total_together() {
+        let db = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0010_usage_accounting.sql"))
+            .execute(&db)
+            .await
+            .unwrap();
+        let mut first = sample();
+        first.session_uptime = 100;
+        persist(&db, &[first], 1000, 1000).await.unwrap();
+        sqlx::query("INSERT INTO vpn_usage_daily(account_id,username,day,upload_bytes,download_bytes) VALUES ('id1','user',date(1000,'unixepoch'),9223372036854775807,0)").execute(&db).await.unwrap();
+        let mut next = sample();
+        next.upload = 151;
+        assert!(persist(&db, &[next], 1030, 1030).await.is_err());
+        assert_eq!(
+            sqlx::query_scalar::<_, String>(
+                "SELECT upload_bytes FROM vpn_usage_baseline WHERE account_id='id1'"
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+            "150"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT last_sample_at FROM vpn_usage_collection")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            1000
         );
     }
 }

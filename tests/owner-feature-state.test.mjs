@@ -166,3 +166,14 @@ test("changing History filters while paginating starts a new result set", async 
   assert.match(paths[0], /username=pixel&from=2026-12-01&until=2026-12-14/);
   assert.doesNotMatch(paths[0], /before=/);
 });
+
+
+test("partial suspension keeps the editor state consistent with the saved disable", async () => {
+  const context = harness(async () => ({ ok: false, json: async () => ({ error: "vpn_user_disconnect_unverified" }) }));
+  context.openVpnUserProfileEditor("test", "default", ["default"], true);
+  context.disconnectOnSuspend.checked = true;
+  await context.setVpnUserEnabled("test", false);
+  assert.equal(context.toggleUserStateButton.textContent, "Activate");
+  assert.match(context.userProfileDialogCopy.textContent, /Suspended/);
+  assert.match(context.userProfileStatus.textContent, /suspended.*could not be verified/);
+});

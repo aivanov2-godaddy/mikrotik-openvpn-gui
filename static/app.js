@@ -118,7 +118,6 @@ let exportRequestId = 0;
 
 const messages = {
   vpn_user_password_updated_disconnect_unverified: "The password was updated and new profile downloads use it, but disconnecting active sessions could not be verified. Do not retry the password change just to disconnect: refresh and use Disconnect sessions.",
-  vpn_user_disconnect_unverified: "The suspension or disconnect request could not be fully verified. Refresh the user list and check active sessions before retrying.",
   vpn_user_expired: "This account has expired. Clear or extend its expiry before activating it.",
   vpn_user_expiry_invalid: "Choose a future expiry time, or clear the field for no expiry.",
   credentials_invalid: "Email, username, or password is incorrect.",
@@ -139,7 +138,7 @@ const messages = {
   vpn_user_devices_active: "Revoke this user's devices before deleting the VPN account.",
   vpn_user_routeros_mismatch: "RouterOS user state changed. No account was deleted; refresh and review it.",
   vpn_user_delete_unverified: "RouterOS could not verify the deletion. The user remains unavailable until state is checked.",
-  vpn_user_disconnect_unverified: "RouterOS disabled the user, but could not verify that every active VPN session was disconnected. Refresh the user list and retry the action.",
+  vpn_user_disconnect_unverified: "RouterOS could not verify that every active VPN session was disconnected. Refresh the user list to check the account state and retry the disconnect.",
   vpn_user_partial_state: "The RouterOS change needs owner review before this account can be used.",
   vpn_user_operation_in_progress: "Another operation is already changing this user. Try again shortly.",
   vpn_user_state_unverified: "RouterOS did not confirm the user's state change. Refresh and review the current status.",
@@ -1465,6 +1464,11 @@ async function runVpnUserEditorAction(username, method, suffix, payload, message
     const code = error instanceof Error ? error.message : "";
     status.textContent = messages[code] || "The change could not be verified. Refresh the user list and review RouterOS.";
     status.dataset.state = "error";
+    if (code === "vpn_user_disconnect_unverified" && suffix === "/state" && payload?.enabled === false) {
+      editorEnabled = false;
+      userProfileDialogCopy.textContent = username + " · Suspended";
+      status.textContent = "The user was suspended, but disconnecting active sessions could not be verified. Use Disconnect sessions to retry.";
+    }
     if (code === "vpn_user_password_updated_disconnect_unverified" || code === "vpn_user_disconnect_unverified") {
       await refreshInventory();
     }
@@ -1802,7 +1806,7 @@ exportHistoryButton.addEventListener("click", () => void exportHistory());
 disconnectUserButton.addEventListener("click", async () => {
   const username = profileEditingUsername;
   if (currentRole !== "owner" || !username || userProfileDialog.dataset.busy) return;
-  if (!window.confirm("Disconnect all active VPN sessions for \"" + username + "\"? The account remains enabled and can reconnect.")) return;
+  if (!window.confirm("Disconnect all active VPN sessions for \"" + username + "\"? The account’s enabled state will not change. Enabled, unexpired clients may reconnect.")) return;
   await runVpnUserEditorAction(username, "POST", "/disconnect", null, "Active sessions disconnected and verified.");
 });
 userExpiryForm.addEventListener("submit", async event => {

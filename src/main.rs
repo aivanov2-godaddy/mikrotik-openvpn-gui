@@ -5915,6 +5915,7 @@ mod tests {
         active_read_delay: Arc<Mutex<std::time::Duration>>,
         resource_reads: Arc<AtomicUsize>,
         interface_counters: Arc<Mutex<Vec<serde_json::Value>>>,
+        ovpn_interfaces: Arc<Mutex<Vec<serde_json::Value>>>,
         interface_queries: Arc<Mutex<Vec<String>>>,
         interface_forbidden: Arc<AtomicBool>,
         active_stats_requests: Arc<Mutex<Vec<serde_json::Value>>>,
@@ -6428,7 +6429,7 @@ mod tests {
 
     async fn mock_system_resource(State(state): State<MockRouterState>) -> impl IntoResponse {
         state.resource_reads.fetch_add(1, Ordering::SeqCst);
-        axum::Json(json!({"board-name":"RB5009"}))
+        axum::Json(json!({"board-name":"RB5009","uptime":"10m"}))
     }
 
     async fn mock_interface_counters(
@@ -6606,6 +6607,12 @@ mod tests {
             .route("/rest/ip/route", get(mock_list_setup_routes))
             .route("/rest/system/resource", get(mock_system_resource))
             .route("/rest/interface", get(mock_interface_counters))
+            .route(
+                "/rest/interface/ovpn-server",
+                get(|State(state): State<MockRouterState>| async move {
+                    axum::Json(state.ovpn_interfaces.lock().await.clone())
+                }),
+            )
             .route(
                 "/rest/certificate/settings",
                 get(mock_list_certificate_settings),
@@ -9379,6 +9386,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(client_response.status(), StatusCode::FORBIDDEN);
+        for path in ["/api/usage", "/api/audit-history/export.csv"] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(path)
+                        .header(header::COOKIE, &client_cookie)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
 
         let failed_sign_in = app
             .clone()
@@ -11778,6 +11799,61 @@ mod tests {
         .unwrap();
         assert_eq!(pending, 0);
         assert!(super::verify_password(hash, Zeroizing::new(password.clone())).await);
+        task.abort();
+    }
+    #[tokio::test]
+    async fn usage_collector_reads_managed_accounts_and_skips_ambiguous_or_replaced_bindings() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (_, db) = test_app_with_router(None, Some(routeros.clone())).await;
+        insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        *mock.active_sessions.lock().await =
+            vec![json!({".id":"*A","name":"client-one","service":"ovpn","uptime":"2m"})];
+        *mock.ovpn_interfaces.lock().await =
+            vec![json!({"name":"tunnel","user":"client-one","running":"true"})];
+        *mock.interface_counters.lock().await =
+            vec![json!({"name":"tunnel","rx-byte":"100","tx-byte":"200"})];
+        let state = expiry_test_state(db.clone(), routeros);
+        assert!(super::usage::collect(&state).await.is_ok());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM vpn_usage_baseline")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            1
+        );
+        sqlx::query("UPDATE vpn_usage_baseline SET sampled_at=sampled_at-30, session_uptime=session_uptime-30,router_uptime=router_uptime-30").execute(&db).await.unwrap();
+        *mock.interface_counters.lock().await =
+            vec![json!({"name":"tunnel","rx-byte":"150","tx-byte":"300"})];
+        assert!(super::usage::collect(&state).await.is_ok());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT sum(upload_bytes) FROM vpn_usage_daily")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            50
+        );
+        mock.active_sessions
+            .lock()
+            .await
+            .push(json!({".id":"*B","name":"client-one","service":"ovpn","uptime":"1m"}));
+        assert!(super::usage::collect(&state).await.is_ok());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM vpn_usage_baseline")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            0
+        );
+        mock.active_sessions.lock().await.pop();
+        mock.secrets.lock().await[0]["comment"] = json!("vpn-portal-managed:replacement");
+        assert!(super::usage::collect(&state).await.is_ok());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM vpn_usage_baseline")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            0
+        );
         task.abort();
     }
 }
