@@ -36,6 +36,7 @@ use tower_sessions_redis_store::{
 use tracing_subscriber::EnvFilter;
 use zeroize::Zeroizing;
 
+mod audit_history;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
@@ -45,6 +46,7 @@ pub mod profile;
 pub mod profile_vault;
 pub mod routeros_device;
 pub mod routeros_setup;
+mod usage;
 
 #[cfg(test)]
 const TEST_OWNER_EMAIL: &str = "owner@example.test";
@@ -541,12 +543,15 @@ struct AuditEvent {
     created_at: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct AuditHistoryQuery {
     limit: Option<u16>,
     before: Option<i64>,
     action: Option<String>,
     outcome: Option<String>,
+    username: Option<String>,
+    from: Option<String>,
+    until: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -874,6 +879,8 @@ where
         .route("/api/csrf", get(csrf_token))
         .route("/api/routeros/inventory", get(routeros_inventory))
         .route("/api/audit-history", get(audit_history))
+        .route("/api/audit-history/export.csv", get(audit_history::export))
+        .route("/api/usage", get(usage::history))
         .route(
             "/api/routeros/openvpn/setup",
             get(openvpn_setup_status).post(openvpn_setup_preview),
@@ -3714,52 +3721,9 @@ async fn audit_history(
     Query(query): Query<AuditHistoryQuery>,
 ) -> Result<Json<AuditHistoryResponse>, (StatusCode, Json<ApiError>)> {
     require_owner(&session).await?;
-    if query.before.is_some_and(|id| id <= 0) {
-        return Err(api_error(StatusCode::BAD_REQUEST, "audit_cursor_invalid"));
-    }
-    let action = query.action.filter(|value| !value.is_empty());
-    if action.as_deref().is_some_and(|action| {
-        !matches!(
-            action,
-            "sign_in"
-                | "sign_out"
-                | "create_user"
-                | "edit_user_profile"
-                | "change_user_password"
-                | "suspend_user"
-                | "activate_user"
-                | "delete_user"
-                | "download_profile"
-        )
-    }) {
-        return Err(api_error(StatusCode::BAD_REQUEST, "audit_filter_invalid"));
-    }
-    let outcome = query.outcome.filter(|value| !value.is_empty());
-    if outcome
-        .as_deref()
-        .is_some_and(|value| !matches!(value, "success" | "failure" | "rate_limited"))
-    {
-        return Err(api_error(StatusCode::BAD_REQUEST, "audit_filter_invalid"));
-    }
+    audit_history::validate(&query)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100) as i64;
-    let mut rows = sqlx::query_as::<_, AuditEvent>(
-        "SELECT id, actor, actor_role, action, target, outcome, metadata, created_at
-         FROM portal_audit_event
-         WHERE (? IS NULL OR action = ?)
-           AND (? IS NULL OR outcome = ?)
-           AND (? IS NULL OR id < ?)
-         ORDER BY id DESC LIMIT ?",
-    )
-    .bind(action.as_deref())
-    .bind(action.as_deref())
-    .bind(outcome.as_deref())
-    .bind(outcome.as_deref())
-    .bind(query.before)
-    .bind(query.before)
-    .bind(limit + 1)
-    .fetch_all(&state.database)
-    .await
-    .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "audit_history_unavailable"))?;
+    let mut rows = audit_history::load(&state.database, &query, limit + 1).await?;
     let has_more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
     let next_before = has_more
@@ -5694,6 +5658,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let config = Config::from_env()?;
     let state = build_state(&config).await?;
+    let usage_worker = usage::start(state.clone());
     let session_store = RedisStore::new(
         state
             .redis
@@ -5728,6 +5693,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .with_graceful_shutdown(shutdown_signal())
             .await?;
     }
+    usage_worker.abort();
     Ok(())
 }
 
@@ -11447,5 +11413,90 @@ mod tests {
 
         server_task.abort();
         database.close().await;
+    }
+    #[tokio::test]
+    async fn usage_and_csv_are_owner_only_and_exports_are_private() {
+        let (app, database) = test_app(None).await;
+        let (cookie, _) = insert_test_owner(&app, &database).await;
+        for path in ["/api/usage", "/api/audit-history/export.csv"] {
+            let response = app
+                .clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/usage?days=30")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(body["sampling_interval_seconds"], 30);
+        assert_eq!(body["users"], json!([]));
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/usage?days=400")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        super::record_audit_event(
+            &database,
+            "=FORMULA()",
+            "owner",
+            "sign_in",
+            Some("csv-user"),
+            "success",
+            None,
+        )
+        .await
+        .unwrap();
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/audit-history/export.csv?username=csv-user")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/csv; charset=utf-8"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(
+            response.headers()[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap()
+                .contains("attachment")
+        );
+        let csv = String::from_utf8(
+            to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(csv.contains("\"'=FORMULA()\""));
+        assert!(csv.contains("csv-user"));
     }
 }
