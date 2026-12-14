@@ -121,8 +121,8 @@ Authorized private target acceptance confirmed the dedicated seven-policy identi
 with source restrictions, private file-secret inputs on a read-only mount,
 private SQLite modes, non-writable application code and ordinary same-UID
 process-environment denial. Canary owner/client access, user lifecycle,
-password/profile synchronization, expiry across restart, accounting and History
-passed. A disposable ready-import client established a real tunnel, transferred
+password/profile synchronization, expiry across restart, background accounting
+sampling/period APIs and History passed. A disposable ready-import client established a real tunnel, transferred
 peer traffic, appeared in live status and was explicitly disconnected and removed.
 
 Production passed direct/public TLS readiness, source-asset checks, the same
