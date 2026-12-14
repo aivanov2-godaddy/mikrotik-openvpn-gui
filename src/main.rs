@@ -431,7 +431,7 @@ fn database_file_path(url: &str) -> Option<PathBuf> {
         parsed.set_query(Some(query));
         if parsed
             .query_pairs()
-            .any(|(key, value)| key == "mode" && value == "memory")
+            .any(|(key, value)| key == "vfs" || (key == "mode" && value == "memory"))
         {
             return None;
         }
@@ -12042,6 +12042,9 @@ mod tests {
             "sqlite://data/portal.sqlite?mode=memory",
             "sqlite://data/portal.sqlite?m%6Fde=me%6Dory",
             "sqlite://data/portal.sqlite?mode=unsupported",
+            "sqlite://data/portal.sqlite?mode=rwc&vfs=memdb",
+            "sqlite://data/portal.sqlite?mode=rwc&v%66s=memdb",
+            "sqlite://data/portal.sqlite?mode=rwc&vfs=unix",
         ] {
             assert!(super::database_file_path(url).is_none());
         }

@@ -64,6 +64,8 @@ validate these new protections. Deployment results must be recorded separately.
   alone. File-descriptor checks reject symlinks/non-regular files rather than
   changing an arbitrary target. The configured parent directory is not chmodded.
   Storage must honor these permission changes; a failed guard stops startup.
+  The guard uses SQLx's decoded filename. In-memory aliases and custom SQLite VFS
+  settings are rejected to keep the protected file aligned with persistent storage.
 
 The [Linux dumpability reference](https://man7.org/linux/man-pages/man2/PR_SET_DUMPABLE.2const.html)
 describes the ordinary ptrace/proc boundary. The [core-dump reference](https://man7.org/linux/man-pages/man5/core.5.html)
