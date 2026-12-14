@@ -2,7 +2,7 @@
 
 Each portal-managed user has one **Edit** dialog. A standalone disconnect removes
 that user's active OpenVPN sessions and verifies they disappeared; it leaves the
-account enabled, so a client may reconnect. Other PPP services and other users are
+account’s enabled state unchanged. Enabled, unexpired clients may reconnect. Other PPP services and other users are
 not disconnected.
 
 Suspension blocks new connections. The optional **Disconnect active sessions**
