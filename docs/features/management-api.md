@@ -97,6 +97,10 @@ effect; reconcile the state before retrying. Do not busy-loop or replay uncertai
 writes. JSON operational bodies are limited
 to 16 KiB, and bulk previews accept at most 25 rows.
 
+A timed-out request can update its token's last-used time and request count
+without reaching the final API outcome audit event. Those counters record
+authenticated attempts; they do not prove that a business action completed.
+
 Revocation waits for an already-running API operation; that operation may
 complete. Queued and later requests recheck expiry/revocation. After revocation
 is acknowledged, the token cannot begin another authorized operation.
