@@ -68,6 +68,8 @@ class Preview(SimpleHTTPRequestHandler):
                 "vpn_users": USERS, "available_profiles": ["team", "mobile"], "active_sessions": SESSIONS,
                 "ovpn_servers": [{"name": "OpenVPN", "enabled": True, "protocol": "udp", "port": "1194", "mode": "ip", "tls_version": "1.2", "auth": "sha256", "cipher": "aes128-gcm", "certificate": "server", "default_profile": "team", "requires_client_certificate": False, "portal_ready": True}],
                 "certificate_revocation": {"crl_use": True, "crl_download": True, "crl_http_enabled": False}})
+        if path == "/api/me/onboarding":
+            return self.json({"account_id": "preview-client-account", "profile_revision": "a" * 64})
         if path == "/api/me/vpn-status":
             return self.json({"connected": True, "uptime": "2h 18m"})
         if path == "/api/routeros/openvpn/setup":

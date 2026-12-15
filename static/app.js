@@ -443,6 +443,7 @@ function clearOwnerFeatureState() {
 }
 
 async function initializePortal() {
+  globalThis.portalOnboarding?.reset();
   portalGeneration++;
   clearOwnerFeatureState();
   globalThis.portalBulkUsers?.reset();
@@ -517,6 +518,7 @@ async function initializePortal() {
 }
 
 function showPortal(session) {
+  globalThis.portalOnboarding?.reset();
   portalGeneration++;
   clearOwnerFeatureState();
   globalThis.portalBulkUsers?.reset();
@@ -546,6 +548,7 @@ function showPortal(session) {
     ? "Reading router status securely."
     : "Checking your OpenVPN connection status.";
   setFooterStatus("unknown", isOwner ? "Router status checking" : "VPN status checking");
+  globalThis.portalOnboarding?.show(session);
 }
 
 async function refreshClientStatus() {
@@ -633,6 +636,7 @@ async function downloadClientProfile() {
     link.href = url;
     link.download = filename;
     link.click();
+    globalThis.portalOnboarding?.downloaded(response.headers.get("x-profile-revision"), response.headers.get("x-profile-account-id"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     clientProfileStatus.dataset.state = "success";
     clientProfileStatus.textContent = "Ready to import. Open the file in OpenVPN Connect, import it, then connect. Keep this file private: it contains your VPN password.";
@@ -1287,6 +1291,7 @@ signInForm.addEventListener("submit", async (event) => {
 });
 
 signoutButton.addEventListener("click", async () => {
+  globalThis.portalOnboarding?.reset();
   signoutButton.disabled = true;
   portalGeneration++;
   clearOwnerFeatureState();

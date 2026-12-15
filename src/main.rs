@@ -39,6 +39,7 @@ use zeroize::Zeroizing;
 mod account_expiry;
 mod audit_history;
 mod bulk_users;
+mod client_onboarding;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
@@ -917,6 +918,7 @@ where
         )
         .route("/api/routeros/openvpn/setup/apply", post(openvpn_setup_apply))
         .route("/api/me/vpn-status", get(client_vpn_status))
+        .route("/api/me/onboarding", get(client_onboarding::metadata))
         .route("/api/me/profile", get(download_client_profile).post(download_ready_import_profile))
         .route("/api/me/devices", get(client_devices))
         .route(
@@ -1411,6 +1413,7 @@ async fn build_client_profile_inner(
             })?,
             client_common_name: &account.username,
         };
+    let mut profile_name = None;
     let profile = if include_credentials {
         let credential = routeros
             .read_ppp_credential(&account.routeros_id)
@@ -1427,6 +1430,7 @@ async fn build_client_profile_inner(
                 "profile_credentials_unavailable",
             ));
         }
+        profile_name = credential.secret.profile.clone();
         let password = credential.password.ok_or_else(|| {
             api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -1464,6 +1468,19 @@ async fn build_client_profile_inner(
             .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?
     };
 
+    let revision = if include_credentials {
+        Some(
+            client_onboarding::revision(
+                state,
+                &account.account_id,
+                profile_name.as_deref(),
+                &server,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let response_body = bytes::Bytes::from_owner(profile.into_bytes());
     let mut response = Response::new(Body::from(response_body));
     *response.status_mut() = StatusCode::OK;
@@ -1483,6 +1500,26 @@ async fn build_client_profile_inner(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, private"),
     );
+    if let Some(revision) = revision {
+        response.headers_mut().insert(
+            "x-profile-account-id",
+            HeaderValue::from_str(&account.account_id).map_err(|_| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "profile_metadata_unavailable",
+                )
+            })?,
+        );
+        response.headers_mut().insert(
+            "x-profile-revision",
+            HeaderValue::from_str(&revision).map_err(|_| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "profile_metadata_unavailable",
+                )
+            })?,
+        );
+    }
     record_session_audit(
         &state.database,
         session,
@@ -10223,6 +10260,30 @@ mod tests {
             response.headers()[header::CONTENT_DISPOSITION],
             "attachment; filename=\"client-one.ovpn\""
         );
+        assert_eq!(response.headers()["x-profile-account-id"], "account-one");
+        let prepared_revision = response.headers()["x-profile-revision"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let metadata_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/onboarding")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(metadata_response.status(), StatusCode::OK);
+        let metadata: serde_json::Value = serde_json::from_slice(
+            &to_bytes(metadata_response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(metadata["profile_revision"], prepared_revision);
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let text = std::str::from_utf8(&bytes).unwrap();
         assert!(text.contains(&format!(
@@ -12053,6 +12114,95 @@ mod tests {
             assert!(super::database_file_path(url).is_none());
         }
     }
+    #[tokio::test]
+    async fn onboarding_metadata_rejects_anonymous_and_owner_sessions() {
+        let (app, database) = test_app(None).await;
+        let anonymous = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/onboarding")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+        let (cookie, _) = insert_test_owner(&app, &database).await;
+        let owner = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me/onboarding")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(owner.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn onboarding_metadata_is_self_scoped_tracks_profiles_and_rejects_stale_credentials() {
+        let (routeros, mock, server_task) = start_mock_routeros().await;
+        let (app, database) = test_app_with_router(None, Some(routeros)).await;
+        let password = test_credential();
+        let hash = hash_password(Zeroizing::new(password.clone()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO vpn_account (username,email,password_hash,routeros_id,account_id,status) VALUES ('client-one','client@example.test',?,'*1','onboarding-one','active')")
+            .bind(&hash).execute(&database).await.unwrap();
+        add_mock_managed_vpn_user(&mock, "client-one", "*1", "onboarding-one", "false").await;
+        let (cookie, _) = authenticate(&app, "client-one", &password).await;
+        let request = || {
+            Request::builder()
+                .uri("/api/me/onboarding")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let response = app.clone().oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "no-store, private"
+        );
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let metadata: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(metadata["account_id"], "onboarding-one");
+        assert_eq!(metadata.as_object().unwrap().len(), 2);
+        assert_eq!(metadata["profile_revision"].as_str().unwrap().len(), 64);
+        let seed: String = sqlx::query_scalar(
+            "SELECT profile_revision FROM vpn_account WHERE account_id='onboarding-one'",
+        )
+        .fetch_one(&database)
+        .await
+        .unwrap();
+        let text = String::from_utf8_lossy(&body);
+        for secret in [&password, &hash, &seed] {
+            assert!(!text.contains(secret.as_str()));
+        }
+        mock.secrets.lock().await[0]["profile"] = json!("guest");
+        let response = app.clone().oneshot(request()).await.unwrap();
+        let changed: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_ne!(metadata["profile_revision"], changed["profile_revision"]);
+        mock.secrets.lock().await[0]["disabled"] = json!("true");
+        let response = app.clone().oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        mock.secrets.lock().await[0]["disabled"] = json!("false");
+        sqlx::query(
+            "UPDATE vpn_account SET password_hash='replaced' WHERE account_id='onboarding-one'",
+        )
+        .execute(&database)
+        .await
+        .unwrap();
+        let response = app.oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        server_task.abort();
+    }
+
     #[tokio::test]
     async fn bulk_preview_is_owner_csrf_protected_redacted_and_read_only() {
         let (routeros, mock, task) = start_mock_routeros().await;

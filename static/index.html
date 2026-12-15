@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/themes.css">
     <link rel="stylesheet" href="/bulk-users.css">
+    <link rel="stylesheet" href="/client-onboarding.css">
   </head>
   <body>
     <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
@@ -161,6 +162,18 @@
             </button>
             <p class="client-profile-copy"><a href="/api/me/profile" download>Download without saved login</a> for older or third-party clients.</p>
             <p class="client-profile-status" id="client-profile-status" role="status" aria-live="polite"></p>
+            <div class="profile-freshness" id="profile-freshness" role="status" aria-live="polite" hidden></div>
+            <section class="client-onboarding" id="client-onboarding" aria-labelledby="onboarding-title" hidden>
+              <h3 id="onboarding-title">Connect on your device</h3>
+              <label class="onboarding-device" for="onboarding-platform">Device
+                <select id="onboarding-platform" aria-describedby="onboarding-device-hint"><option value="windows">Windows</option><option value="macos">macOS</option><option value="android">Android</option><option value="ios">iPhone / iPad</option><option value="linux">Linux</option><option value="other">Another device</option></select>
+              </label>
+              <p class="onboarding-hint" id="onboarding-device-hint"></p>
+              <ol class="onboarding-steps" id="onboarding-steps"></ol>
+              <p class="onboarding-note">The ready-to-import file includes your login. Some third-party clients require manual credentials. Downloading prepares a file; it does not prove that the VPN app imported it.</p>
+              <div class="onboarding-links"><a href="https://openvpn.net/client/" target="_blank" rel="noopener noreferrer">Get the official client</a><a href="https://openvpn.net/connect-docs/import-profile/" id="onboarding-guide-link" target="_blank" rel="noopener noreferrer">Official import guide</a></div>
+              <button class="secondary-button" id="check-profile-updates" type="button">Check for updates</button>
+            </section>
           </section>
           <section class="client-device-panel" id="client-device-panel" aria-labelledby="client-device-title" hidden>
             <div class="section-heading">
@@ -363,5 +376,6 @@
     <script src="/theme.js" defer></script>
     <script src="/app.js" defer></script>
     <script src="/bulk-users.js" defer></script>
+    <script src="/client-onboarding.js" defer></script>
   </body>
 </html>

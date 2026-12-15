@@ -127,3 +127,23 @@ Passwords remain in browser/request memory, are omitted from previews and logs,
 and are not stored as a bulk plan. Close/reload the page to discard the selected
 file; protect the source CSV yourself. There is no bulk credential export or
 mass-delete operation.
+
+
+### Device onboarding and profile freshness
+
+Clients get device-specific steps for Windows, macOS, Android, iPhone/iPad and
+Linux, with automatic detection and a manual device selector. The existing
+ready-import button stays available. Linux and third-party clients can use
+**Download without saved login** when their importer does not support saved
+credentials. See the [official file-import guide](https://openvpn.net/connect-docs/import-profile/)
+and [Linux client guide](https://openvpn.net/as-docs/tutorials/tutorial--connect-with-linux/).
+
+The portal compares an opaque current revision with the last profile prepared on
+that browser for the same account. Password changes, profile assignments and supported public server
+setting changes show **Download it again** after sign-in or the next check.
+Only account identifiers and opaque revisions are remembered locally; no password,
+profile contents, credential stamp or password hash is stored in this marker.
+A prepared download does not prove that the VPN app imported it. Markers do not
+synchronize across devices and can be cleared with browser data. Certificate
+replacement retaining the same RouterOS certificate name is not separately
+tracked by this notification; profile downloads always retrieve the current CA.
