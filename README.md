@@ -5,6 +5,20 @@
 
 A small Rust portal for managing OpenVPN users on one MikroTik router. Each operator supplies their own owner email, portal hostname, VPN hostname, RouterOS access, and network settings. The repository and image contain no operator domain or router address.
 
+## Screenshots
+
+Orbit design on desktop and mobile. Screenshots use demonstration data.
+
+### Sign in
+
+![Orbit sign-in page with the collapsed Need help link](docs/screenshots/landing-desktop.png)
+
+### Owner dashboard
+
+![Orbit owner dashboard and router overview](docs/screenshots/owner-overview-desktop.png)
+
+[View VPN user management and mobile screenshots →](docs/screenshots/README.md)
+
 
 ## What runs
 

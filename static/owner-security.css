@@ -11,7 +11,13 @@
 .security-items li { display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 1px solid #ffffff20; border-radius: 14px; padding: 16px; margin: 10px 0; overflow-wrap: anywhere; }
 .security-items small { display: block; color: #a7b6cc; }
 #owner-recovery-codes { background: #070d1d; padding: 20px; border: 1px solid #ffffff25; border-radius: 12px; overflow: auto; font-size: 16px; user-select: all; }
-.owner-signin-options { display: grid; gap: 18px; margin-top: 22px; }
+.owner-signin-options { margin-top: 14px; }
+.owner-signin-options > summary { display: inline-block; cursor: pointer; color: #b6dfff; font-size: 16px; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; list-style: none; padding: 4px 0; }
+.owner-signin-options > summary::-webkit-details-marker { display: none; }
+.owner-signin-options > summary:hover { color: #edf2ff; }
+.owner-signin-options > summary:focus-visible { outline: 2px solid #a4efff; outline-offset: 4px; border-radius: 3px; }
+.owner-signin-help-actions { display: grid; gap: 18px; margin-top: 14px; }
+.owner-signin-options:not([open]) > .owner-signin-help-actions { display: none; }
 .owner-signin-options details summary { cursor: pointer; color: #b6dfff; }
 .owner-signin-options form { display: grid; gap: 12px; margin-top: 14px; }
 .owner-signin-options input { min-height: 48px; border: 1px solid #ffffff25; border-radius: 12px; padding: 12px; color: #e2edff; background: #070d1d; font: inherit; }
