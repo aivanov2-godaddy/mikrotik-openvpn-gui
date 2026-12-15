@@ -137,6 +137,7 @@
       settings.tokens = [data.entry, ...settings.tokens]; renderTokens();
       $("api-create").reset();
       $("api-new-token").value = data.token; $("api-token-disclosure").hidden = false;
+      $("api-new-token").disabled = false;
       $("api-new-token").focus();
     }, "Token generated and shown once below. Save it privately now.");
   });

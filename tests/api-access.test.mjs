@@ -14,7 +14,7 @@ function node(tag = "div") {
     addEventListener(type, callback) { this.listeners.set(type, callback); },
     querySelectorAll(selector) { const tags = selector.split(",").map(item => item.trim().toUpperCase()), found = []; const visit = parent => { for (const child of parent.children) { if (tags.includes(child.tagName)) found.push(child); visit(child); } }; visit(this); return found; },
     reset() { for (const field of this.querySelectorAll("input,select")) { field.value = ""; field.checked = false; } }, reportValidity() { return true; },
-    focus() { this.focused = true; }, select() { this.selected = true; }, trigger(type = "click") { this.listeners.get(type)?.({ preventDefault() {} }); },
+    focus() { if (!this.disabled) this.focused = true; }, select() { this.selected = true; }, trigger(type = "click") { this.listeners.get(type)?.({ preventDefault() {} }); },
     set innerHTML(_) { throw new Error("API management must render server values as text"); },
   };
 }
@@ -70,6 +70,7 @@ test("generation requires explicit permissions and sends CSRF, name and expiry w
   h.get("api-create").trigger("submit"); assert.equal(h.calls.length, 2);
   h.respond(1, { token: secret, entry: entry({ id: "new-token" }) }, 201); await flush();
   assert.equal(h.get("api-new-token").value, secret); assert.equal(h.get("api-token-disclosure").hidden, false);
+  assert.equal(h.get("api-new-token").focused, true);
   assert.equal(h.get("api-owner-password").value, "");
   h.get("api-clear-token").trigger(); assert.equal(h.get("api-new-token").value, ""); assert.equal(h.get("api-token-disclosure").hidden, true);
 });
