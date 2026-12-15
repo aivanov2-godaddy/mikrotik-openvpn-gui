@@ -3,6 +3,7 @@ use super::*;
 use axum::Extension;
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::future::Future;
+use tokio::sync::Semaphore;
 
 const CACHE_SECONDS: u64 = 15;
 const PROBE_SECONDS: u64 = 4;
@@ -10,6 +11,8 @@ const MAX_CERTIFICATE_BYTES: u64 = 256 * 1024;
 
 pub(super) struct Diagnostics {
     certificate_path: Option<PathBuf>,
+    storage_worker: Arc<Semaphore>,
+    certificate_worker: Arc<Semaphore>,
     cache: Mutex<Option<(Instant, HealthReport)>>,
 }
 
@@ -17,6 +20,8 @@ impl Diagnostics {
     pub(super) fn from_env() -> Self {
         Self {
             certificate_path: optional_env("TLS_CERT_FILE").map(PathBuf::from),
+            storage_worker: Arc::new(Semaphore::new(1)),
+            certificate_worker: Arc::new(Semaphore::new(1)),
             cache: Mutex::new(None),
         }
     }
@@ -117,6 +122,23 @@ where
     result
 }
 
+/// Cancellation cannot stop a blocking syscall. The owned permit stays inside
+/// the queued/running worker after its async caller times out, preventing a
+/// fresh worker from accumulating on every cache refresh.
+async fn blocking_probe<F, T>(gate: Arc<Semaphore>, work: F) -> Result<T, ()>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    let permit = gate.try_acquire_owned().map_err(|_| ())?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .map_err(|_| ())
+}
+
 pub(super) async fn report(
     State(state): State<AppState>,
     session: Session,
@@ -134,10 +156,16 @@ pub(super) async fn report(
         bounded("routeros", routeros_check(&state)),
         bounded("redis", redis_check(&state)),
         bounded("database", database_check(&state.database)),
-        bounded("storage", storage_check(&state.database)),
+        bounded(
+            "storage",
+            storage_check(&state.database, diagnostics.storage_worker.clone())
+        ),
         bounded(
             "certificate",
-            certificate_check(diagnostics.certificate_path.as_deref())
+            certificate_check(
+                diagnostics.certificate_path.as_deref(),
+                diagnostics.certificate_worker.clone()
+            )
         ),
     );
     let report = HealthReport {
@@ -240,7 +268,7 @@ async fn database_check(database: &SqlitePool) -> Check {
     }
 }
 
-async fn storage_check(database: &SqlitePool) -> Check {
+async fn storage_check(database: &SqlitePool, worker: Arc<Semaphore>) -> Check {
     let files = sqlx::query_as::<_, (i64, String, String)>("PRAGMA database_list")
         .fetch_all(database)
         .await;
@@ -260,13 +288,26 @@ async fn storage_check(database: &SqlitePool) -> Check {
             "An in-memory database or unavailable data mount cannot provide persistent-storage capacity.",
         );
     };
-    match tokio::task::spawn_blocking(move || filesystem_capacity(&PathBuf::from(path))).await {
-        Ok(Some((free, total))) => storage_capacity(free, total),
+    match blocking_probe(worker, move || filesystem_capacity(&PathBuf::from(path))).await {
+        Ok(Ok(Some((free, total)))) => storage_capacity(free, total),
+        Ok(Ok(None)) => unknown_capacity(),
         _ => Check::unavailable("storage"),
     }
 }
 
+fn unknown_capacity() -> Check {
+    Check::new(
+        "storage",
+        "unknown",
+        "The filesystem did not report usable capacity.",
+        "This host or filesystem did not provide consistent capacity values. Check capacity on the container host; no write test or cleanup was performed.",
+    )
+}
+
 fn storage_capacity(free: u64, total: u64) -> Check {
+    if total == 0 || free > total {
+        return unknown_capacity();
+    }
     let low = free < 64 * 1024 * 1024 || u128::from(free) * 100 < u128::from(total) * 5;
     let mut check = if low {
         Check::new(
@@ -288,33 +329,41 @@ fn storage_capacity(free: u64, total: u64) -> Check {
     check
 }
 
+#[cfg(any(unix, test))]
+fn capacity_from_blocks(block: u128, free: u128, total: u128) -> Option<(u64, u64)> {
+    if block == 0 || total == 0 || free > total {
+        return None;
+    }
+    let free = u64::try_from(free.checked_mul(block)?).ok()?;
+    let total = u64::try_from(total.checked_mul(block)?).ok()?;
+    Some((free, total))
+}
+
 #[cfg(unix)]
-fn filesystem_capacity(path: &std::path::Path) -> Option<(u64, u64)> {
+fn filesystem_capacity(path: &std::path::Path) -> Result<Option<(u64, u64)>, ()> {
     use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| ())?;
     let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: CString is NUL terminated and stat points to writable memory for
     // exactly one statvfs. The struct is read only after a successful call.
     if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
-        return None;
+        return Err(());
     }
+    // SAFETY: statvfs returned success and initialized the whole structure.
     let stat = unsafe { stat.assume_init() };
-    let block = u64::try_from(u128::from(stat.f_frsize)).ok()?;
-    let free = u64::try_from(u128::from(stat.f_bavail))
-        .ok()?
-        .checked_mul(block)?;
-    let total = u64::try_from(u128::from(stat.f_blocks))
-        .ok()?
-        .checked_mul(block)?;
-    Some((free, total))
+    Ok(capacity_from_blocks(
+        u128::from(stat.f_frsize),
+        u128::from(stat.f_bavail),
+        u128::from(stat.f_blocks),
+    ))
 }
 
 #[cfg(not(unix))]
-fn filesystem_capacity(_: &std::path::Path) -> Option<(u64, u64)> {
-    None
+fn filesystem_capacity(_: &std::path::Path) -> Result<Option<(u64, u64)>, ()> {
+    Ok(None)
 }
 
-async fn certificate_check(path: Option<&std::path::Path>) -> Check {
+async fn certificate_check(path: Option<&std::path::Path>, worker: Arc<Semaphore>) -> Check {
     let Some(path) = path else {
         return Check::new(
             "certificate",
@@ -323,21 +372,43 @@ async fn certificate_check(path: Option<&std::path::Path>) -> Check {
             "If HTTPS terminates elsewhere, check renewal there. Public certificate trust and expiry cannot be inferred by this local check.",
         );
     };
-    use tokio::io::AsyncReadExt;
-    let result = async {
-        let file = tokio::fs::File::open(path).await.map_err(|_| ())?;
-        let mut bytes = Vec::new();
-        file.take(MAX_CERTIFICATE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|_| ())?;
-        if bytes.len() as u64 > MAX_CERTIFICATE_BYTES {
-            return Err(());
-        }
+    let path = path.to_owned();
+    match blocking_probe(worker, move || {
+        let bytes = read_bounded_certificate(&path)?;
         certificate_metadata(&bytes, time::OffsetDateTime::now_utc().unix_timestamp())
+    })
+    .await
+    {
+        Ok(Ok(check)) => check,
+        _ => Check::unavailable("certificate"),
     }
-    .await;
-    result.unwrap_or_else(|_| Check::unavailable("certificate"))
+}
+
+fn read_bounded_certificate(path: &std::path::Path) -> Result<Vec<u8>, ()> {
+    use std::io::Read;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO/device must not block open before we can inspect its fstat.
+        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = options.open(path).map_err(|_| ())?;
+    // Inspect the opened object, following legitimate certificate-file symlinks.
+    // Never read a pipe, device, directory or a certificate over the size limit.
+    let metadata = file.metadata().map_err(|_| ())?;
+    if !metadata.is_file() || metadata.len() > MAX_CERTIFICATE_BYTES {
+        return Err(());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_CERTIFICATE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| ())?;
+    if bytes.len() as u64 > MAX_CERTIFICATE_BYTES {
+        return Err(());
+    }
+    Ok(bytes)
 }
 
 fn certificate_metadata(pem: &[u8], now: i64) -> Result<Check, ()> {
@@ -412,13 +483,110 @@ mod tests {
             storage_capacity(100 * 1024 * 1024, 10 * 1024 * 1024 * 1024).status,
             "warning"
         );
+        for (free, total) in [(0, 0), (1, 0), (11, 10)] {
+            let check = storage_capacity(free, total);
+            assert_eq!(check.status, "unknown");
+            assert!(check.free_bytes.is_none());
+            assert!(check.total_bytes.is_none());
+        }
+        assert_eq!(capacity_from_blocks(0, 5, 10), None);
+        assert_eq!(capacity_from_blocks(4096, 0, 0), None);
+        assert_eq!(capacity_from_blocks(4096, 11, 10), None);
+        assert_eq!(capacity_from_blocks(u128::MAX, 1, 2), None);
+        assert_eq!(capacity_from_blocks(4096, 5, 10), Some((20480, 40960)));
+    }
+
+    #[tokio::test]
+    async fn timed_out_blocking_worker_retains_its_only_permit_until_it_finishes() {
+        let worker = Arc::new(Semaphore::new(1));
+        let gate = worker.clone();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let probe = tokio::spawn(async move {
+            bounded_for("storage", Duration::from_millis(30), async {
+                let _ = blocking_probe(gate, move || {
+                    let _ = entered.send(());
+                    let _ = wait.recv();
+                })
+                .await;
+                Check::new("storage", "ok", "Finished", "Fixture")
+            })
+            .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), started)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(probe.await.unwrap().status, "unavailable");
+        assert_eq!(worker.available_permits(), 0);
+        // A refresh while the old syscall is still running may not queue another.
+        assert!(
+            blocking_probe(worker.clone(), || panic!("second worker must not run"))
+                .await
+                .is_err()
+        );
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while worker.available_permits() != 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(blocking_probe(worker, || 7).await, Ok(7));
+    }
+
+    #[test]
+    fn certificate_reader_accepts_only_regular_bounded_files() {
+        let path =
+            std::env::temp_dir().join(format!("portal-health-cert-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, b"public certificate fixture").unwrap();
+        assert_eq!(
+            read_bounded_certificate(&path),
+            Ok(b"public certificate fixture".to_vec())
+        );
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(MAX_CERTIFICATE_BYTES + 1).unwrap();
+        drop(file);
+        assert!(read_bounded_certificate(&path).is_err());
+        std::fs::remove_file(path).unwrap();
+        assert!(read_bounded_certificate(&std::env::temp_dir()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn certificate_reader_follows_regular_symlinks_and_rejects_fifo_and_device() {
+        use std::os::unix::{ffi::OsStrExt, fs::symlink};
+        let root =
+            std::env::temp_dir().join(format!("portal-health-cert-types-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let certificate = root.join("leaf.pem");
+        let link = root.join("current.pem");
+        let fifo = root.join("not-a-certificate.pipe");
+        std::fs::write(&certificate, b"public certificate fixture").unwrap();
+        symlink(&certificate, &link).unwrap();
+        assert_eq!(
+            read_bounded_certificate(&link),
+            Ok(b"public certificate fixture".to_vec())
+        );
+        let c_fifo = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: c_fifo is a valid NUL-terminated path in this test's new directory.
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(read_bounded_certificate(&fifo).is_err());
+        assert!(read_bounded_certificate(std::path::Path::new("/dev/null")).is_err());
+        std::fs::remove_file(fifo).unwrap();
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_file(certificate).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[tokio::test]
     async fn database_and_certificate_failures_are_independent_and_sanitized() {
         let database = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        let (database, certificate) =
-            tokio::join!(database_check(&database), certificate_check(None));
+        let (database, certificate) = tokio::join!(
+            database_check(&database),
+            certificate_check(None, Arc::new(Semaphore::new(1)))
+        );
         assert_eq!(database.status, "unavailable");
         assert_eq!(certificate.status, "not_configured");
         let serialized = serde_json::to_string(&vec![database, certificate]).unwrap();
@@ -502,6 +670,8 @@ mod tests {
         database.close().await;
         let diagnostics = Arc::new(Diagnostics {
             certificate_path: Some("/private/fixture/never-serialize.pem".into()),
+            storage_worker: Arc::new(Semaphore::new(1)),
+            certificate_worker: Arc::new(Semaphore::new(1)),
             cache: Mutex::new(None),
         });
         for role in [None, Some("client"), Some("unsupported")] {

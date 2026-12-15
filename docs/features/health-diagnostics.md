@@ -4,12 +4,14 @@ Open **Health** in the administrator workspace and select **Refresh checks**. Ow
 
 Each component has a separate four-second deadline, so one unavailable service does not hide the other results:
 
+Filesystem and certificate work each hold a single worker permit until the underlying operation actually finishes. If a slow filesystem call outlives its response deadline, subsequent refreshes report it unavailable instead of starting more workers. Certificate reads accept only regular files of at most 256 KiB; Unix nonblocking opens reject FIFOs and devices before reading, while normal symlinks to regular certificate files remain supported.
+
 | Component | What the check establishes | Limits |
 | --- | --- | --- |
 | RouterOS | A resource read using the existing HTTPS client succeeded with certificate and hostname verification. | Other REST permissions, writes, VPN reachability and certificate expiry are not tested. A failed request does not identify a particular TLS or network cause. |
 | Session storage | The configured Redis service returned `PONG`; probe duration is shown. | This is not a persistence or restore test. Redis credentials and connection strings are never returned. |
 | Database | SQLite responds and the applied migration versions, success flags and checksums match this build's embedded migrations. | This is not an integrity scan, write test or backup verification. Diagnostics do not run migrations or repairs. |
-| Data filesystem | On Unix container hosts, the filesystem containing the main database reports free and total capacity. | Capacity is filesystem-wide, not a quota, write test or proof that an update will fit. In-memory databases and unsupported hosts cannot provide this reading. Low space means less than 64 MiB free or less than 5% of capacity. Nothing is deleted. |
+| Data filesystem | On Unix container hosts, the filesystem containing the main database reports free and total capacity. | Capacity is filesystem-wide, not a quota, write test or proof that an update will fit. In-memory databases, unsupported hosts and inconsistent capacity values report unknown. Low space means less than 64 MiB free or less than 5% of capacity. Nothing is deleted. |
 | Portal certificate | The first certificate in `TLS_CERT_FILE` was parsed and its validity period checked. Expiry within 30 days produces a warning. | The private-key file is never opened. This does not revalidate the hostname, public trust, full chain, key matching or certificate actually served by an existing listener or proxy. If TLS terminates elsewhere, renewal must be checked there. |
 
 Every result includes a plain-language next step. Responses contain fixed diagnostic text and limited numeric metadata, never raw errors, environment values, filesystem paths, credentials, certificate contents or private keys. Checks do not alter router settings, certificates, database content or container configuration.
