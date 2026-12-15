@@ -60,6 +60,7 @@ async fn fixture() -> (Router, SqlitePool, Arc<Mutex<()>>) {
         routeros_setup_lock: Arc::new(Mutex::new(())),
         readiness: Arc::new(Mutex::new(None)),
         telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
+        api_access: Arc::new(crate::management_api::ApiAccess::default()),
         dummy_password_hash: hash,
     };
     let lock = state.account_lifecycle_lock.clone();

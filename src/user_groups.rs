@@ -418,7 +418,7 @@ async fn audit(
         return Err(unavailable());
     };
     sqlx::query("INSERT INTO portal_audit_event(actor,actor_role,action,target,outcome,metadata) VALUES(?,?,?,?,'success',?)")
-        .bind(actor).bind(role).bind(action).bind(target).bind(metadata)
+        .bind(&actor).bind(if management_api::api_actor(&actor) { "api" } else { role.as_str() }).bind(action).bind(target).bind(metadata)
         .execute(&mut **transaction).await.map_err(|_| unavailable())?;
     sqlx::query("DELETE FROM portal_audit_event WHERE id NOT IN (SELECT id FROM portal_audit_event ORDER BY id DESC LIMIT 10000)")
         .execute(&mut **transaction).await.map_err(|_| unavailable())?;

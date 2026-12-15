@@ -47,6 +47,7 @@ pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
 mod health_diagnostics;
+mod management_api;
 mod owner_security;
 mod process_security;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -88,6 +89,7 @@ struct AppState {
     routeros_setup_lock: Arc<Mutex<()>>,
     readiness: Arc<Mutex<Option<(Instant, ReadinessResponse)>>>,
     telegram: Arc<telegram_notifications::Notifications>,
+    api_access: Arc<management_api::ApiAccess>,
     dummy_password_hash: String,
 }
 
@@ -925,50 +927,15 @@ where
         .route("/api/setup", get(setup_status).post(setup_owner))
         .route("/api/session", get(current_session).post(create_session).delete(delete_session))
         .route("/api/csrf", get(csrf_token))
-        .route("/api/routeros/inventory", get(routeros_inventory))
-        .route("/api/audit-history", get(audit_history))
-        .route("/api/audit-history/export.csv", get(audit_history::export))
-        .route("/api/usage", get(usage::history))
-        .route("/api/connection-history", get(connection_history::history))
-        .route("/api/access-policies", get(access_policies::list).post(access_policies::create))
-        .route("/api/access-policies/{id}", put(access_policies::update).delete(access_policies::remove))
-        .route(
-            "/api/routeros/openvpn/setup",
-            get(openvpn_setup_status).post(openvpn_setup_preview),
-        )
-        .route("/api/routeros/openvpn/setup/apply", post(openvpn_setup_apply))
-        .route("/api/me/vpn-status", get(client_vpn_status))
-        .route("/api/me/onboarding", get(client_onboarding::metadata))
-        .route("/api/me/profile", get(download_client_profile).post(download_ready_import_profile))
-        .route("/api/me/devices", get(client_devices))
-        .route(
-            "/api/me/devices/{device_id}/profile",
-            get(download_device_profile),
-        )
-        .route(
-            "/api/vpn-users/{username}/devices",
-            get(owner_vpn_user_devices).post(create_vpn_device),
-        )
-        .route(
-            "/api/vpn-users/{username}/devices/{device_id}",
-            delete(revoke_vpn_device),
-        )
-        .route("/api/vpn-users/bulk/preview", post(bulk_users::preview))
-        .route("/api/vpn-users", post(create_vpn_user))
-        .route("/api/vpn-users/{username}", patch(edit_vpn_user_profile).delete(delete_vpn_user))
-        .route("/api/vpn-users/{username}/disconnect", post(account_expiry::disconnect_user))
-        .route("/api/vpn-users/{username}/expiry", patch(account_expiry::set_expiry))
-        .route("/api/vpn-users/{username}/state", patch(set_vpn_user_state))
-        .route("/api/vpn-users/{username}/password", put(change_vpn_user_password))
+        .merge(operational_routes())
         .merge(owner_security::routes())
-        .merge(health_diagnostics::routes())
-        .merge(user_groups::routes())
-        .merge(telegram_notifications::routes())
         .merge(admin_roles::routes())
+        .merge(management_api::owner_routes())
         .fallback_service(ServeDir::new("static").append_index_html_on_directories(true))
         .layer(axum::middleware::from_fn_with_state(state.clone(), owner_security::gate))
-        .with_state(state)
+        .with_state(state.clone())
         .layer(session_layer)
+        .merge(management_api::versioned_routes(state))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(TraceLayer::new_for_http().make_span_with(process_security::request_span))
         .layer(axum::middleware::map_response(|mut response: Response| async move {
@@ -984,6 +951,72 @@ where
             ));
             response
         }))
+}
+
+fn operational_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/routeros/inventory", get(routeros_inventory))
+        .route("/api/audit-history", get(audit_history))
+        .route("/api/audit-history/export.csv", get(audit_history::export))
+        .route("/api/usage", get(usage::history))
+        .route("/api/connection-history", get(connection_history::history))
+        .route(
+            "/api/access-policies",
+            get(access_policies::list).post(access_policies::create),
+        )
+        .route(
+            "/api/access-policies/{id}",
+            put(access_policies::update).delete(access_policies::remove),
+        )
+        .route(
+            "/api/routeros/openvpn/setup",
+            get(openvpn_setup_status).post(openvpn_setup_preview),
+        )
+        .route(
+            "/api/routeros/openvpn/setup/apply",
+            post(openvpn_setup_apply),
+        )
+        .route("/api/me/vpn-status", get(client_vpn_status))
+        .route("/api/me/onboarding", get(client_onboarding::metadata))
+        .route(
+            "/api/me/profile",
+            get(download_client_profile).post(download_ready_import_profile),
+        )
+        .route("/api/me/devices", get(client_devices))
+        .route(
+            "/api/me/devices/{device_id}/profile",
+            get(download_device_profile),
+        )
+        .route(
+            "/api/vpn-users/{username}/devices",
+            get(owner_vpn_user_devices).post(create_vpn_device),
+        )
+        .route(
+            "/api/vpn-users/{username}/devices/{device_id}",
+            delete(revoke_vpn_device),
+        )
+        .route("/api/vpn-users/bulk/preview", post(bulk_users::preview))
+        .route("/api/vpn-users", post(create_vpn_user))
+        .route(
+            "/api/vpn-users/{username}",
+            patch(edit_vpn_user_profile).delete(delete_vpn_user),
+        )
+        .route(
+            "/api/vpn-users/{username}/disconnect",
+            post(account_expiry::disconnect_user),
+        )
+        .route(
+            "/api/vpn-users/{username}/expiry",
+            patch(account_expiry::set_expiry),
+        )
+        .route("/api/vpn-users/{username}/state", patch(set_vpn_user_state))
+        .route(
+            "/api/vpn-users/{username}/password",
+            put(change_vpn_user_password),
+        )
+        .merge(health_diagnostics::routes())
+        .merge(user_groups::routes())
+        .merge(telegram_notifications::routes())
 }
 
 async fn healthz() -> impl IntoResponse {
@@ -3948,7 +3981,9 @@ async fn record_audit_event(
         tracing::error!("audit event rejected because actor was empty after sanitization");
         return Err(());
     };
-    let actor_role = if matches!(actor_role, "owner" | "operator" | "viewer" | "client") {
+    let actor_role = if management_api::api_actor(&actor) {
+        "api"
+    } else if matches!(actor_role, "owner" | "operator" | "viewer" | "client") {
         actor_role
     } else {
         "unknown"
@@ -4487,6 +4522,7 @@ async fn build_state(
         routeros_setup_lock: Arc::new(Mutex::new(())),
         readiness: Arc::new(Mutex::new(None)),
         telegram: Arc::new(telegram_notifications::Notifications::from_env()),
+        api_access: Arc::new(crate::management_api::ApiAccess::default()),
         dummy_password_hash,
     })
 }
@@ -7131,6 +7167,7 @@ mod tests {
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
             telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
+            api_access: Arc::new(crate::management_api::ApiAccess::default()),
             dummy_password_hash,
         };
         (app(state, MemoryStore::default()), database)
@@ -9169,6 +9206,7 @@ mod tests {
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
             telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
+            api_access: Arc::new(crate::management_api::ApiAccess::default()),
             dummy_password_hash: test_credential(),
         };
         let app = app(state, MemoryStore::default());
@@ -9259,6 +9297,7 @@ mod tests {
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
             telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
+            api_access: Arc::new(crate::management_api::ApiAccess::default()),
             dummy_password_hash: hash_password(Zeroizing::new(test_credential()))
                 .await
                 .unwrap(),
@@ -11923,6 +11962,7 @@ mod tests {
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
             telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
+            api_access: Arc::new(crate::management_api::ApiAccess::default()),
             dummy_password_hash: String::new(),
         }
     }

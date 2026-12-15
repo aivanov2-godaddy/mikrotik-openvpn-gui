@@ -281,6 +281,17 @@ pub(crate) async fn retire_session(state: &AppState, session: &Session) -> ApiRe
     Ok(())
 }
 
+pub(super) async fn require_current_owner(state: &AppState, session: &Session) -> ApiResult<()> {
+    require_owner(session).await?;
+    if !valid_owner_session(&state.database, session).await? {
+        return Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn recent(session: &Session) -> ApiResult<()> {
     require_owner(session).await?;
     let timestamp = session
@@ -942,6 +953,7 @@ mod tests {
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
             telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
+            api_access: Arc::new(crate::management_api::ApiAccess::default()),
             dummy_password_hash: hash,
         };
         let app = app(state, MemoryStore::default());
@@ -1325,6 +1337,7 @@ mod tests {
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
             telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
+            api_access: Arc::new(crate::management_api::ApiAccess::default()),
             dummy_password_hash: String::new(),
         };
         let session = Session::new(None, Arc::new(MemoryStore::default()), None);
