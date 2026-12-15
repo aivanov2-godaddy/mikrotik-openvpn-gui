@@ -156,6 +156,7 @@
     if (!owner() && dialog.open) dialog.close();
     if (!owner()) clearSecrets();
     signinOptions.hidden = !!currentRole || $("#signin-form").hidden;
+    if (signinOptions.hidden) signinOptions.open = false;
     $("#owner-passkey-signin").hidden = !passkeysConfigured || !window.PublicKeyCredential || !window.isSecureContext;
   }
   new MutationObserver(lifecycle).observe(document.body, { attributes: true, attributeFilter: ["class"], subtree: false });

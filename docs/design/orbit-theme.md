@@ -43,20 +43,24 @@ Mobile user tables become cards with visible Edit actions.
 
 - Orbit caps drawing at 30 frames per second, device pixel ratio at 2, total canvas area at four million pixels,
   and each axis at 4096 pixels or the lower hardware limit. Sustained slow animation
-  callbacks reduce only the decorative canvas resolution; paused/reduced-motion
-  stills restore the bounded full resolution. These are resource limits, not GPU benchmarks.
-- Pause and operating-system reduced-motion settings stop decorative animation.
+  callbacks reduce only the decorative canvas resolution while motion continues.
+  These are resource limits, not GPU benchmarks.
+- Motion is always enabled on landing, client and owner screens. There is no pause
+  control; previous saved pause settings and device reduced-motion preferences do
+  not stop decorative animation.
 - The WebGL render loop stops while the document is hidden.
-- Unsupported WebGL and context loss retain a static CSS background.
-- Browser preferences tolerate blocked storage and synchronize across tabs.
+- Unsupported WebGL and context loss retain the CSS fallback and moving nebula.
+- Animation needs no browser storage.
 
 ## Verification
 
 The Node preference/controller tests cover migration from saved Default, invalid preferences, blocked
-storage, missing WebGL, pause/resume, document visibility and reduced motion.
+storage, missing WebGL, document visibility and always-on motion despite saved
+pause/device preferences.
 Real Chrome captures covered desktop sign in, client and owner views, tablet Stats,
-mobile user cards. The previous optional-theme preview also covered Default mobile. A timed browser capture showed changing
-screenshots while running and identical screenshots across two paused samples.
+mobile user cards. The previous optional-theme preview also covered Default mobile.
+Current timed captures of landing, owner and client screens used reduced-motion
+plus a saved paused preference: the control was absent and successive WebGL frames changed.
 No page errors were captured in those scenarios. Physical mobile devices and GPU
 performance have not been benchmarked. The local preview does not deploy production; releases use the normal audited image workflow.
 

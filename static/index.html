@@ -109,10 +109,13 @@
             <button type="submit"><span>Set up owner account</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h12M10 4.5l5.5 5.5-5.5 5.5"/></svg></button>
           </form>
 
-          <div class="owner-signin-options" id="owner-signin-options" hidden>
+          <details class="owner-signin-options" id="owner-signin-options" hidden>
+            <summary>Need help?</summary>
+            <div class="owner-signin-help-actions">
             <button type="button" class="secondary-button" id="owner-passkey-signin" hidden>Sign in with owner passkey</button>
             <details><summary>Use an owner recovery code</summary><form id="owner-recovery-login"><p>Enter your owner email above, then one saved recovery code.</p><label for="owner-recovery-input">Recovery code</label><input id="owner-recovery-input" name="code" type="password" autocomplete="one-time-code" minlength="32" maxlength="40" required><button class="secondary-button" type="submit">Use recovery code</button></form></details>
-          </div>
+            </div>
+          </details>
           <p class="setup-status" id="setup-status" role="status">Checking portal status…</p>
         </section>
 
