@@ -1,6 +1,7 @@
 import copy
 import datetime as dt
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -87,6 +88,34 @@ class ReleaseGateTests(unittest.TestCase):
         self.report["Metadata"]["ImageConfig"]["config"]["User"] = "root"
         with self.assertRaisesRegex(ValueError, "identity"):
             self.evaluate()
+
+    def test_source_package_assessment_requires_absent_development_packages(self):
+        for package in ("dpkg-dev", "libdpkg-perl"):
+            with self.subTest(package=package):
+                original = copy.deepcopy(self.report)
+                self.report["Results"][0]["Packages"].append({"Name": package})
+                with self.assertRaisesRegex(ValueError, "prerequisites"):
+                    self.evaluate()
+                self.report = original
+
+    def test_dpkg_source_assessment_is_exact_and_keeps_raw_high_visible(self):
+        assessments = json.loads(Path(__file__).with_name("exceptions.json").read_text())
+        assessment = next(item for item in assessments if item["id"] == "CVE-2026-91094")
+        finding = {"VulnerabilityID": "CVE-2026-91094", "PkgName": "dpkg", "InstalledVersion": "1.21.23", "Severity": "HIGH"}
+        self.report["Results"][0]["Packages"].append({"Name": "dpkg", "Version": "1.21.23"})
+        self.report["Results"][0]["Vulnerabilities"].append(finding)
+        result = self.evaluate([assessment])
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["occurrences"], {"HIGH": 1})
+        self.assertEqual(result["accepted"][0]["status"], "not_affected")
+        for field, value in (("PkgName", "other-package"), ("InstalledVersion", "1.21.24"), ("VulnerabilityID", "CVE-unreviewed")):
+            with self.subTest(field=field):
+                original = finding[field]
+                finding[field] = value
+                self.assertFalse(self.evaluate([assessment])["passed"])
+                finding[field] = original
+        self.report["Metadata"]["OS"]["Name"] = "12.16"
+        self.assertFalse(self.evaluate([assessment])["passed"])
 
     def test_medium_remains_visible_without_blocking(self):
         finding = copy.deepcopy(self.finding)

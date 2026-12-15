@@ -11,6 +11,9 @@ pub(super) fn validate(query: &AuditHistoryQuery) -> ApiResult<()> {
             && !matches!(
                 a,
                 "create_administrator"
+                    | "create_api_token"
+                    | "revoke_api_token"
+                    | "api_request"
                     | "create_user_group"
                     | "rename_user_group"
                     | "delete_user_group"

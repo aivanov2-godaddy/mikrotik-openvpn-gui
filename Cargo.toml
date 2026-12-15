@@ -29,6 +29,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 thiserror = "2"
 time = "0.3"
 tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs", "trace"] }
 tower-sessions = "0.15.0"
 tower-sessions-redis-store = "0.17.0"
@@ -42,5 +43,4 @@ webauthn-rs = { version = "0.6.3", default-features = false, features = ["danger
 [dev-dependencies]
 http-body = "1.1.0"
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
-tower = { version = "0.5", features = ["util"] }
 webauthn-authenticator-rs = { version = "0.6.3", default-features = false, features = ["softpasskey"] }

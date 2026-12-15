@@ -1,0 +1,5166 @@
+{
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "info": {
+    "title": "MikroTik OpenVPN Portal Management API",
+    "version": "1.0.0",
+    "description": "Owner-issued scoped bearer automation. This public schema contains no operator configuration. Versioned routes are bearer-only and do not mint browser sessions. See docs/features/management-api.md for lifecycle and observation limits. Operational requests have a 60-second deadline covering queueing, body reading and execution. A 504 api_operation_timed_out result can leave a RouterOS write uncertain; read current state before retrying."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "The installed portal HTTPS origin; configure your client base URL."
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Owner token management"
+    },
+    {
+      "name": "access-policies"
+    },
+    {
+      "name": "audit-history"
+    },
+    {
+      "name": "connection-history"
+    },
+    {
+      "name": "health-diagnostics"
+    },
+    {
+      "name": "info"
+    },
+    {
+      "name": "notifications"
+    },
+    {
+      "name": "routeros"
+    },
+    {
+      "name": "usage"
+    },
+    {
+      "name": "user-groups"
+    },
+    {
+      "name": "vpn-user-metadata"
+    },
+    {
+      "name": "vpn-users"
+    }
+  ],
+  "paths": {
+    "/api/v1/info": {
+      "get": {
+        "operationId": "get_info",
+        "summary": "Inspect this API credential",
+        "tags": [
+          "info"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "description": "Requires any valid bearer token; grants no additional scope."
+      }
+    },
+    "/api/v1/vpn-users": {
+      "get": {
+        "operationId": "get_vpn-users",
+        "summary": "List the current RouterOS VPN users",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnUsers"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:read"
+        ],
+        "description": "Alias of the inventory VPN-user list. User records do not include immutable account_id; use metadata with groups:read for that."
+      },
+      "post": {
+        "operationId": "post_vpn-users",
+        "summary": "Create a portal-managed VPN account",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "description": "Creates matching portal and RouterOS credentials and verifies RouterOS readback. An uncertain result requires reconciliation before retry.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVpnUser"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/routeros/inventory": {
+      "get": {
+        "operationId": "get_routeros_inventory",
+        "summary": "Read router, listener, users and active-session inventory",
+        "tags": [
+          "routeros"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inventory"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:read"
+        ]
+      }
+    },
+    "/api/v1/vpn-users/{username}": {
+      "patch": {
+        "operationId": "patch_vpn-users_username",
+        "summary": "Assign an existing PPP profile or access policy",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/AccountId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileAssignment"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_vpn-users_username",
+        "summary": "Delete and verify revocation of a managed account",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/AccountId"
+          }
+        ]
+      }
+    },
+    "/api/v1/vpn-users/{username}/state": {
+      "patch": {
+        "operationId": "patch_vpn-users_username_state",
+        "summary": "Suspend or activate an account",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/AccountId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserState"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vpn-users/{username}/expiry": {
+      "patch": {
+        "operationId": "patch_vpn-users_username_expiry",
+        "summary": "Set or clear account expiry",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/AccountId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserExpiry"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vpn-users/{username}/disconnect": {
+      "post": {
+        "operationId": "post_vpn-users_username_disconnect",
+        "summary": "Disconnect current OpenVPN tunnels",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/AccountId"
+          }
+        ]
+      }
+    },
+    "/api/v1/vpn-users/{username}/password": {
+      "put": {
+        "operationId": "put_vpn-users_username_password",
+        "summary": "Change and verify a VPN user password",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:password"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/AccountId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePassword"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vpn-users/bulk/preview": {
+      "post": {
+        "operationId": "post_vpn-users_bulk_preview",
+        "summary": "Validate a reviewed batch without applying it",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "users:write"
+        ],
+        "description": "1–25 rows. Import requires each row email/password; other actions use username only. profile is used only for profile action and expires_at only for expiry. No bulk Apply route exists; execute verified single-user operations separately.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkPreviewRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vpn-users/{username}/devices": {
+      "get": {
+        "operationId": "get_vpn-users_username_devices",
+        "summary": "Read optional per-device certificate capability and records",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "devices:read"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_vpn-users_username_devices",
+        "summary": "Issue or reconcile an optional device certificate",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceMutation"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Successful replay/reconciliation of the same operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "devices:write"
+        ],
+        "description": "Fails closed unless certificate issuance, vault and RouterOS CRL capabilities are available. Does not export a credential-bearing profile.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/Idempotency"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDevice"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vpn-users/{username}/devices/{device_id}": {
+      "delete": {
+        "operationId": "delete_vpn-users_username_devices_device_id",
+        "summary": "Revoke an optional device certificate",
+        "tags": [
+          "vpn-users"
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "devices:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          },
+          {
+            "$ref": "#/components/parameters/DeviceId"
+          }
+        ]
+      }
+    },
+    "/api/v1/access-policies": {
+      "get": {
+        "operationId": "get_access-policies",
+        "summary": "Read reusable portal-owned access policies",
+        "tags": [
+          "access-policies"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "policies:read"
+        ]
+      },
+      "post": {
+        "operationId": "post_access-policies",
+        "summary": "Create and verify a portal-owned PPP policy",
+        "tags": [
+          "access-policies"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "policies:write"
+        ],
+        "description": "Creates a separate portal-owned PPP profile from a reviewed existing base. Does not silently assign it to users.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-policies/{id}": {
+      "put": {
+        "operationId": "put_access-policies_id",
+        "summary": "Update a portal-owned policy",
+        "tags": [
+          "access-policies"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "policies:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_access-policies_id",
+        "summary": "Remove an unused portal-owned policy",
+        "tags": [
+          "access-policies"
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "policies:write"
+        ],
+        "description": "Rejects policies used by PPP users or PPP-server defaults, and uncertain ownership/usage.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ]
+      }
+    },
+    "/api/v1/user-groups": {
+      "get": {
+        "operationId": "get_user-groups",
+        "summary": "Read organizational groups",
+        "tags": [
+          "user-groups"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Groups"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "groups:read"
+        ]
+      },
+      "post": {
+        "operationId": "post_user-groups",
+        "summary": "Create an organizational group",
+        "tags": [
+          "user-groups"
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "groups:write"
+        ],
+        "description": "At most 100 groups. One optional primary group per account. No RouterOS change.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGroup"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/user-groups/{id}": {
+      "put": {
+        "operationId": "put_user-groups_id",
+        "summary": "Rename a group with an expected revision",
+        "tags": [
+          "user-groups"
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "groups:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGroup"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_user-groups_id",
+        "summary": "Delete a group while preserving users and notes",
+        "tags": [
+          "user-groups"
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "groups:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteGroup"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vpn-user-metadata": {
+      "get": {
+        "operationId": "get_vpn-user-metadata",
+        "summary": "Search and page account-bound groups and notes",
+        "tags": [
+          "vpn-user-metadata"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "groups:read"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Literal contains over username/email/group/notes; ASCII case-insensitive, % and _ remain literal."
+          },
+          {
+            "name": "group_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Group ID or ungrouped; empty means all."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,27}$",
+              "description": "Canonical ASCII VPN username. Percent-encoded path segments are not supported."
+            },
+            "description": "next_after from the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/vpn-user-metadata/{username}": {
+      "get": {
+        "operationId": "get_vpn-user-metadata_username",
+        "summary": "Read current immutable account identity, group and notes",
+        "tags": [
+          "vpn-user-metadata"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMetadata"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "groups:read"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_vpn-user-metadata_username",
+        "summary": "Update account-bound notes and membership",
+        "tags": [
+          "vpn-user-metadata"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMetadata"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "groups:write"
+        ],
+        "description": "Requires expected_account_id and expected_revision. Recreated usernames do not inherit metadata; stale revisions fail.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Username"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMetadata"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/usage": {
+      "get": {
+        "operationId": "get_usage",
+        "summary": "Read measured account traffic totals",
+        "tags": [
+          "usage"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "stats:read"
+        ],
+        "description": "30-second sampled observations, not billing-grade usage. Read coverage_note; excludes gaps, resets and ambiguous intervals.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                7,
+                30,
+                90
+              ],
+              "default": 30
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "month"
+              ]
+            },
+            "description": "Current UTC calendar month; takes precedence over days."
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,27}$",
+              "description": "Canonical ASCII VPN username. Percent-encoded path segments are not supported."
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/connection-history": {
+      "get": {
+        "operationId": "get_connection-history",
+        "summary": "Read observed connection segments",
+        "tags": [
+          "connection-history"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connections"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "stats:read"
+        ],
+        "description": "Retains up to 180 days or latest 20,000 observations. Sessions between polls may be missed; uncertain endings are labeled.",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,27}$",
+              "description": "Canonical ASCII VPN username. Percent-encoded path segments are not supported."
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "ended",
+                "uncertain"
+              ]
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1,
+                7,
+                30,
+                90,
+                180
+              ],
+              "default": 30
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/audit-history": {
+      "get": {
+        "operationId": "get_audit-history",
+        "summary": "Read filtered portal audit events",
+        "tags": [
+          "audit-history"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "history:read"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 50
+            },
+            "description": "Clamped to 1–100 for JSON pagination."
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact supported action code; not a free-text search."
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "failure",
+                "rate_limited"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "description": "Exact actor or target."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive UTC date."
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive UTC date; cannot precede from."
+          }
+        ]
+      }
+    },
+    "/api/v1/audit-history/export.csv": {
+      "get": {
+        "operationId": "get_audit-history_export_csv",
+        "summary": "Export retained matching audit events as CSV",
+        "tags": [
+          "audit-history"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "history:export"
+        ],
+        "description": "Up to 10,000 retained events. Ignores limit and before; cells are quoted and spreadsheet formulas neutralized.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 50
+            },
+            "description": "Clamped to 1–100 for JSON pagination."
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact supported action code; not a free-text search."
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "failure",
+                "rate_limited"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "description": "Exact actor or target."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive UTC date."
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive UTC date; cannot precede from."
+          }
+        ]
+      }
+    },
+    "/api/v1/health-diagnostics": {
+      "get": {
+        "operationId": "get_health-diagnostics",
+        "summary": "Read sanitized independent component health",
+        "tags": [
+          "health-diagnostics"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "health:read"
+        ],
+        "description": "Read-only results cached 15 seconds. Reachability is not a restore, write, permission-minimum or VPN throughput test."
+      }
+    },
+    "/api/v1/routeros/openvpn/setup": {
+      "get": {
+        "operationId": "get_routeros_openvpn_setup",
+        "summary": "Preview configured portal-owned OpenVPN setup",
+        "tags": [
+          "routeros"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "router:setup:read"
+        ],
+        "description": "Read-only preview from private deployment settings; POST has no configuration body. Review actions, conflicts and plan_id."
+      },
+      "post": {
+        "operationId": "post_routeros_openvpn_setup",
+        "summary": "Preview configured portal-owned OpenVPN setup",
+        "tags": [
+          "routeros"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "router:setup:read"
+        ],
+        "description": "Read-only preview from private deployment settings; POST has no configuration body. Review actions, conflicts and plan_id."
+      }
+    },
+    "/api/v1/routeros/openvpn/setup/apply": {
+      "post": {
+        "operationId": "post_routeros_openvpn_setup_apply",
+        "summary": "Apply an explicitly reviewed OpenVPN setup plan",
+        "tags": [
+          "routeros"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "router:setup:write"
+        ],
+        "description": "Requires current reviewed plan_id. Only portal-owned listener/pool/PPP profile. Does not change firewall, routing, certificates or RouterOS management users.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupApply"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram": {
+      "get": {
+        "operationId": "get_notifications_telegram",
+        "summary": "Read Telegram preferences and delivery status",
+        "tags": [
+          "notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "telegram:read"
+        ]
+      },
+      "put": {
+        "operationId": "put_notifications_telegram",
+        "summary": "Update alert rules for the existing saved recipient",
+        "tags": [
+          "notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "telegram:write"
+        ],
+        "description": "Recipient pairing is owner-browser-only. No recipient_pairing_id, bot token or new chat ID may be supplied. Read and preserve revision; notifications need an already paired recipient and file-backed bot token. A non-null recipient_pairing_id is rejected with api_telegram_pairing_browser_only; pairing is restricted to the owner browser.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/test": {
+      "post": {
+        "operationId": "post_notifications_telegram_test",
+        "summary": "Send an explicit test to the saved private recipient",
+        "tags": [
+          "notifications"
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/OperationTimedOut"
+          }
+        },
+        "x-required-scopes": [
+          "telegram:test"
+        ],
+        "description": "Sends an actual Telegram message. Existing 60-second test cooldown and Telegram delivery backoff still apply; does not configure or pair a recipient."
+      }
+    },
+    "/api/owner/api-tokens": {
+      "get": {
+        "operationId": "get_api_owner_api-tokens",
+        "summary": "List owner API credentials and scope catalog",
+        "tags": [
+          "Owner token management"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "security": [
+          {
+            "OwnerSession": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_api_owner_api-tokens",
+        "summary": "Create a scoped, expiring credential once",
+        "tags": [
+          "Owner token management"
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "description": "Owner browser session, recent password confirmation and CSRF required. Maximum 20 active credentials and 100 retained records; expires_in_days is 1–365. No wildcard/default scopes.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateToken"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OwnerSession": []
+          }
+        ]
+      }
+    },
+    "/api/owner/api-tokens/{id}": {
+      "delete": {
+        "operationId": "delete_api_owner_api-tokens_id",
+        "summary": "Revoke a credential",
+        "tags": [
+          "Owner token management"
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "415": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "description": "Owner browser session, recent password confirmation and CSRF required. Existing revoked IDs are idempotent; unknown ID returns 404. Waits for active API operations before recording revocation; queued/subsequent requests recheck durable state.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "security": [
+          {
+            "OwnerSession": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque owner-issued secret",
+        "description": "Authorization: Bearer <secret>. No cookie or query-string credential fallback."
+      },
+      "OwnerSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-vpn-session",
+        "description": "Existing owner browser session. Creation/revocation also require recent authentication and x-csrf-token."
+      }
+    },
+    "parameters": {
+      "Username": {
+        "name": "username",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,27}$",
+          "description": "Canonical ASCII VPN username. Percent-encoded path segments are not supported."
+        }
+      },
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "DeviceId": {
+        "name": "device_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "AccountId": {
+        "name": "X-VPN-Account-Id",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Recommended optimistic identity guard. Obtain account_id from VPN user metadata and stop on bulk_target_changed."
+      },
+      "Csrf": {
+        "name": "x-csrf-token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Current owner browser session CSRF token. Not used by bearer endpoints."
+      },
+      "Idempotency": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,128}$"
+        },
+        "description": "Reuse this same key and device_name when reconciling this account-bound issuance. Do not retry as a different device."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Scope": {
+        "type": "string",
+        "enum": [
+          "users:read",
+          "users:write",
+          "users:password",
+          "devices:read",
+          "devices:write",
+          "policies:read",
+          "policies:write",
+          "groups:read",
+          "groups:write",
+          "stats:read",
+          "history:read",
+          "history:export",
+          "health:read",
+          "router:setup:read",
+          "router:setup:write",
+          "telegram:read",
+          "telegram:write",
+          "telegram:test"
+        ]
+      },
+      "TokenEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Public identification prefix, not an authentication secret."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            }
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC Unix seconds."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC Unix seconds."
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "scopes",
+          "created_at",
+          "expires_at",
+          "last_used_at",
+          "revoked_at",
+          "request_count"
+        ]
+      },
+      "CreateToken": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Trimmed; no control characters."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "expires_in_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "required": [
+          "name",
+          "scopes",
+          "expires_in_days"
+        ],
+        "additionalProperties": false
+      },
+      "CreatedToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Returned once. Treat the entire string as a bearer secret; it cannot be retrieved again."
+          },
+          "entry": {
+            "$ref": "#/components/schemas/TokenEntry"
+          }
+        },
+        "required": [
+          "token",
+          "entry"
+        ]
+      },
+      "TokenList": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenEntry"
+            }
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Scope"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "description"
+              ]
+            }
+          },
+          "base_path": {
+            "type": "string",
+            "const": "/api/v1"
+          },
+          "rate_limit_per_minute": {
+            "type": "integer",
+            "const": 120
+          },
+          "max_active_tokens": {
+            "type": "integer",
+            "const": 20
+          },
+          "max_expires_in_days": {
+            "type": "integer",
+            "const": 365
+          }
+        },
+        "required": [
+          "tokens",
+          "scopes",
+          "base_path",
+          "rate_limit_per_minute",
+          "max_active_tokens",
+          "max_expires_in_days"
+        ]
+      },
+      "ApiInfo": {
+        "type": "object",
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "const": "v1"
+          },
+          "token": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Scope"
+                }
+              },
+              "expires_at": {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "prefix",
+              "scopes",
+              "expires_at"
+            ]
+          },
+          "rate_limit_per_minute": {
+            "type": "integer",
+            "const": 120
+          }
+        },
+        "required": [
+          "api_version",
+          "token",
+          "rate_limit_per_minute"
+        ]
+      },
+      "CreateVpnUser": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,27}$",
+            "description": "Canonical ASCII VPN username. Percent-encoded path segments are not supported."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128,
+            "writeOnly": true,
+            "description": "12–128 UTF-8 bytes, without control characters. Prefer 12–127 printable ASCII characters for ready-import compatibility."
+          },
+          "password_confirmation": {
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "username",
+          "email",
+          "password",
+          "password_confirmation"
+        ]
+      },
+      "VpnMutation": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "status"
+        ]
+      },
+      "ProfileAssignment": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "profile"
+        ]
+      },
+      "UserState": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "disconnect_sessions": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "ChangePassword": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 127,
+            "pattern": "^[\\x20-\\x7e]{12,127}$",
+            "writeOnly": true,
+            "description": "Printable ASCII; the literal closing auth-user-pass tag is forbidden."
+          },
+          "password_confirmation": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "disconnect_sessions": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "password",
+          "password_confirmation"
+        ]
+      },
+      "UserExpiry": {
+        "type": "object",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "maximum": 253402300799,
+                "description": "Future UTC Unix seconds; null clears expiry. Clearing does not activate the account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VpnUser": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "managed_by_portal": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "username",
+          "service",
+          "profile",
+          "enabled",
+          "active",
+          "managed_by_portal",
+          "expires_at"
+        ]
+      },
+      "VpnUsers": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VpnUser"
+            }
+          }
+        },
+        "required": [
+          "users"
+        ]
+      },
+      "RouterDevice": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "architecture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uptime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cpu_usage_percent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_used_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wan_tx_bytes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Decimal integer string; preserve exact integer precision."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wan_rx_bytes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Decimal integer string; preserve exact integer precision."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "OpenVpnServer": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tls_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cipher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requires_client_certificate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "portal_ready": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ActiveSession": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uptime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caller_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "encoding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "upload_bytes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Decimal integer string; preserve exact integer precision."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "download_bytes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Decimal integer string; preserve exact integer precision."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Inventory": {
+        "type": "object",
+        "properties": {
+          "router": {
+            "$ref": "#/components/schemas/RouterDevice"
+          },
+          "ovpn_servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenVpnServer"
+            }
+          },
+          "certificate_revocation": {
+            "type": "object",
+            "properties": {
+              "crl_use": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "crl_download": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "crl_http_enabled": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "crl_use",
+              "crl_download",
+              "crl_http_enabled"
+            ],
+            "description": "Observed router CRL configuration, not assurance that per-device revocation has been verified."
+          },
+          "available_profiles": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vpn_users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VpnUser"
+            }
+          },
+          "active_sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveSession"
+            }
+          }
+        },
+        "required": [
+          "router",
+          "ovpn_servers",
+          "certificate_revocation",
+          "available_profiles",
+          "vpn_users",
+          "active_sessions"
+        ]
+      },
+      "Group": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "member_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "member_count"
+        ]
+      },
+      "Groups": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "CreateGroup": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateGroup": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "name",
+          "expected_revision"
+        ],
+        "additionalProperties": false
+      },
+      "DeleteGroup": {
+        "type": "object",
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "additionalProperties": false
+      },
+      "UserMetadata": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "username": {
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "account_id",
+          "username",
+          "group_id",
+          "group_name",
+          "notes",
+          "revision"
+        ]
+      },
+      "MetadataList": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserMetadata"
+            }
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "users",
+          "next_after"
+        ]
+      },
+      "UpdateMetadata": {
+        "type": "object",
+        "properties": {
+          "expected_account_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Plain text; LF and tab allowed, other control characters rejected."
+          }
+        },
+        "required": [
+          "expected_account_id",
+          "expected_revision",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "AccessPolicy": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "base_profile": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "upload_mbps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "download_mbps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "base_profile",
+          "profile_name",
+          "upload_mbps",
+          "download_mbps",
+          "session_minutes",
+          "status"
+        ]
+      },
+      "PolicyList": {
+        "type": "object",
+        "properties": {
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessPolicy"
+            }
+          },
+          "base_profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "routeros_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "policies",
+          "base_profiles",
+          "routeros_available"
+        ]
+      },
+      "PolicyRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "base_profile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "upload_mbps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "download_mbps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10080
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "base_profile"
+        ],
+        "additionalProperties": false
+      },
+      "BulkPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "import",
+              "suspend",
+              "activate",
+              "profile",
+              "expiry"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,27}$",
+                  "description": "Canonical ASCII VPN username. Percent-encoded path segments are not supported."
+                },
+                "email": {
+                  "type": "string",
+                  "format": "email"
+                },
+                "password": {
+                  "type": "string",
+                  "writeOnly": true
+                }
+              },
+              "required": [
+                "username"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 25
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "BulkPreview": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "email": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "account_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "valid": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "username",
+                "email",
+                "account_id",
+                "valid",
+                "error"
+              ]
+            }
+          },
+          "maximum_rows": {
+            "type": "integer",
+            "const": 25
+          }
+        },
+        "required": [
+          "valid",
+          "rows",
+          "maximum_rows"
+        ]
+      },
+      "Device": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "device_name",
+          "status",
+          "created_at",
+          "revoked_at",
+          "profile_available"
+        ]
+      },
+      "DeviceList": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            }
+          },
+          "issuance_available": {
+            "type": "boolean"
+          },
+          "revocation_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username",
+          "devices",
+          "issuance_available",
+          "revocation_available"
+        ]
+      },
+      "CreateDevice": {
+        "type": "object",
+        "properties": {
+          "device_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "At most 64 UTF-8 bytes, no control characters."
+          }
+        },
+        "required": [
+          "device_name"
+        ]
+      },
+      "DeviceMutation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "profile_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "device_name",
+          "status",
+          "profile_available"
+        ]
+      },
+      "UsageUser": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "upload_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          },
+          "download_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          }
+        },
+        "required": [
+          "username",
+          "upload_bytes",
+          "download_bytes"
+        ]
+      },
+      "UsageDaily": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "username": {
+            "type": "string"
+          },
+          "upload_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          },
+          "download_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          }
+        },
+        "required": [
+          "day",
+          "username",
+          "upload_bytes",
+          "download_bytes"
+        ]
+      },
+      "Usage": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageUser"
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageDaily"
+            }
+          },
+          "last_sample_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sampling_interval_seconds": {
+            "type": "integer",
+            "const": 30
+          },
+          "coverage_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "users",
+          "daily",
+          "last_sample_at",
+          "sampling_interval_seconds",
+          "coverage_note"
+        ]
+      },
+      "Connection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          },
+          "source_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assigned_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first_seen_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC Unix seconds."
+          },
+          "last_seen_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC Unix seconds."
+          },
+          "estimated_started_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "router_reported_uptime_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended_observed_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not_observed",
+                  "observation_gap",
+                  "collector_restart",
+                  "session_changed",
+                  "router_restarted",
+                  "account_unbound"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "upload_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          },
+          "download_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          },
+          "measured_intervals": {
+            "type": "integer"
+          },
+          "excluded_intervals": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "first_seen_at",
+          "last_seen_at",
+          "upload_bytes",
+          "download_bytes",
+          "measured_intervals",
+          "excluded_intervals"
+        ]
+      },
+      "Connections": {
+        "type": "object",
+        "properties": {
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            }
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_sample_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_available": {
+            "type": "boolean"
+          },
+          "sampling_interval_seconds": {
+            "type": "integer",
+            "const": 30
+          },
+          "coverage_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "observations",
+          "next_before",
+          "last_sample_at",
+          "collection_available",
+          "sampling_interval_seconds",
+          "coverage_note"
+        ]
+      },
+      "AuditEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "actor_role": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failure",
+              "rate_limited"
+            ]
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A sanitized string; may contain serialized detail rather than a nested object."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "UTC SQLite timestamp, YYYY-MM-DD HH:MM:SS."
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "actor_role",
+          "action",
+          "target",
+          "outcome",
+          "metadata",
+          "created_at"
+        ]
+      },
+      "AuditHistory": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            }
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "events",
+          "next_before"
+        ]
+      },
+      "HealthCheck": {
+        "type": "object",
+        "properties": {
+          "component": {
+            "type": "string",
+            "enum": [
+              "routeros",
+              "redis",
+              "database",
+              "storage",
+              "certificate"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warning",
+              "unavailable",
+              "not_configured",
+              "unknown"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "guidance": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "free_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          },
+          "total_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Decimal integer string; preserve exact integer precision."
+          },
+          "certificate_expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC Unix seconds."
+          }
+        },
+        "required": [
+          "component",
+          "status",
+          "summary",
+          "guidance",
+          "latency_ms"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "checked_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC Unix seconds."
+          },
+          "cache_seconds": {
+            "type": "integer",
+            "const": 15
+          },
+          "read_only": {
+            "type": "boolean",
+            "const": true
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthCheck"
+            }
+          }
+        },
+        "required": [
+          "checked_at",
+          "cache_seconds",
+          "read_only",
+          "checks"
+        ]
+      },
+      "SetupPlan": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "backend_ready": {
+            "type": "boolean"
+          },
+          "applicable": {
+            "type": "boolean"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "configured",
+          "backend_ready",
+          "applicable",
+          "plan_id",
+          "actions",
+          "conflicts",
+          "notes"
+        ]
+      },
+      "SetupApply": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "plan_id"
+        ]
+      },
+      "SetupResult": {
+        "type": "object",
+        "properties": {
+          "backend_ready": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backend_ready",
+          "applied"
+        ]
+      },
+      "TelegramUpdate": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "router_alerts": {
+            "type": "boolean"
+          },
+          "storage_alerts": {
+            "type": "boolean"
+          },
+          "certificate_alerts": {
+            "type": "boolean"
+          },
+          "account_expiry_alerts": {
+            "type": "boolean"
+          },
+          "storage_min_mib": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 4096
+          },
+          "certificate_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          },
+          "account_expiry_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "cooldown_minutes": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 1440
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "router_alerts",
+          "storage_alerts",
+          "certificate_alerts",
+          "account_expiry_alerts",
+          "storage_min_mib",
+          "certificate_days",
+          "account_expiry_days",
+          "cooldown_minutes"
+        ],
+        "additionalProperties": false
+      },
+      "TelegramSettings": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "router_alerts": {
+            "type": "boolean"
+          },
+          "storage_alerts": {
+            "type": "boolean"
+          },
+          "certificate_alerts": {
+            "type": "boolean"
+          },
+          "account_expiry_alerts": {
+            "type": "boolean"
+          },
+          "storage_min_mib": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 4096
+          },
+          "certificate_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          },
+          "account_expiry_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "cooldown_minutes": {
+            "type": "integer",
+            "minimum": 15,
+            "maximum": 1440
+          },
+          "token_configured": {
+            "type": "boolean"
+          },
+          "bot_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipient_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_delivery_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "description": "UTC Unix seconds."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_delivery_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sent",
+                  "retrying",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "router_alerts",
+          "storage_alerts",
+          "certificate_alerts",
+          "account_expiry_alerts",
+          "storage_min_mib",
+          "certificate_days",
+          "account_expiry_days",
+          "cooldown_minutes",
+          "token_configured",
+          "bot_username",
+          "chat_id",
+          "recipient_username",
+          "last_delivery_at",
+          "last_delivery_status",
+          "pending_count"
+        ]
+      }
+    },
+    "responses": {
+      "ApiError": {
+        "description": "Rejected request or unavailable operation. Application errors are JSON {error}; framework rejections may be text. Read status before parsing.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          },
+          "text/plain": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Per-token 120/minute, global 600/minute or four in-flight admission limit. api_rate_limited/api_busy. Back off; do not loop.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds before retry; api_busy uses 1.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "OperationTimedOut": {
+        "description": "60-second operation deadline exceeded (queue, body or execution). Error api_operation_timed_out. A RouterOS write may have reached the router; reconcile state before any retry.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

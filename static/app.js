@@ -285,8 +285,8 @@ function renderSessionTraffic(sessions) {
 }
 
 function setActiveView(view) {
-  if (!isAdminRole() || !["overview", "users", "groups", "stats", "history", "policies", "health", "connections", "notifications"].includes(view)) return;
-  if (view === "notifications" && currentRole !== "owner") return;
+  if (!isAdminRole() || !["overview", "users", "groups", "stats", "history", "policies", "health", "connections", "notifications", "api"].includes(view)) return;
+  if (["notifications", "api"].includes(view) && currentRole !== "owner") return;
   activeView = view;
   for (const panel of viewPanels) panel.hidden = panel.dataset.viewPanel !== view;
   for (const button of viewButtons) {
@@ -296,8 +296,8 @@ function setActiveView(view) {
     else button.removeAttribute("aria-current");
   }
   const isUsers = view === "users";
-  viewTitle.textContent = { overview: "Overview", users: "VPN users", groups: "Groups & notes", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics", connections: "Connections", notifications: "Telegram notifications" }[view];
-  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", groups: "Private user organization", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks", connections: "Observed VPN sessions", notifications: "Private Telegram alerts" }[view];
+  viewTitle.textContent = { overview: "Overview", users: "VPN users", groups: "Groups & notes", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics", connections: "Connections", notifications: "Telegram notifications", api: "API access" }[view];
+  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", groups: "Private user organization", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks", connections: "Observed VPN sessions", notifications: "Private Telegram alerts", api: "Scoped integration tokens" }[view];
   addUserButton.hidden = !isUsers || !canManageUsers();
   addUserButton.disabled = !canManageUsers() || (isUsers && !ovpnServerReady);
   if (view === "history") void loadHistory(true);
@@ -307,6 +307,7 @@ function setActiveView(view) {
   if (view === "connections") void globalThis.portalConnections?.open();
   if (view === "groups") void globalThis.portalGroups?.open();
   if (view === "notifications") void globalThis.portalTelegram?.open();
+  if (view === "api") void globalThis.portalApi?.open();
 }
 
 function setServerReadiness(ready, label, state, message) {
@@ -417,6 +418,7 @@ function renderRouterFooter(router) {
 function clearOwnerFeatureState() {
   globalThis.portalGroups?.reset();
   globalThis.portalTelegram?.reset();
+  globalThis.portalApi?.reset();
   globalThis.portalHealth?.reset();
   globalThis.portalConnections?.reset();
   resetCreateUserForm();
@@ -561,6 +563,7 @@ function showPortal(session) {
   document.querySelector("#open-owner-security").hidden = currentRole !== "owner";
   document.querySelector("#open-administrators").hidden = currentRole !== "owner";
   for (const button of document.querySelectorAll('[data-view="notifications"]')) button.hidden = currentRole !== "owner";
+  for (const button of document.querySelectorAll('[data-view="api"]')) button.hidden = currentRole !== "owner";
   document.querySelector(".bulk-bar").hidden = !canManageUsers();
   openVpnSetupPanel.hidden = currentRole !== "owner";
   document.body.classList.toggle("owner-mode", isOwner);

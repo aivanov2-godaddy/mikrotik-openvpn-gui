@@ -26,6 +26,7 @@ fn state(database: SqlitePool) -> AppState {
         readiness: Arc::new(Mutex::new(None)),
         dummy_password_hash: String::new(),
         telegram: Arc::new(Notifications::disabled()),
+        api_access: Arc::new(crate::management_api::ApiAccess::default()),
     }
 }
 async fn session(role: Option<&str>) -> Session {

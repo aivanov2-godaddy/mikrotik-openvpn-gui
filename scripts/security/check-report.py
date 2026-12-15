@@ -39,7 +39,7 @@ def evaluate(subject, report, exceptions, today, expected_config=None):
         raise ValueError("Auditable Rust binary inventory is missing")
     packages = {package["Name"] for result in results for package in result.get("Packages", [])}
     denied_packages = {
-        "portal": {"minizip", "libminizip1", "systemd-homed", "perl-modules-5.36"},
+        "portal": {"minizip", "libminizip1", "systemd-homed", "perl-modules-5.36", "dpkg-dev", "libdpkg-perl"},
         "redis": {"openrc", "busybox-extras-openrc"},
     }[subject]
     if packages & denied_packages:

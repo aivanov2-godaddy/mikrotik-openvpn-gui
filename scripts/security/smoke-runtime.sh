@@ -85,6 +85,7 @@ report={"schema":"portal-runtime-smoke/v1","image_config":sys.argv[1],
 if checks:
     report.update(actual_entrypoint_health=True,uid=10001,legacy_sqlite_mode="0600",
                   code_static_nonwritable=True,same_uid_proc_environ_denied=True,
+                  dpkg_source_components_absent=True,
                   fixture_sqlite_redis_healthy=True,routeros_unconfigured=True,
                   verbose_request_and_fixture_credential_markers_absent=True)
 Path("security-reports/runtime-smoke.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
@@ -186,6 +187,11 @@ docker exec --user 10001:10001 "$app" /bin/sh -eu -c '
   done
   for path in /app /app/static /app/static/index.html /app/static/app.js /app/static/styles.css /app/static/openvpn-logo.svg /usr/local/bin/vpn-portal /usr/local/bin/docker-entrypoint.sh; do
     test ! -w "$path"
+  done
+  test -z "$(command -v dpkg-source)"
+  for path in /usr/bin/dpkg-source /usr/share/perl5/Dpkg; do
+    test ! -e "$path"
+    test ! -L "$path"
   done
   test -r /proc/1/status
   if cat /proc/1/environ >/dev/null 2>&1; then exit 1; fi
