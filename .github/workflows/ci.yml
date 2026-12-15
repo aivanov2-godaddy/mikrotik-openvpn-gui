@@ -46,7 +46,24 @@ jobs:
       - name: Audit current RustSec database
         run: |
           mkdir -p security-reports
+          before="$(sha256sum Cargo.lock | awk '{print $1}')"
+          cargo +1.94.0 --version > security-reports/cargo-version.txt
+          set +e
           cargo audit --file Cargo.lock --deny warnings --json > security-reports/cargo-audit.json
+          audit_status=$?
+          cargo +1.94.0 tree --locked --all-features --target all --edges normal,build,dev --prefix none --format '{p}' --color never > security-reports/cargo-active-dependencies.txt 2> security-reports/cargo-tree.stderr
+          tree_status=$?
+          cargo +1.94.0 metadata --locked --all-features --format-version 1 > security-reports/cargo-metadata.json 2> security-reports/cargo-metadata.stderr
+          metadata_status=$?
+          set -e
+          after="$(sha256sum Cargo.lock | awk '{print $1}')"
+          python3 scripts/security/check-locked-audit.py \
+            --report security-reports/cargo-audit.json --audit-exit "$audit_status" \
+            --inventory security-reports/cargo-active-dependencies.txt --tree-exit "$tree_status" \
+            --metadata security-reports/cargo-metadata.json --metadata-exit "$metadata_status" \
+            --lockfile Cargo.lock --lock-before "$before" --lock-after "$after" \
+            --exceptions scripts/security/locked-dependency-exceptions.json \
+            --output security-reports/cargo-audit-policy.json
       - name: Retain advisory database identity and result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

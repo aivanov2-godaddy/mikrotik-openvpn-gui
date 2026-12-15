@@ -1,0 +1,25 @@
+{
+  "schema": "locked-dependency-assessments/v1",
+  "exceptions": [
+    {
+      "advisory": "RUSTSEC-2026-0543",
+      "kind": "unmaintained",
+      "package": "chrono",
+      "version": "0.4.46",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb",
+      "parent": {
+        "package": "serde_with",
+        "version": "3.25.0",
+        "checksum": "56cb1ca7c93ae63d6439b5250f6b6b040f7e121f32e5dd2f5d523dd4149b3204"
+      },
+      "expires": "2027-01-15",
+      "active_inventory_sha256": "2cabf132d162375b03acd53ca7ef9650ee778f44ff54ed86750fec1c2295fe7b",
+      "reason": "Cargo retains serde_with's disabled weak optional Chrono dependency in Cargo.lock. Chrono must be absent from the complete all-feature/all-target active Cargo tree. No vulnerability is exempted; all other warnings remain blocking.",
+      "evidence": [
+        "https://github.com/rust-lang/cargo/issues/10801",
+        "https://rustsec.org/advisories/RUSTSEC-2026-0543.html"
+      ]
+    }
+  ]
+}
