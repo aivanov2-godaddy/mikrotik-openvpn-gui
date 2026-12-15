@@ -53,13 +53,13 @@ test("Orbit is the only theme despite previous Default, invalid preferences or c
     assert.equal(h.root.dataset.theme, "orbit");
     assert.equal(h.contextCalls, 1);
     assert.equal(h.frames.size, 1);
-    assert.equal(h.motion.hidden, false);
-    h.callbacks.get("window:storage")({ key: "vpn-portal-theme", newValue: "default" });
+    assert.equal(h.callbacks.has("window:storage"), false);
     assert.equal(h.root.dataset.theme, "orbit");
   }
   const html = readFileSync(new URL("../static/index.html", import.meta.url), "utf8");
   assert.match(html, /<html[^>]+data-theme="orbit"/);
   assert.doesNotMatch(html, /id="portal-theme"/);
+  assert.doesNotMatch(html, /portal-motion|Pause motion|motion-control/);
 });
 
 test("appearance works when browser storage is blocked and WebGL unavailable", () => {
@@ -70,37 +70,28 @@ test("appearance works when browser storage is blocked and WebGL unavailable", (
   assert.equal(h.contextCalls, 1);
 });
 
-test("motion pauses/resumes and hidden pages stop scheduling frames", () => {
-  const h = harness({ saved: { "vpn-portal-theme": "orbit" } });
+test("motion ignores old pause settings and resumes after hidden pages", () => {
+  const h = harness({ saved: { "vpn-portal-motion": "paused" } });
   assert.equal(h.frames.size, 1);
   assert.equal(h.canvas.width, 1800);
   assert.equal(h.canvas.height, 1600);
-  h.clickMotion();
-  assert.equal(h.frames.size, 0);
-  assert.equal(h.root.dataset.motion, "paused");
-  h.clickMotion();
-  assert.equal(h.frames.size, 1);
+  assert.equal(h.root.dataset.motion, "running");
   h.document.hidden = true;
   h.callbacks.get("document:visibilitychange")();
   assert.equal(h.frames.size, 0);
   h.document.hidden = false;
   h.callbacks.get("document:visibilitychange")();
   assert.equal(h.frames.size, 1);
-  h.callbacks.get("window:storage")({ key: "vpn-portal-motion", newValue: "paused" });
-  assert.equal(h.frames.size, 0);
-  assert.ok(h.writes.every(([key]) => key === "vpn-portal-motion"));
+  assert.equal(h.callbacks.has("window:storage"), false);
+  assert.equal(h.writes.length, 0);
 });
 
-test("device reduced-motion preference renders a still scene and overrides saved animation", () => {
-  const h = harness({ saved: { "vpn-portal-theme": "orbit" }, reduced: true });
-  assert.equal(h.root.dataset.motion, "paused");
-  assert.equal(h.frames.size, 0);
-  assert.ok(h.draws > 0);
-  assert.equal(h.motion.disabled, true);
-  h.media.matches = false;
-  h.callbacks.get("media:change")();
-  assert.equal(h.motion.disabled, false);
+test("motion remains enabled despite saved pause and device reduced-motion preferences", () => {
+  const h = harness({ saved: { "vpn-portal-motion": "paused" }, reduced: true });
+  assert.equal(h.root.dataset.motion, "running");
   assert.equal(h.frames.size, 1);
+  assert.ok(h.draws > 0);
+  assert.equal(h.callbacks.has("media:change"), false);
 });
 
 test("high-DPI canvas respects pixel and hardware budgets, including browser zoom/resize", () => {
@@ -116,13 +107,12 @@ test("high-DPI canvas respects pixel and hardware budgets, including browser zoo
   assert.equal(desktop.canvas.width, 1800);
 });
 
-test("sustained slow callbacks reduce only canvas quality; pausing restores sharp still rendering", () => {
+test("sustained slow callbacks reduce canvas quality while animation continues", () => {
   for (const options of [{ dpr: 2 }, { dpr: 4 }, { dpr: 3, width: 5000, height: 3000 }]) {
     const h = harness(options), fullWidth = h.canvas.width;
     for (let i = 1; i <= 14; i++) h.step(i * 65);
     assert.ok(h.canvas.width < fullWidth);
-    h.clickMotion();
-    assert.equal(h.canvas.width, fullWidth);
-    assert.equal(h.frames.size, 0);
+    assert.equal(h.frames.size, 1);
+    assert.equal(h.root.dataset.motion, "running");
   }
 });

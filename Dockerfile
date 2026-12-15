@@ -20,6 +20,12 @@ RUN cargo install cargo-auditable --version 0.7.8 --locked \
     && test -s /tmp/dependencies.after \
     && rm /tmp/dependencies.before /tmp/dependencies.after
 
+# Static-only v2.10.2 release: retain the accepted executable and runtime.
+FROM ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:6523033a1f61129bd3e175594d43c7ba5162d1b2818611858266f061c5e7510a AS motion-static
+COPY --chown=root:root static /app/static
+USER 10001:10001
+RUN test ! -w /app/static && test ! -w /app/static/index.html && test ! -w /app/static/theme.js
+
 FROM ${PORTAL_RUNTIME_BASE} AS runtime
 ARG PORTAL_RUNTIME_BASE
 ARG PORTAL_REUSE_RUNTIME=0

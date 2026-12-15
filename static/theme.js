@@ -1,15 +1,10 @@
-/* Local appearance preferences only. No account data or network requests. */
+/* Always-on decorative Orbit scene. No account data or network requests. */
 (() => {
   "use strict";
   const root = document.documentElement;
-  const motionButton = document.querySelector("#portal-motion");
   const canvas = document.querySelector("#orbit-scene");
-  if (!motionButton || !canvas) return;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
-  const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Per-page selection still works. */ } };
+  if (!canvas) return;
   const theme = "orbit";
-  let paused = read("vpn-portal-motion") === "paused";
   let gl = null;
   let program = null;
   let attempted = false;
@@ -136,8 +131,7 @@
     if (!gl || theme !== "orbit") return;
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
-    const motionScale = paused || reduced.matches ? 1 : qualityScale;
-    const scale = motionScale * Math.min(window.devicePixelRatio || 1, 2,
+    const scale = qualityScale * Math.min(window.devicePixelRatio || 1, 2,
       Math.sqrt(4000000 / (box.width * box.height)), maxDimension / box.width, maxDimension / box.height);
     const width = Math.max(1, Math.floor(box.width * scale));
     const height = Math.max(1, Math.floor(box.height * scale));
@@ -154,7 +148,7 @@
   }
   function animate(now) {
     frame = null;
-    if (theme !== "orbit" || paused || reduced.matches || document.hidden || !gl) return;
+    if (theme !== "orbit" || document.hidden || !gl) return;
     // Reduce only the decorative canvas after sustained missed frame callbacks.
     // DOM typography and SVGs always keep the browser's native resolution.
     slowFrames = lastCallback && now - lastCallback > 50 ? slowFrames + 1 : 0;
@@ -174,32 +168,21 @@
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
     lastCallback = 0; slowFrames = 0;
-    const stopped = paused || reduced.matches;
     root.dataset.theme = theme;
-    root.dataset.motion = stopped ? "paused" : "running";
-    motionButton.hidden = theme !== "orbit";
-    motionButton.disabled = reduced.matches;
-    motionButton.setAttribute("aria-pressed", String(stopped));
-    motionButton.setAttribute("aria-label", reduced.matches ? "Reduced motion follows device settings" : (paused ? "Resume decorative motion" : "Pause decorative motion"));
-    motionButton.querySelector("span").textContent = reduced.matches ? "Reduced motion" : (paused ? "Resume motion" : "Pause motion");
+    root.dataset.motion = "running";
     if (theme === "orbit") {
       initialize(); resize(); render();
-      if (!stopped && !document.hidden && gl) { previous = performance.now(); frame = requestAnimationFrame(animate); }
+      if (!document.hidden && gl) { previous = performance.now(); frame = requestAnimationFrame(animate); }
     }
   }
-  motionButton.addEventListener("click", () => { paused = !paused; write("vpn-portal-motion", paused ? "paused" : "system"); sync(); });
-  reduced.addEventListener("change", sync);
   document.addEventListener("visibilitychange", sync);
   window.addEventListener("pagehide", () => { if (frame !== null) cancelAnimationFrame(frame); frame = null; });
   window.addEventListener("pageshow", sync);
   window.addEventListener("resize", resize, { passive: true });
   window.addEventListener("pointermove", (event) => {
-    if (theme !== "orbit" || paused || reduced.matches || event.pointerType === "touch") return;
+    if (theme !== "orbit" || event.pointerType === "touch") return;
     targetX = event.clientX / window.innerWidth * 2 - 1; targetY = 1 - event.clientY / window.innerHeight * 2;
   }, { passive: true });
-  window.addEventListener("storage", (event) => {
-    if (event.key === "vpn-portal-motion") { paused = event.newValue === "paused"; sync(); }
-  });
   canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); if (frame !== null) cancelAnimationFrame(frame); frame = null; gl = null; program = null; canvas.parentElement.dataset.renderer = "fallback"; });
   canvas.addEventListener("webglcontextrestored", () => { attempted = false; sync(); });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(canvas);
