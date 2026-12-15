@@ -105,3 +105,25 @@ Accounting uses measured OpenVPN interface deltas. First samples, reconnects, ro
 ### History filters and export
 
 Filter History by action, outcome, exact actor/target user, and inclusive UTC dates. Export CSV downloads the matching retained events (up to 10,000), independently of pagination. CSV cells are quoted and spreadsheet formulas neutralized. Exports are owner-only and private/no-store. History records portal actions, including expiry and session disconnection; it does not record websites, packet contents, or router activity performed outside the portal.
+
+
+### Bulk user management
+
+VPN Users supports batches of up to 25 managed accounts: Suspend, Activate,
+assign an existing profile/policy, or set/clear expiry. Select accounts, preview,
+then explicitly apply. Clearing expiry does not activate a suspended account.
+Suspension offers a separate disconnect option. Each change uses the same
+verified single-user operation and audit entry; batches are not atomic. The
+results distinguish verified changes, unverified outcomes and unattempted rows.
+An immutable account ID prevents a reviewed operation targeting a replacement
+account recreated with the same username.
+
+CSV import accepts UTF-8 `username,email,password` columns in any order, with
+standard quoted fields. Use 1–25 rows, a file smaller than 64 KB, and unique
+12–127 character printable ASCII passwords compatible with ready-import profiles.
+The request limit may require smaller batches for long values. Preview detects
+invalid, duplicate, reserved and existing identities without creating accounts.
+Passwords remain in browser/request memory, are omitted from previews and logs,
+and are not stored as a bulk plan. Close/reload the page to discard the selected
+file; protect the source CSV yourself. There is no bulk credential export or
+mass-delete operation.

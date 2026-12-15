@@ -9,6 +9,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/themes.css">
+    <link rel="stylesheet" href="/bulk-users.css">
   </head>
   <body>
     <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
@@ -218,6 +219,19 @@
             </section>
 
             <section class="view-panel" id="users-panel" data-view-panel="users" hidden>
+              <section class="bulk-bar" aria-label="Bulk user management">
+                <div class="bulk-controls">
+                  <button type="button" class="secondary-button" id="bulk-select-visible">Select up to 25</button>
+                  <button type="button" class="secondary-button" id="bulk-clear">Clear selection</button>
+                  <label>Action<select id="bulk-action"><option value="suspend">Suspend</option><option value="activate">Activate</option><option value="profile">Assign profile / policy</option><option value="expiry">Set or clear expiry</option><option value="import">Import CSV</option></select></label>
+                  <label id="bulk-profile-wrap" hidden>Profile<select id="bulk-profile"></select></label>
+                  <label id="bulk-expiry-wrap" hidden>Expires (local time)<input id="bulk-expiry" type="datetime-local"><small>Empty clears expiry; it does not activate users.</small></label>
+                  <label id="bulk-file-wrap" hidden>CSV file<input id="bulk-file" type="file" accept=".csv,text/csv"><small>Headers: username,email,password. Up to 25 users; unique passwords, 12–127 printable ASCII characters. File stays in memory.</small></label>
+                  <button type="button" class="secondary-button" id="bulk-template" hidden>CSV template</button>
+                  <button type="button" class="primary-button" id="bulk-preview">Preview changes</button>
+                </div>
+                <p id="bulk-status" role="status" aria-live="polite">No users selected.</p>
+              </section>
               <form class="user-form" id="user-form" hidden>
                 <div class="user-form-grid">
                   <label>Username<input name="username" type="text" autocomplete="off" minlength="1" maxlength="27" pattern="[A-Za-z0-9._-]+" aria-describedby="username-hint" required><small id="username-hint">Up to 27 characters for RouterOS OpenVPN.</small></label>
@@ -338,7 +352,16 @@
         <span id="footer-status-copy">Router status not checked</span>
       </span>
     </footer>
+    <dialog class="editor-dialog bulk-dialog" id="bulk-dialog" aria-labelledby="bulk-title">
+      <h2 id="bulk-title">Review bulk changes</h2>
+      <p id="bulk-summary"></p>
+      <label id="bulk-disconnect-wrap"><input type="checkbox" id="bulk-disconnect"> Also disconnect current VPN sessions when suspending</label>
+      <div class="bulk-preview-table"><table><thead><tr><th>User</th><th>Result</th></tr></thead><tbody id="bulk-rows"></tbody></table></div>
+      <p id="bulk-result" role="status" aria-live="polite"></p>
+      <div class="editor-actions"><button type="button" class="secondary-button" id="bulk-close">Close</button><button type="button" class="primary-button" id="bulk-apply">Apply reviewed changes</button></div>
+    </dialog>
     <script src="/theme.js" defer></script>
     <script src="/app.js" defer></script>
+    <script src="/bulk-users.js" defer></script>
   </body>
 </html>

@@ -127,6 +127,7 @@ pub(super) async fn set_expiry(
         }
         let _operation = state.account_lifecycle_lock.lock().await;
         let account = managed_account(&state, &username).await?;
+        bulk_users::validate_target_header(&headers, &account)?;
         // Clearing/extending expiry only changes the schedule. Re-enabling a suspended
         // RouterOS secret requires a separate explicit Activate action.
         sqlx::query("UPDATE vpn_account SET expires_at = ?, expiry_enforced_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE account_id = ?")

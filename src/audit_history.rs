@@ -10,7 +10,8 @@ pub(super) fn validate(query: &AuditHistoryQuery) -> ApiResult<()> {
         !a.is_empty()
             && !matches!(
                 a,
-                "sign_in"
+                "bulk_preview"
+                    | "sign_in"
                     | "sign_out"
                     | "create_user"
                     | "edit_user_profile"

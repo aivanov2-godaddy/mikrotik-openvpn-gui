@@ -445,6 +445,7 @@ function clearOwnerFeatureState() {
 async function initializePortal() {
   portalGeneration++;
   clearOwnerFeatureState();
+  globalThis.portalBulkUsers?.reset();
   cancelClientProfileDownload();
   csrfToken = null;
   currentRole = null;
@@ -518,6 +519,7 @@ async function initializePortal() {
 function showPortal(session) {
   portalGeneration++;
   clearOwnerFeatureState();
+  globalThis.portalBulkUsers?.reset();
   cancelClientProfileDownload();
   authCard.hidden = true;
   portalCard.hidden = false;
@@ -1149,6 +1151,7 @@ async function refreshInventory() {
         userList.append(row);
       }
     }
+    globalThis.portalBulkUsers?.inventory(users, inventory.available_profiles || []);
     sessionCount.textContent = sessions.length === 1
       ? "1 active VPN connection"
       : sessions.length + " active VPN connections";
@@ -1185,6 +1188,7 @@ async function refreshInventory() {
     await refreshOpenVpnSetup();
   } catch {
     if (!isCurrentOwnerView()) return;
+    globalThis.portalBulkUsers?.reset();
     setServerReadiness(false, "Unknown", "unknown", "OpenVPN server readiness could not be verified.");
     // History is stored by the portal and remains usable during a router outage.
     routerSummary.hidden = false;
@@ -1286,6 +1290,7 @@ signoutButton.addEventListener("click", async () => {
   signoutButton.disabled = true;
   portalGeneration++;
   clearOwnerFeatureState();
+  globalThis.portalBulkUsers?.reset();
   currentRole = null;
   cancelClientProfileDownload();
   clientProfileDownloadButton.disabled = true;

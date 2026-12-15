@@ -38,6 +38,7 @@ use zeroize::Zeroizing;
 
 mod account_expiry;
 mod audit_history;
+mod bulk_users;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
@@ -930,6 +931,7 @@ where
             "/api/vpn-users/{username}/devices/{device_id}",
             delete(revoke_vpn_device),
         )
+        .route("/api/vpn-users/bulk/preview", post(bulk_users::preview))
         .route("/api/vpn-users", post(create_vpn_user))
         .route("/api/vpn-users/{username}", patch(edit_vpn_user_profile).delete(delete_vpn_user))
         .route("/api/vpn-users/{username}/disconnect", post(account_expiry::disconnect_user))
@@ -2929,6 +2931,7 @@ async fn set_vpn_user_state_inner(
     .await
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
     .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
+    bulk_users::validate_target_header(&headers, &account)?;
     if account.status != "active" {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -3073,6 +3076,7 @@ async fn edit_vpn_user_profile_inner(
     .await
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
     .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
+    bulk_users::validate_target_header(&headers, &account)?;
     if account.status != "active" {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -12048,5 +12052,85 @@ mod tests {
         ] {
             assert!(super::database_file_path(url).is_none());
         }
+    }
+    #[tokio::test]
+    async fn bulk_preview_is_owner_csrf_protected_redacted_and_read_only() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        let payload = json!({"action":"import","rows":[{"username":"batch-user","email":"batch@example.test","password":"unique-import-password-123"}]}).to_string();
+        let call = |cookie: String, csrf: String| {
+            Request::builder()
+                .method("POST")
+                .uri("/api/vpn-users/bulk/preview")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, cookie)
+                .header("x-csrf-token", csrf)
+                .body(Body::from(payload.clone()))
+                .unwrap()
+        };
+        let anonymous = app
+            .clone()
+            .oneshot(call(String::new(), String::new()))
+            .await
+            .unwrap();
+        assert!(matches!(
+            anonymous.status(),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ));
+        let missing_csrf = app
+            .clone()
+            .oneshot(call(cookie.clone(), String::new()))
+            .await
+            .unwrap();
+        assert_eq!(missing_csrf.status(), StatusCode::FORBIDDEN);
+        let before = mock.secrets.lock().await.clone();
+        let response = app.clone().oneshot(call(cookie, csrf)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let output = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(!output.contains("unique-import-password-123"));
+        assert!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["valid"]
+                .as_bool()
+                .unwrap()
+        );
+        assert_eq!(*mock.secrets.lock().await, before);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM vpn_account")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            0
+        );
+        task.abort();
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn bulk_reviewed_target_cannot_modify_a_recreated_account() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        insert_test_vpn_account(&db, &mock, "same-name", "*77").await;
+        let before = mock.secrets.lock().await.clone();
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/vpn-users/same-name/state")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(header::COOKIE, cookie)
+                    .header("x-csrf-token", csrf)
+                    .header("x-vpn-account-id", "retired-account-id")
+                    .body(Body::from(r#"{"enabled":false}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(*mock.secrets.lock().await, before);
+        task.abort();
+        db.close().await;
     }
 }
