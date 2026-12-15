@@ -102,5 +102,5 @@
     fields.name.value = name; fields.upload.value = up ?? ""; fields.download.value = down ?? ""; fields.session.value = duration ?? "";
     message("Template filled only. Choose your existing base profile, review the limits and select Save policy to create it.");
   });
-  window.portalPolicies = { open, reset() { requestId++; policies = []; available = false; busy = false; clearForm(); list.replaceChildren(); fields.base.replaceChildren(); message(""); controls(); } };
+  window.portalPolicies = { open, label(profile) { const policy = policies.find(item => item.profile_name === profile); return policy ? policy.name + " · " + profile : profile; }, reset() { requestId++; policies = []; available = false; busy = false; clearForm(); list.replaceChildren(); fields.base.replaceChildren(); message(""); controls(); } };
 })();

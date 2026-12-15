@@ -11,6 +11,13 @@ pub(super) fn validate(query: &AuditHistoryQuery) -> ApiResult<()> {
             && !matches!(
                 a,
                 "bulk_preview"
+                    | "owner_reauthenticate"
+                    | "register_owner_passkey"
+                    | "remove_owner_passkey"
+                    | "regenerate_recovery_codes"
+                    | "revoke_owner_session"
+                    | "save_access_policy"
+                    | "delete_access_policy"
                     | "sign_in"
                     | "sign_out"
                     | "create_user"

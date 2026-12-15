@@ -3146,6 +3146,7 @@ async fn edit_vpn_user_profile_inner(
     if !profiles.iter().any(|available| available == profile) {
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_profile_invalid"));
     }
+    access_policies::validate_assignment(&state, profile).await?;
     let marker = format!("vpn-portal-managed:{}", account.account_id);
     let before = routeros
         .read_ppp_secrets()
@@ -12547,6 +12548,75 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        task.abort();
+    }
+    #[tokio::test]
+    async fn access_policy_assignment_rejects_pending_and_drift_before_secret_writes() {
+        let (router, mock, task) = start_mock_routeros().await;
+        *mock.ppp_profiles.lock().await =
+            vec![json!({".id":"*D","name":"default","remote-address":"vpn-pool"})];
+        let (app, db) = test_app_with_router(None, Some(router)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        let req = |method: &str, path: &str, body: serde_json::Value| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-csrf-token", &csrf)
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let created=app.clone().oneshot(req("POST","/api/access-policies",json!({"name":"Guest","base_profile":"default","upload_mbps":5,"download_mbps":20,"session_minutes":60}))).await.unwrap();
+        assert_eq!(created.status(), StatusCode::OK);
+        let policy: serde_json::Value =
+            serde_json::from_slice(&to_bytes(created.into_body(), 65536).await.unwrap()).unwrap();
+        insert_test_vpn_account(&db, &mock, "policy-target", "*E").await;
+        sqlx::query("UPDATE access_policy SET status='pending'")
+            .execute(&db)
+            .await
+            .unwrap();
+        mock.operations.lock().await.clear();
+        let body = json!({"profile":policy["profile_name"]});
+        assert_eq!(
+            app.clone()
+                .oneshot(req("PATCH", "/api/vpn-users/policy-target", body.clone()))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert!(mock.operations.lock().await.is_empty());
+        sqlx::query("UPDATE access_policy SET status='active'")
+            .execute(&db)
+            .await
+            .unwrap();
+        {
+            let mut rows = mock.ppp_profiles.lock().await;
+            rows.iter_mut()
+                .find(|row| row["name"] == policy["profile_name"])
+                .unwrap()["rate-limit"] = json!("50M/200M");
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(req("PATCH", "/api/vpn-users/policy-target", body))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert!(mock.operations.lock().await.is_empty());
+        assert_eq!(
+            app.oneshot(req(
+                "PATCH",
+                "/api/vpn-users/policy-target",
+                json!({"profile":"default"})
+            ))
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::OK
+        );
         task.abort();
     }
 }

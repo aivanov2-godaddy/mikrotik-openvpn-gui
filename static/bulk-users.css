@@ -4,7 +4,7 @@
 .bulk-controls small { max-width:380px; color:#aab8cf; line-height:1.5; }
 .bulk-controls select,.bulk-controls input { min-height:44px; padding:9px 12px; border:1px solid #b8d8ff40; border-radius:10px; background:#0a1020; color:#e7efff; font:inherit; max-width:100%; }
 .bulk-bar p { margin:14px 0 0; color:#b3c5e0; }
-.bulk-check { display:inline-flex; margin-right:12px; vertical-align:middle; }
+.bulk-check { display:inline-flex; margin-right:8px; padding:4px; vertical-align:middle; }
 .bulk-check input { width:20px; height:20px; accent-color:#a9ddff; cursor:pointer; }
 .bulk-dialog { width:min(740px,calc(100vw - 32px)); max-height:90vh; overflow:auto; padding:28px; color:#e7efff; background:#111a2b; border:1px solid #b8d8ff50; border-radius:22px; }
 .bulk-dialog p { line-height:1.65; color:#bdcce1; }

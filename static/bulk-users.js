@@ -64,7 +64,7 @@ function parseBulkCsv(text) {
       label.append(input); first.prepend(label);
     });
     const previous = $('bulk-profile').value; $('bulk-profile').replaceChildren();
-    for (const value of profiles) { const option = document.createElement('option'); option.value = value; option.textContent = value; $('bulk-profile').append(option); }
+    for (const value of profiles) { const option = document.createElement('option'); option.value = value; option.textContent = globalThis.portalPolicies?.label?.(value) || value; $('bulk-profile').append(option); }
     if (profiles.includes(previous)) $('bulk-profile').value = previous;
     if (!applying) count();
   }

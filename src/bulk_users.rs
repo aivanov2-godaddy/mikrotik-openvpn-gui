@@ -132,6 +132,7 @@ pub(super) async fn preview(
         {
             return Err(api_error(StatusCode::BAD_REQUEST, "vpn_profile_invalid"));
         }
+        access_policies::validate_assignment(&state, profile).await?;
     }
     let mut names = std::collections::HashSet::new();
     let mut emails = std::collections::HashSet::new();

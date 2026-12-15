@@ -165,14 +165,24 @@ fn duration_seconds(raw: &str) -> Option<u64> {
         if fields.len() != 3 {
             return None;
         }
-        let hours = fields[0].parse::<u64>().ok()?;
+        let split = fields[0]
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !c.is_ascii_digit())
+            .map_or(0, |(i, c)| i + c.len_utf8());
+        let prefix = if split == 0 {
+            0
+        } else {
+            duration_seconds(&fields[0][..split])?
+        };
+        let hours = fields[0][split..].parse::<u64>().ok()?;
         let minutes = fields[1].parse::<u64>().ok()?;
         let seconds = fields[2].parse::<u64>().ok()?;
         if minutes >= 60 || seconds >= 60 {
             return None;
         }
-        return hours
-            .checked_mul(3600)?
+        return prefix
+            .checked_add(hours.checked_mul(3600)?)?
             .checked_add(minutes * 60)?
             .checked_add(seconds);
     }
@@ -226,6 +236,33 @@ async fn profiles(router: &RouterOsClient) -> ApiResult<Vec<RouterProfile>> {
                 "access_policy_routeros_unavailable",
             )
         })
+}
+/// Caller holds the account lifecycle lock. Existing non-policy PPP profiles keep
+/// their original assignment behavior; managed policies must be active and match
+/// their last verified configuration at the moment of assignment.
+pub(super) async fn validate_assignment(state: &AppState, profile_name: &str) -> ApiResult<()> {
+    let policy =
+        sqlx::query_as::<_, AccessPolicy>("SELECT * FROM access_policy WHERE profile_name = ?")
+            .bind(profile_name)
+            .fetch_optional(&state.database)
+            .await
+            .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "access_policy_unavailable"))?;
+    let Some(policy) = policy else {
+        return Ok(());
+    };
+    if policy.status != "active" {
+        return Err(failure("access_policy_not_ready"));
+    }
+    let router = state
+        .routeros
+        .as_ref()
+        .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+    let rows = profiles(router).await?;
+    let row = owned(&policy, &rows)?.ok_or_else(|| failure("access_policy_not_ready"))?;
+    if !verified(&policy, row) {
+        return Err(failure("access_policy_not_ready"));
+    }
+    Ok(())
 }
 async fn find(state: &AppState, id: &str) -> ApiResult<AccessPolicy> {
     if uuid::Uuid::parse_str(id).is_err() {
@@ -522,6 +559,7 @@ mod tests {
         assert!(!verified(&p, &remote));
         assert_eq!(duration_seconds("01:00:00"), Some(3600));
         assert_eq!(duration_seconds("1w2d3h4m5s"), Some(788645));
+        assert_eq!(duration_seconds("1w2d03:04:05"), Some(788645));
         assert_eq!(duration_seconds("1hgarbage"), None);
         assert_eq!(duration_seconds("01:18446744073709551615:00"), None);
     }

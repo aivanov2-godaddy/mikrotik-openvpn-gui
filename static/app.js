@@ -295,7 +295,7 @@ function setActiveView(view) {
   addUserButton.disabled = isUsers && !ovpnServerReady;
   if (view === "history") void loadHistory(true);
   if (view === "stats") void loadUsage();
-  if (view === "policies") void window.portalPolicies?.open();
+  if (view === "policies") void globalThis.portalPolicies?.open();
 }
 
 function setServerReadiness(ready, label, state, message) {
@@ -402,7 +402,7 @@ function renderRouterFooter(router) {
 }
 
 function clearOwnerFeatureState() {
-  window.portalPolicies?.reset();
+  globalThis.portalPolicies?.reset();
   usageRequestId++;
   exportRequestId++;
   usageUsers.replaceChildren();
@@ -551,6 +551,7 @@ function showPortal(session) {
     : "Checking your OpenVPN connection status.";
   setFooterStatus("unknown", isOwner ? "Router status checking" : "VPN status checking");
   globalThis.portalOnboarding?.show(session);
+  if (isOwner) void globalThis.portalPolicies?.open();
 }
 
 async function refreshClientStatus() {
@@ -1428,7 +1429,7 @@ function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, e
   for (const profile of available ? profiles : [currentProfile || "Profiles unavailable"]) {
     const option = document.createElement("option");
     option.value = profile;
-    option.textContent = profile;
+    option.textContent = globalThis.portalPolicies?.label?.(profile) || profile;
     userProfileSelect.append(option);
   }
   if (available && profiles.includes(currentProfile)) userProfileSelect.value = currentProfile;
