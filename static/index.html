@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/themes.css">
     <link rel="stylesheet" href="/bulk-users.css">
     <link rel="stylesheet" href="/client-onboarding.css">
+    <link rel="stylesheet" href="/access-policies.css">
   </head>
   <body>
     <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
@@ -49,6 +50,7 @@
           </button>
             <button class="nav-item" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
             <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
+          <button class="nav-item" type="button" data-view="policies"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3"/></svg><span>Policies</span></button>
         </nav>
         <div class="sidebar-bottom" id="sidebar-status" data-state="unknown">
           <span class="sidebar-led" aria-hidden="true"></span>
@@ -295,6 +297,22 @@
                 <p class="openvpn-setup-copy">Sampled counters for currently active tunnel interfaces. Counters follow RouterOS resets and may persist across reconnects on static interfaces. These are not lifetime per-account totals or browsing records.</p>
               </section>
             </section>
+            <section class="view-panel" id="policies-panel" data-view-panel="policies" hidden>
+              <div class="section-heading"><h2>Access policies</h2><button class="secondary-button" id="policy-refresh" type="button">Refresh</button></div>
+              <p class="openvpn-setup-copy">Reusable speed and session limits for your users. Create a policy explicitly, then assign its router profile from VPN users → Edit. Base network settings are copied from your selected PPP profile; connection scripts are not supported. Changing a shared policy affects all assigned users on their next connection.</p>
+              <div class="policy-presets" aria-label="Policy templates"><button class="secondary-button" data-policy-template="guest" type="button">Guest template</button><button class="secondary-button" data-policy-template="standard" type="button">Standard template</button><button class="secondary-button" data-policy-template="unlimited" type="button">Unlimited template</button></div>
+              <form class="policy-form" id="policy-form">
+                <input type="hidden" id="policy-id">
+                <label>Name<input id="policy-name" maxlength="80" required autocomplete="off"></label>
+                <label>Base PPP profile<select id="policy-base" required></select></label>
+                <label>Upload limit (Mbps)<input id="policy-upload" type="number" min="1" max="100000" step="1" placeholder="Unlimited"></label>
+                <label>Download limit (Mbps)<input id="policy-download" type="number" min="1" max="100000" step="1" placeholder="Unlimited"></label>
+                <label>Maximum session (minutes)<input id="policy-session" type="number" min="1" max="10080" step="1" placeholder="Unlimited"></label>
+                <div class="policy-actions"><button class="primary-button" type="submit">Save policy</button><button class="secondary-button" id="policy-new" type="button">Clear form</button></div>
+              </form>
+              <p class="users-status" id="policy-status" role="status" aria-live="polite"></p>
+              <div class="users-table-wrap"><table class="users-table policy-table" aria-label="Access policies"><thead><tr><th>Name</th><th>Upload / Download Mbps</th><th>Session limit</th><th>State</th><th>Actions</th></tr></thead><tbody id="policy-list"></tbody></table></div>
+            </section>
             <section class="view-panel" id="history-panel" data-view-panel="history" hidden>
               <section class="server-status" aria-labelledby="history-title">
                 <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
@@ -377,5 +395,6 @@
     <script src="/app.js" defer></script>
     <script src="/bulk-users.js" defer></script>
     <script src="/client-onboarding.js" defer></script>
+    <script src="/access-policies.js" defer></script>
   </body>
 </html>

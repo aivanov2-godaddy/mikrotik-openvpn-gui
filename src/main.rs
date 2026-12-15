@@ -36,6 +36,7 @@ use tower_sessions_redis_store::{
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 use zeroize::Zeroizing;
 
+mod access_policies;
 mod account_expiry;
 mod audit_history;
 mod bulk_users;
@@ -912,6 +913,8 @@ where
         .route("/api/audit-history", get(audit_history))
         .route("/api/audit-history/export.csv", get(audit_history::export))
         .route("/api/usage", get(usage::history))
+        .route("/api/access-policies", get(access_policies::list).post(access_policies::create))
+        .route("/api/access-policies/{id}", put(access_policies::update).delete(access_policies::remove))
         .route(
             "/api/routeros/openvpn/setup",
             get(openvpn_setup_status).post(openvpn_setup_preview),
@@ -6009,6 +6012,7 @@ mod tests {
 
     #[derive(Clone, Default)]
     struct MockRouterState {
+        policy_skip_patch: Arc<Mutex<bool>>,
         secrets: Arc<Mutex<Vec<serde_json::Value>>>,
         credential_override: Arc<Mutex<Option<Vec<u8>>>>,
         credential_chunked: Arc<Mutex<bool>>,
@@ -6527,6 +6531,45 @@ mod tests {
         (StatusCode::CREATED, axum::Json(record)).into_response()
     }
 
+    async fn mock_patch_policy_profile(
+        State(state): State<MockRouterState>,
+        Path(id): Path<String>,
+        axum::Json(update): axum::Json<serde_json::Value>,
+    ) -> StatusCode {
+        state
+            .operations
+            .lock()
+            .await
+            .push(format!("PATCH ppp/profile/{id}"));
+        if *state.policy_skip_patch.lock().await {
+            return StatusCode::OK;
+        }
+        let mut rows = state.ppp_profiles.lock().await;
+        let Some(row) = rows.iter_mut().find(|row| row[".id"].as_str() == Some(&id)) else {
+            return StatusCode::NOT_FOUND;
+        };
+        for (key, value) in update.as_object().unwrap() {
+            row[key] = value.clone();
+        }
+        StatusCode::OK
+    }
+    async fn mock_delete_policy_profile(
+        State(state): State<MockRouterState>,
+        Path(id): Path<String>,
+    ) -> StatusCode {
+        state
+            .operations
+            .lock()
+            .await
+            .push(format!("DELETE ppp/profile/{id}"));
+        state
+            .ppp_profiles
+            .lock()
+            .await
+            .retain(|row| row[".id"].as_str() != Some(&id));
+        StatusCode::NO_CONTENT
+    }
+
     async fn mock_create_setup_server(
         State(state): State<MockRouterState>,
         request: Request<Body>,
@@ -6718,6 +6761,26 @@ mod tests {
             .route(
                 "/rest/ppp/profile",
                 get(mock_list_setup_profiles).put(mock_create_setup_profile),
+            )
+            .route(
+                "/rest/ppp/profile/{id}",
+                axum::routing::patch(mock_patch_policy_profile).delete(mock_delete_policy_profile),
+            )
+            .route(
+                "/rest/interface/pppoe-server/server",
+                get(|| async { axum::Json(json!([])) }),
+            )
+            .route(
+                "/rest/interface/pptp-server/server",
+                get(|| async { axum::Json(json!([])) }),
+            )
+            .route(
+                "/rest/interface/l2tp-server/server",
+                get(|| async { axum::Json(json!([])) }),
+            )
+            .route(
+                "/rest/interface/sstp-server/server",
+                get(|| async { axum::Json(json!([])) }),
             )
             .route("/rest/ip/address", get(mock_list_setup_addresses))
             .route("/rest/ip/route", get(mock_list_setup_routes))
@@ -12282,5 +12345,181 @@ mod tests {
         assert_eq!(*mock.secrets.lock().await, before);
         task.abort();
         db.close().await;
+    }
+
+    #[tokio::test]
+    async fn access_policy_crud_verifies_readback_and_refuses_used_or_unmanaged_profiles() {
+        let (router, mock, task) = start_mock_routeros().await;
+        *mock.ppp_profiles.lock().await = vec![
+            json!({".id":"*D","name":"default","remote-address":"vpn-pool","local-address":"10.88.0.1"}),
+        ];
+        let (app, db) = test_app_with_router(None, Some(router)).await;
+        let (cookie, csrf) = insert_test_owner(&app, &db).await;
+        let request = |method: &str, path: &str, token: &str, body: serde_json::Value| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-csrf-token", token)
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let input = json!({"name":"Standard","base_profile":"default","upload_mbps":10,"download_mbps":100,"session_minutes":60});
+        let denied = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/api/access-policies",
+                "wrong",
+                input.clone(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert!(mock.operations.lock().await.is_empty());
+        let created = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/api/access-policies",
+                &csrf,
+                input.clone(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::OK);
+        let policy: serde_json::Value =
+            serde_json::from_slice(&to_bytes(created.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(policy["status"], "active");
+        assert!(policy.get("settings_json").is_none());
+        let path = format!("/api/access-policies/{}", policy["id"].as_str().unwrap());
+        *mock.policy_skip_patch.lock().await = true;
+        let mut changed = input.clone();
+        changed["upload_mbps"] = json!(30);
+        let mismatch = app
+            .clone()
+            .oneshot(request("PUT", &path, &csrf, changed.clone()))
+            .await
+            .unwrap();
+        assert_eq!(mismatch.status(), StatusCode::CONFLICT);
+        let pending: String = sqlx::query_scalar("SELECT status FROM access_policy")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(pending, "pending");
+        *mock.policy_skip_patch.lock().await = false;
+        assert_eq!(
+            app.clone()
+                .oneshot(request("PUT", &path, &csrf, changed))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        mock.secrets.lock().await.push(json!({".id":"*E","name":"external-user","service":"l2tp","profile":policy["profile_name"]}));
+        assert_eq!(
+            app.clone()
+                .oneshot(request("DELETE", &path, &csrf, json!({})))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        mock.secrets.lock().await.clear();
+        {
+            let mut rows = mock.ppp_profiles.lock().await;
+            rows.iter_mut()
+                .find(|row| row["name"] == policy["profile_name"])
+                .unwrap()["comment"] = json!("external ownership");
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(request("DELETE", &path, &csrf, json!({})))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        {
+            let mut rows = mock.ppp_profiles.lock().await;
+            rows.iter_mut()
+                .find(|row| row["name"] == policy["profile_name"])
+                .unwrap()["comment"] = json!(format!(
+                "vpn-portal-policy:{}",
+                policy["id"].as_str().unwrap()
+            ));
+        }
+        assert_eq!(
+            app.clone()
+                .oneshot(request("DELETE", &path, &csrf, json!({})))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(mock.ppp_profiles.lock().await.len(), 1);
+        assert_eq!(mock.ppp_profiles.lock().await[0]["name"], "default");
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn access_policy_routes_reject_clients_and_scripted_bases_before_writes() {
+        let (router, mock, task) = start_mock_routeros().await;
+        *mock.ppp_profiles.lock().await =
+            vec![json!({".id":"*D","name":"default","on-up":"operator-script"})];
+        let (app, db) = test_app_with_router(None, Some(router)).await;
+        let public = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/access-policies")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(public.status(), StatusCode::UNAUTHORIZED);
+        let (owner_cookie, csrf) = insert_test_owner(&app, &db).await;
+        let input = json!({"name":"Guest","base_profile":"default","upload_mbps":5,"download_mbps":20,"session_minutes":120});
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/access-policies")
+                    .header(header::COOKIE, &owner_cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-csrf-token", &csrf)
+                    .body(Body::from(input.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert!(mock.operations.lock().await.is_empty());
+        insert_test_vpn_account(&db, &mock, "policy-client", "*1").await;
+        let password = test_credential();
+        let hash = hash_password(Zeroizing::new(password.clone()))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE vpn_account SET password_hash=? WHERE username='policy-client'")
+            .bind(hash)
+            .execute(&db)
+            .await
+            .unwrap();
+        let (client_cookie, _) = authenticate(&app, "policy-client", &password).await;
+        let denied = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/access-policies")
+                    .header(header::COOKIE, client_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        task.abort();
     }
 }

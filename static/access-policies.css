@@ -1,0 +1,8 @@
+.policy-presets { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
+.policy-form { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 18px; margin: 24px 0; padding: 24px; border: 1px solid #ffffff25; border-radius: 20px; background: #121b2bc9; }
+.policy-form label { display: grid; gap: 8px; font-size: 15px; color: #d4dcee; }
+.policy-form input,.policy-form select { min-height: 48px; min-width: 0; padding: 10px; color: #e2edff; background: #080e1d; border: 1px solid #d0e3ff35; border-radius: 10px; font: inherit; }
+.policy-form input:focus-visible,.policy-form select:focus-visible { outline: 2px solid #a4efff; outline-offset: 2px; }
+.policy-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.policy-table td:last-child button { margin: 4px; }
+.policy-table .policy-detail { white-space: normal; color: #a7b3cd; font-size: 13px; padding-top: 0; }
