@@ -279,7 +279,7 @@ function renderSessionTraffic(sessions) {
 }
 
 function setActiveView(view) {
-  if (currentRole !== "owner" || !["overview", "users", "stats", "history", "policies"].includes(view)) return;
+  if (currentRole !== "owner" || !["overview", "users", "stats", "history", "policies", "health"].includes(view)) return;
   activeView = view;
   for (const panel of viewPanels) panel.hidden = panel.dataset.viewPanel !== view;
   for (const button of viewButtons) {
@@ -289,13 +289,14 @@ function setActiveView(view) {
     else button.removeAttribute("aria-current");
   }
   const isUsers = view === "users";
-  viewTitle.textContent = { overview: "Overview", users: "VPN users", stats: "Stats", history: "History", policies: "Policies" }[view];
-  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits" }[view];
+  viewTitle.textContent = { overview: "Overview", users: "VPN users", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics" }[view];
+  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks" }[view];
   addUserButton.hidden = !isUsers;
   addUserButton.disabled = isUsers && !ovpnServerReady;
   if (view === "history") void loadHistory(true);
   if (view === "stats") void loadUsage();
   if (view === "policies") void globalThis.portalPolicies?.open();
+  if (view === "health") void globalThis.portalHealth?.open();
 }
 
 function setServerReadiness(ready, label, state, message) {
@@ -406,6 +407,7 @@ function renderRouterFooter(router) {
 }
 
 function clearOwnerFeatureState() {
+  globalThis.portalHealth?.reset();
   globalThis.portalPolicies?.reset();
   usageRequestId++;
   exportRequestId++;

@@ -761,3 +761,16 @@ body { font-size: 18px; }
 .editor-dialog label.editor-checkbox { display: flex; align-items: flex-start; gap: 10px; margin: 18px 0 0; font-size: 16px; line-height: 1.5; }
 .editor-dialog .editor-checkbox input { width: 20px; min-width: 20px; height: 20px; min-height: 20px; flex: 0 0 20px; margin: 2px 0 0; accent-color: #31b6ff; }
 @media (max-width: 700px) { .usage-chart { padding-inline: 4px; } .history-filters input { width: 100%; min-width: 0; } }
+
+/* Independent read-only diagnostics, with text labels alongside status colors. */
+.health-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 18px; padding: 0; list-style: none; margin-top: 24px; }
+.health-check { min-width: 0; padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: #10213088; overflow-wrap: anywhere; }
+.health-check-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.health-check h3 { margin: 0; font-size: 21px; }
+.health-check-badge { border: 1px solid currentColor; border-radius: 999px; padding: 4px 10px; font-size: 14px; color: #b7c5d0; }
+.health-check[data-state="ok"] .health-check-badge { color: #78dfba; }
+.health-check[data-state="warning"] .health-check-badge { color: #f2cd84; }
+.health-check[data-state="unavailable"] .health-check-badge { color: #ffabb7; }
+.health-check .health-guidance { font-size: 16px; color: var(--muted); line-height: 1.65; margin-top: 14px; }
+.health-details { font-size: 16px; color: #b8d5ee; }
+#health-panel .section-heading { flex-wrap: wrap; gap: 14px; }

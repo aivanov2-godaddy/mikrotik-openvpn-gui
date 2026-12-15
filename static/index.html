@@ -49,6 +49,7 @@
           </button>
             <button class="nav-item" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
             <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
+            <button class="nav-item" type="button" data-view="health"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span>Health</span></button>
           <button class="nav-item" type="button" data-view="policies"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3"/></svg><span>Policies</span></button>
 
           <button class="nav-item" id="open-owner-security" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l6 3v5c0 4-6 7-6 7s-6-3-6-7V5z"/><path d="M7 9l2 2 4-4"/></svg><span>Security</span></button>
@@ -140,6 +141,7 @@
             </button>
             <button class="workspace-tab" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
             <button class="workspace-tab" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
+            <button class="workspace-tab" type="button" data-view="health"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span>Health</span></button>
           </div>
           <div class="content-toolbar" id="content-toolbar" hidden>
             <div class="toolbar-title">
@@ -321,6 +323,15 @@
               <p class="users-status" id="policy-status" role="status" aria-live="polite"></p>
               <div class="users-table-wrap"><table class="users-table policy-table" aria-label="Access policies"><thead><tr><th>Name</th><th>Upload / Download Mbps</th><th>Session limit</th><th>State</th><th>Actions</th></tr></thead><tbody id="policy-list"></tbody></table></div>
             </section>
+            <section class="view-panel" id="health-panel" data-view-panel="health" hidden>
+              <section class="health-diagnostics" aria-labelledby="health-title">
+                <div class="section-heading"><h2 id="health-title">Health &amp; Diagnostics</h2><button class="secondary-button" id="health-refresh" type="button">Refresh checks</button></div>
+                <p>Check portal services and storage without changing settings. Each component is checked independently.</p>
+                <p class="users-status" id="health-status" role="status" aria-live="polite">Health checks have not been loaded.</p>
+                <ul class="health-checks" id="health-checks"></ul>
+              </section>
+            </section>
+
             <section class="view-panel" id="history-panel" data-view-panel="history" hidden>
               <section class="server-status" aria-labelledby="history-title">
                 <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
@@ -414,5 +425,6 @@
     <script src="/access-policies.js" defer></script>
 
     <script src="/owner-security.js" defer></script>
+    <script src="/health-diagnostics.js" defer></script>
   </body>
 </html>

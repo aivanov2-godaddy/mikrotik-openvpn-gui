@@ -44,6 +44,7 @@ mod client_onboarding;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
+mod health_diagnostics;
 mod owner_security;
 mod process_security;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -954,6 +955,7 @@ where
         .route("/api/vpn-users/{username}/state", patch(set_vpn_user_state))
         .route("/api/vpn-users/{username}/password", put(change_vpn_user_password))
         .merge(owner_security::routes())
+        .merge(health_diagnostics::routes())
         .fallback_service(ServeDir::new("static").append_index_html_on_directories(true))
         .layer(axum::middleware::from_fn_with_state(state.clone(), owner_security::gate))
         .with_state(state)
@@ -3648,6 +3650,18 @@ async fn require_owner(session: &Session) -> Result<(), (StatusCode, Json<ApiErr
     match session_user(session).await?.1.as_deref() {
         Some("owner") => Ok(()),
         Some(_) => Err(api_error(StatusCode::FORBIDDEN, "owner_access_required")),
+        None => Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        )),
+    }
+}
+
+// Integration helper: the administrator-role module provides this same gate.
+async fn require_admin_read(session: &Session) -> Result<(), (StatusCode, Json<ApiError>)> {
+    match session_user(session).await?.1.as_deref() {
+        Some("owner" | "operator" | "viewer") => Ok(()),
+        Some(_) => Err(api_error(StatusCode::FORBIDDEN, "admin_access_required")),
         None => Err(api_error(
             StatusCode::UNAUTHORIZED,
             "authentication_required",
