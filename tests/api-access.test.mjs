@@ -157,3 +157,12 @@ test("server-side loss of owner access clears already rendered private token met
   assert.equal(h.get("api-generate").disabled, true);
   assert.match(h.get("api-status").textContent, /session ended/u);
 });
+
+test("owner revocation during a post-revoke refresh clears the list without losing the successful outcome", async () => {
+  const h = harness(); await h.load(); h.get("api-token-list").children[0].children.at(-1).trigger();
+  h.respond(1, null, 204); await flush();
+  h.respond(2, { error: "owner_access_required" }, 403); await flush();
+  assert.equal(h.get("api-token-list").children.length, 0);
+  assert.equal(h.get("api-generate").disabled, true);
+  assert.match(h.get("api-status").textContent, /token revoked.*Owner access ended/u);
+});

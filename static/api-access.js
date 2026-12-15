@@ -21,6 +21,7 @@
     api_unavailable: "API token storage is unavailable. Try again shortly.",
     too_many_attempts: "Too many confirmation attempts. Wait before retrying.",
     authentication_required: "Your session ended. Sign in again.",
+    owner_access_required: "Owner access ended. Sign in as the owner again.",
     csrf_token_invalid: "Refresh your session before retrying this action.",
   })[code] || "The API action could not be completed. Refresh and try again.";
   function clearToken() {
@@ -96,8 +97,12 @@
             try {
               const data = await api("/api/owner/api-tokens", "GET", undefined, signal);
               if (valid()) { render(data); say("API token revoked."); }
-            } catch {
-              if (valid()) say("API token revoked. The refreshed list is unavailable; select Refresh tokens to reload it.", true);
+            } catch (error) {
+              if (valid()) {
+                if (["authentication_required", "owner_access_required"].includes(error.message)) {
+                  reset(); say("API token revoked. Owner access ended; sign in again.", true);
+                } else say("API token revoked. The refreshed list is unavailable; select Refresh tokens to reload it.", true);
+              }
             }
           });
         });
