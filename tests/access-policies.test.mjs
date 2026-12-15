@@ -12,13 +12,13 @@ function node() {
   };
 }
 function harness(fetch) {
-  const nodes = Object.fromEntries(["form","list","status","id","name","base","upload","download","session","new","refresh"].map(key => [key, node()]));
+  const nodes = Object.fromEntries(["form","list","status","id","name","base","upload","download","session","new","refresh","presets"].map(key => [key, node()]));
   const templates = ["guest","standard","unlimited"].map(name => Object.assign(node(), { dataset: { policyTemplate: name } }));
   nodes.form.reset = () => { for (const key of ["id","name","upload","download","session"]) nodes[key].value = ""; };
   nodes.form.querySelectorAll = () => Object.values(nodes).filter(n => n !== nodes.form);
   const context = vm.createContext({ fetch, currentRole: "owner", portalGeneration: 1, csrfToken: "csrf",
     window: { confirm: () => true }, document: { createElement: node,
-      querySelector: s => nodes[s.replace("#policy-", "")], querySelectorAll: () => templates },
+      querySelector: s => s === ".policy-presets" ? nodes.presets : nodes[s.replace("#policy-", "")], querySelectorAll: () => templates },
   });
   vm.runInContext(source, context);
   return { context, nodes, templates, ui: context.window.portalPolicies };
@@ -63,4 +63,20 @@ test("delete sends CSRF and ignores its result after role change", async () => {
   h.context.currentRole = "client"; h.context.portalGeneration++; h.ui.reset();
   pending.resolve({ ok: true, status: 204 }); await remove;
   assert.equal(requests.length, 2); assert.equal(h.nodes.list.children.length, 0);
+});
+
+test("Viewer and Operator can read policies while all policy mutation controls stay unavailable", async () => {
+  for (const role of ["viewer", "operator"]) {
+    const calls = [];
+    const h = harness(async (...args) => { calls.push(args); return response([policy("Guest")]); });
+    h.context.currentRole = role;
+    await h.ui.open();
+    assert.equal(h.nodes.form.hidden, true);
+    assert.equal(h.nodes.presets.hidden, true);
+    const actions = h.nodes.list.children[0].children[4].children;
+    assert.equal(actions[0].disabled, true); assert.equal(actions[1].disabled, true);
+    h.templates[0].listeners.click();
+    h.nodes.form.listeners.submit({ preventDefault() {} }); await Promise.resolve();
+    assert.equal(calls.length, 1);
+  }
 });

@@ -48,9 +48,12 @@
             <span>VPN users</span>
           </button>
             <button class="nav-item" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
-            <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
+            <button class="nav-item" type="button" data-view="connections"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="3"/><circle cx="15" cy="10" r="3"/><path d="M8 10h4M5 4v3M15 13v3"/></svg><span>Connections</span></button>
+          <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
+            <button class="nav-item" type="button" data-view="health"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span>Health</span></button>
           <button class="nav-item" type="button" data-view="policies"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3"/></svg><span>Policies</span></button>
 
+          <button class="nav-item" id="open-administrators" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="6" r="3"/><path d="M2 16a5 5 0 0 1 10 0M14 8l2-2 2 2v4l-2 2-2-2z"/></svg><span>Administrators</span></button>
           <button class="nav-item" id="open-owner-security" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l6 3v5c0 4-6 7-6 7s-6-3-6-7V5z"/><path d="M7 9l2 2 4-4"/></svg><span>Security</span></button>
         </nav>
         <div class="sidebar-bottom" id="sidebar-status" data-state="unknown">
@@ -139,7 +142,9 @@
               <span class="tab-count" id="user-count" hidden>0</span>
             </button>
             <button class="workspace-tab" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
+            <button class="workspace-tab" type="button" data-view="connections"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="3"/><circle cx="15" cy="10" r="3"/><path d="M8 10h4M5 4v3M15 13v3"/></svg><span>Connections</span></button>
             <button class="workspace-tab" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
+            <button class="workspace-tab" type="button" data-view="health"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span>Health</span></button>
           </div>
           <div class="content-toolbar" id="content-toolbar" hidden>
             <div class="toolbar-title">
@@ -321,12 +326,37 @@
               <p class="users-status" id="policy-status" role="status" aria-live="polite"></p>
               <div class="users-table-wrap"><table class="users-table policy-table" aria-label="Access policies"><thead><tr><th>Name</th><th>Upload / Download Mbps</th><th>Session limit</th><th>State</th><th>Actions</th></tr></thead><tbody id="policy-list"></tbody></table></div>
             </section>
+            <section class="view-panel" id="health-panel" data-view-panel="health" hidden>
+              <section class="health-diagnostics" aria-labelledby="health-title">
+                <div class="section-heading"><h2 id="health-title">Health &amp; Diagnostics</h2><button class="secondary-button" id="health-refresh" type="button">Refresh checks</button></div>
+                <p>Check portal services and storage without changing settings. Each component is checked independently.</p>
+                <p class="users-status" id="health-status" role="status" aria-live="polite">Health checks have not been loaded.</p>
+                <ul class="health-checks" id="health-checks"></ul>
+              </section>
+            </section>
+
+            <section class="view-panel" id="connections-panel" data-view-panel="connections" hidden>
+              <section class="server-status" aria-labelledby="connections-title">
+                <div class="section-heading"><h2 id="connections-title">Connection history</h2><button class="secondary-button" id="connection-refresh" type="button">Refresh</button></div>
+                <p>Observed VPN sessions for portal-managed accounts. Exact disconnect times and activity between polls are unavailable.</p>
+                <form class="history-filters" id="connection-filters">
+                  <label>Period<select id="connection-days"><option value="1">24 hours</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="180">180 days</option></select></label>
+                  <label>Username<input id="connection-username" maxlength="27" autocomplete="off" placeholder="All users"></label>
+                  <label>State<select id="connection-state"><option value="">All observations</option><option value="observed">Recently observed</option><option value="ended">No longer observed</option><option value="uncertain">Uncertain end / stale</option></select></label>
+                  <button class="secondary-button" type="submit">Apply filters</button>
+                </form>
+                <p id="connection-status" class="users-status" role="status" aria-live="polite">Connection history has not been loaded.</p>
+                <p id="connection-coverage" class="users-status"></p>
+                <ul id="connection-list" class="connection-observations"></ul>
+                <button class="secondary-button" id="connection-more" type="button" hidden>Load older observations</button>
+              </section>
+            </section>
             <section class="view-panel" id="history-panel" data-view-panel="history" hidden>
               <section class="server-status" aria-labelledby="history-title">
                 <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
                 <p class="openvpn-setup-copy">Portal sign-ins and actions only. RouterOS activity outside the portal is not recorded. History is retained to a maximum of 10,000 events.</p>
                 <form class="history-filters" id="history-filters" hidden>
-                  <label>Action<select id="history-action"><option value="">All actions</option><option value="owner_reauthenticate">Confirm owner password</option><option value="register_owner_passkey">Register passkey</option><option value="remove_owner_passkey">Remove passkey</option><option value="regenerate_recovery_codes">Regenerate recovery codes</option><option value="revoke_owner_session">Revoke portal session</option><option value="save_access_policy">Save access policy</option><option value="delete_access_policy">Delete access policy</option><option value="bulk_preview">Bulk preview</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
+                  <label>Action<select id="history-action"><option value="">All actions</option><option value="create_administrator">Create administrator</option><option value="update_administrator">Update administrator</option><option value="delete_administrator">Delete administrator</option><option value="owner_reauthenticate">Confirm owner password</option><option value="register_owner_passkey">Register passkey</option><option value="remove_owner_passkey">Remove passkey</option><option value="regenerate_recovery_codes">Regenerate recovery codes</option><option value="revoke_owner_session">Revoke portal session</option><option value="save_access_policy">Save access policy</option><option value="delete_access_policy">Delete access policy</option><option value="bulk_preview">Bulk preview</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
                   <label>Outcome<select id="history-outcome"><option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option><option value="rate_limited">Rate limited</option></select></label>
                   <label>User or actor<input id="history-username" type="text" maxlength="254" autocomplete="off" placeholder="Username or email"></label>
                   <label>From (UTC)<input id="history-from" type="date"></label>
@@ -384,6 +414,23 @@
         </div>
       </form>
     </dialog>
+    <dialog class="editor-dialog owner-security-dialog" id="administrators-dialog" aria-labelledby="administrators-title">
+      <header class="security-heading"><div><p class="eyebrow">OWNER ACCESS</p><h2 id="administrators-title">Administrators</h2></div><button id="close-administrators" class="secondary-button" type="button">Close</button></header>
+      <p>Viewer: read-only operational views. Operator: those views plus VPN user management. Only the owner controls security, administrators, RouterOS setup and shared access policies.</p>
+      <p id="administrator-status" class="users-status" role="status" aria-live="polite"></p>
+      <section><h3>Confirm sensitive changes</h3><form id="administrator-reauth"><label for="administrator-owner-password">Current owner password</label><input id="administrator-owner-password" type="password" autocomplete="current-password" maxlength="1024" required><button type="submit" class="secondary-button">Confirm password</button></form></section>
+      <section><h3>Staff accounts</h3><ul id="administrator-list" class="security-items"></ul><button id="administrator-refresh" type="button" class="secondary-button">Refresh</button></section>
+      <section><h3 id="administrator-form-title">Add administrator</h3><form id="administrator-form">
+        <input id="administrator-id" type="hidden">
+        <label for="administrator-email">Email</label><input id="administrator-email" type="email" autocomplete="off" maxlength="254" required>
+        <label for="administrator-role">Role</label><select id="administrator-role"><option value="viewer">Viewer — read only</option><option value="operator">Operator — manage VPN users</option></select>
+        <label class="editor-checkbox"><input id="administrator-enabled" type="checkbox" checked> Enabled</label>
+        <label for="administrator-password">New password</label><input id="administrator-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <label for="administrator-confirmation">Confirm new password</label><input id="administrator-confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <p>When editing, leave both password fields empty to keep the current password. Email cannot be changed; recreate the account to change its identity.</p>
+        <div class="editor-actions"><button class="primary-button" type="submit">Save administrator</button><button class="secondary-button" id="administrator-new" type="button">Add another</button><button class="delete-button" id="administrator-delete" type="button" hidden>Delete administrator</button></div>
+      </form></section>
+    </dialog>
     <dialog class="editor-dialog owner-security-dialog" id="owner-security-dialog" aria-labelledby="owner-security-title">
       <header class="security-heading"><div><p class="eyebrow">OWNER ACCESS</p><h2 id="owner-security-title">Security</h2></div><button id="close-owner-security" class="secondary-button" type="button">Close</button></header>
       <p class="users-status" id="owner-security-status" role="status" aria-live="polite"></p>
@@ -414,5 +461,8 @@
     <script src="/access-policies.js" defer></script>
 
     <script src="/owner-security.js" defer></script>
+    <script src="/health-diagnostics.js" defer></script>
+    <script src="/connection-history.js" defer></script>
+    <script src="/admin-roles.js" defer></script>
   </body>
 </html>

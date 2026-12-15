@@ -104,7 +104,15 @@ Stats shows the VPN session's username, tunnel address, endpoint and uptime when
 The owner VPN users view lists live OpenVPN sessions, their available RouterOS details, per-user byte totals, and aggregate totals for sessions that are active at the time of each refresh. These sampled tunnel-interface counters follow RouterOS resets; static-interface counters may persist across reconnects. Session and interface reads are successive polling snapshots, so reconnects during a refresh can change attribution until the next sample. These are not lifetime account totals. Missing counters are shown as unavailable, and a failed RouterOS refresh clears the prior session readings. The portal polls every 15 seconds while the owner view is active.
 
 
-The owner-only History view records portal sign-ins and VPN user actions in the persistent SQLite database. Entries include the actor and role, action, target, time, outcome, and limited action metadata. Control characters are removed from recorded fields, and the newest 10,000 events are retained. The history covers actions performed through this portal; it does not include RouterOS activity outside the portal.
+The History view records portal sign-ins and VPN user actions in the persistent SQLite database. Entries include the actor and role, action, target, time, outcome, and limited action metadata. Control characters are removed from recorded fields, and the newest 10,000 events are retained. The history covers actions performed through this portal; it does not include RouterOS activity outside the portal.
+
+### Health, Connections and staff administrators
+
+**Health** provides read-only RouterOS, Redis, database, storage and certificate diagnostics with a timestamp and troubleshooting guidance. **Connections** records observed VPN sessions separately from portal actions, with addresses, uptime and attributable traffic. Collection gaps and uncertain endings are labeled; short sessions between polls can be missed.
+
+The owner can create **Viewer** accounts for operational read access and **Operator** accounts for VPN user management. Owner security, staff administration, VPN server setup and access-policy definitions remain owner-only. No staff account is created automatically. Password, role and availability changes invalidate existing staff sessions on their next API request.
+
+See [permissions, observation limits and upgrade guidance](docs/features/diagnostics-connections-roles.md).
 
 ### Account expiry
 

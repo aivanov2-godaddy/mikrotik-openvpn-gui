@@ -279,7 +279,7 @@ pub(super) async fn list(
     State(state): State<AppState>,
     session: Session,
 ) -> ApiResult<Json<PolicyList>> {
-    require_owner(&session).await?;
+    require_admin_read(&session).await?;
     let mut policies = sqlx::query_as::<_, AccessPolicy>(
         "SELECT * FROM access_policy ORDER BY name COLLATE NOCASE",
     )

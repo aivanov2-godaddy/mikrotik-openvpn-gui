@@ -50,7 +50,7 @@ pub(super) async fn history(
     session: Session,
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<UsageResponse>, (StatusCode, Json<ApiError>)> {
-    require_owner(&session).await?;
+    require_admin_read(&session).await?;
     if query.period.as_deref().is_some_and(|p| p != "month") {
         return Err(api_error(StatusCode::BAD_REQUEST, "usage_filter_invalid"));
     }
@@ -168,7 +168,7 @@ fn delta(old: &Baseline, sample: &Sample, uptime: i64, now: i64) -> Option<(i64,
 }
 
 // RouterOS compact time (1w2d3h4m5s) or clock suffix (1d03:04:05).
-fn uptime_seconds(value: &str) -> Option<i64> {
+pub(super) fn uptime_seconds(value: &str) -> Option<i64> {
     if value.is_empty() || value.len() > 64 {
         return None;
     }
@@ -286,6 +286,25 @@ pub(super) async fn collect(state: &AppState) -> Result<(), ()> {
     .await
     .map_err(|_| ())?;
     let mut samples = Vec::new();
+    // A portal suspension can deliberately leave an existing tunnel connected.
+    // Observe all still-bound accounts, while preserving active-only usage rules.
+    let history_accounts = sqlx::query_as::<_, PortalAccountLink>(
+        "SELECT account_id,username,routeros_id,expires_at FROM vpn_account",
+    )
+    .fetch_all(&state.database)
+    .await
+    .map_err(|_| ())?;
+    connection_history::observe(
+        &state.database,
+        &history_accounts,
+        &secrets,
+        &sessions,
+        &interfaces,
+        uptime,
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+    )
+    .await
+    .map_err(|_| ())?;
     for account in accounts {
         let marker = format!("vpn-portal-managed:{}", account.account_id);
         if !secrets.iter().any(|s| {
@@ -346,6 +365,16 @@ pub(super) async fn collect(state: &AppState) -> Result<(), ()> {
 
 pub(super) fn start(state: AppState) -> task::JoinHandle<()> {
     task::spawn(async move {
+        // A process restart creates an observation boundary, even if it is brief.
+        loop {
+            if connection_history::break_collection(&state.database, "collector_restart")
+                .await
+                .is_ok()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(INTERVAL)).await;
+        }
         let mut interval = tokio::time::interval(Duration::from_secs(INTERVAL));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -355,6 +384,12 @@ pub(super) fn start(state: AppState) -> task::JoinHandle<()> {
                     "usage collection unavailable; interval excluded until a valid baseline resumes"
                 );
                 // A failed observation breaks continuity even within MAX_GAP.
+                if connection_history::break_collection(&state.database, "observation_gap")
+                    .await
+                    .is_err()
+                {
+                    tokio::time::sleep(Duration::from_secs((MAX_GAP + 1) as u64)).await;
+                }
                 if sqlx::query("DELETE FROM vpn_usage_baseline")
                     .execute(&state.database)
                     .await

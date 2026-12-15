@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../static/app.js", import.meta.url), "utf8");
+const roleSource = source.slice(source.indexOf("function isAdminRole("), source.indexOf("let portalGeneration"));
 const footerSource = source.slice(source.indexOf("function setFooterStatus("), source.indexOf("async function initializePortal()"));
 const statsSource = source.slice(source.indexOf("function formatBytes("), source.indexOf("function setActiveView("));
 const refreshSource = source.slice(source.indexOf("async function refreshInventory()"), source.indexOf('setupForm.addEventListener("submit",'));
@@ -28,7 +29,7 @@ function harness(fetch = async () => ({ status: 200, ok: true, json: async () =>
     context[name] = node();
   }
   for (const name of ["sessionUsageState", "sessionUpdatedAt", "sessionTotalTraffic", "sessionTrafficUsers"]) context[name] = node();
-  vm.runInContext(footerSource + statsSource + refreshSource, context);
+  vm.runInContext(roleSource + footerSource + statsSource + refreshSource, context);
   context.initializePortal = async () => {
     context.portalGeneration++;
     context.currentRole = null;

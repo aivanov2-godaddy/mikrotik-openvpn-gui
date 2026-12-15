@@ -52,8 +52,9 @@ name or ownership marker blocks both editing and deletion. Deletion never remove
 a base profile. Router changes performed outside the portal can race with reads;
 avoid concurrently editing these owned profiles directly on RouterOS.
 
-CRUD routes require an owner session; mutations also require CSRF and use the
-account lifecycle lock. History records policy IDs and outcomes, not passwords or
+Reading policies is available to the owner, Operator and Viewer. Creating,
+updating or deleting a policy requires the owner; mutations also require CSRF and
+use the account lifecycle lock. History records policy IDs and outcomes, not passwords or
 base configuration values. RouterOS configuration readback verifies the requested
 settings, not physical throughput; real traffic enforcement still depends on the
 operator's RouterOS networking/queue configuration.
