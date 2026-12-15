@@ -1,0 +1,30 @@
+/* Original vector marks are decorative; diagnostic titles stay readable text. */
+.health-check-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.health-check-heading h3::before {
+  content: "";
+  display: block;
+  inline-size: 1.3em;
+  block-size: 1.3em;
+  flex: 0 0 1.3em;
+  background: linear-gradient(135deg, var(--blue, #a4efff), #b7c8ff);
+  -webkit-mask-image: var(--health-icon);
+  mask-image: var(--health-icon);
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+.health-check-heading[data-component="routeros"] { --health-icon: url("/icons/health-router.svg"); }
+.health-check-heading[data-component="redis"] { --health-icon: url("/icons/health-sessions.svg"); }
+.health-check-heading[data-component="database"] { --health-icon: url("/icons/health-database.svg"); }
+.health-check-heading[data-component="storage"] { --health-icon: url("/icons/health-storage.svg"); }
+.health-check-heading[data-component="certificate"] { --health-icon: url("/icons/health-certificate.svg"); }
