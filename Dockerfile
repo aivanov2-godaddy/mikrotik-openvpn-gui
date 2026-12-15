@@ -78,5 +78,8 @@ RUN test ! -w /usr/local/bin/vpn-portal \
     && test ! -w /app/static/app.js \
     && test ! -w /app/static/styles.css \
     && test ! -w /app/static/openvpn-logo.svg \
+    && test -z "$(command -v dpkg-source)" \
+    && test ! -e /usr/bin/dpkg-source && test ! -L /usr/bin/dpkg-source \
+    && test ! -e /usr/share/perl5/Dpkg && test ! -L /usr/share/perl5/Dpkg \
     && test -w /data
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

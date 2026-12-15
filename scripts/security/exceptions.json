@@ -66,6 +66,17 @@
     "expires": "2027-01-12"
   },
   {
+    "subject": "portal",
+    "id": "CVE-2026-91094",
+    "os": "debian",
+    "os_version": "12.15",
+    "packages": {"dpkg": "1.21.23"},
+    "status": "not_affected",
+    "reason": "Affected dpkg-source quilt extraction is implemented in dpkg-dev/libdpkg-perl, absent from this binary runtime. The gate rejects both packages; build and exact-image smoke reject the source CLI and Dpkg Perl module tree, including symlinks. dpkg itself remains unfixed; this is component absence, not a package fix.",
+    "reference": "https://security-tracker.debian.org/tracker/CVE-2026-91094",
+    "expires": "2027-01-12"
+  },
+  {
     "subject": "redis",
     "id": "CVE-2026-140044",
     "os": "alpine",
