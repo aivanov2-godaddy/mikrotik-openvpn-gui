@@ -50,13 +50,20 @@
     if (!value) {
       $("telegram-pair").disabled = !settings?.token_configured;
       $("telegram-check-pair").disabled = !pairing || matched;
+      $("telegram-copy-command").disabled = !pairing || matched || !$("telegram-start-command").value;
       $("telegram-test").disabled = !settings?.token_configured || !settings?.chat_id;
     }
+  }
+  function clearPairing() {
+    pairing = null; matched = false;
+    $("telegram-pairing").hidden = true; $("telegram-start-link").removeAttribute("href");
+    $("telegram-start-command").value = ""; $("telegram-copy-command").disabled = true;
+    $("telegram-pairing-copy").textContent = "";
   }
   function reset() {
     epoch++; controller?.abort(); controller = null; settings = null; pairing = null; matched = false;
     form.reset(); $("telegram-reauth").reset(); controls(false);
-    $("telegram-pairing").hidden = true; $("telegram-start-link").removeAttribute("href");
+    clearPairing();
     for (const id of ["telegram-token-state", "telegram-recipient", "telegram-delivery", "telegram-pairing-copy"]) $(id).textContent = "";
     $("telegram-bot-name").textContent = "Not connected"; message("Telegram settings have not been loaded.");
   }
@@ -78,11 +85,12 @@
     controller?.abort(); controller = new AbortController(); controls(true);
     const valid = () => current(generation, request);
     try { await work(valid, controller.signal); if (valid() && success) message(success); }
-    catch (error) { if (valid()) message(explain(error.message), true); }
+    catch (error) { if (valid()) { if (["telegram_pairing_expired", "telegram_pairing_invalid"].includes(error.message)) clearPairing(); message(explain(error.message), true); } }
     finally { if (owner() && generation === portalGeneration && request === epoch) { $("telegram-owner-password").value = ""; controls(false); } }
   }
   async function open() {
     await run(async (valid, signal) => {
+      clearPairing();
       const data = await api("/api/notifications/telegram", "GET", undefined, signal);
       if (valid()) render(data);
     }, "Preferences loaded. Save after connecting a new recipient or changing alert rules.");
@@ -90,15 +98,35 @@
   $("telegram-refresh").addEventListener("click", () => { void open(); });
   $("telegram-pair").addEventListener("click", () => {
     void run(async (valid, signal) => {
+      clearPairing();
       const data = await api("/api/notifications/telegram/pair", "POST", {}, signal);
       if (!valid()) return;
       const url = new URL(data.start_url);
-      if (url.origin !== "https://t.me" || !/^\/[A-Za-z0-9_]{5,32}$/u.test(url.pathname) || !url.searchParams.get("start")) throw new Error("telegram_unavailable");
+      const code = url.searchParams.get("start");
+      if (url.origin !== "https://t.me" || url.username || url.password || url.hash ||
+          !/^\/[A-Za-z0-9_]{5,32}$/u.test(url.pathname) || url.pathname !== "/" + data.bot_username ||
+          Array.from(url.searchParams.keys()).length !== 1 || !/^[a-f0-9]{32}$/u.test(code || "") ||
+          !Number.isSafeInteger(data.expires_at)) throw new Error("telegram_unavailable");
       pairing = data; matched = false;
+      $("telegram-start-command").value = "/start " + code;
       $("telegram-start-link").href = url.href; $("telegram-pairing").hidden = false;
       $("telegram-bot-name").textContent = "@" + data.bot_username;
-      $("telegram-pairing-copy").textContent = "Open this link, tap Start in Telegram, then check the chat here. Link expires " + new Date(data.expires_at * 1000).toLocaleTimeString() + ".";
+      $("telegram-pairing-copy").textContent = "Tap Start using this link, or copy and send the complete command below in the bot's private chat. A plain /start cannot connect your account. The bot does not reply during pairing; return here and check the chat. This command expires " + new Date(data.expires_at * 1000).toLocaleTimeString() + ".";
     }, "Telegram link created. The recipient is not saved until you confirm it with Save settings.");
+  });
+  $("telegram-copy-command").addEventListener("click", () => {
+    if (!owner() || panel.hidden || busy || !pairing || matched || !$("telegram-start-command").value) return;
+    const generation = portalGeneration, request = epoch, id = pairing.pairing_id, command = $("telegram-start-command").value;
+    const valid = () => current(generation, request) && pairing?.pairing_id === id;
+    void (async () => {
+      try {
+        if (!globalThis.navigator?.clipboard?.writeText) throw new Error("clipboard_unavailable");
+        await navigator.clipboard.writeText(command);
+        if (valid()) message("Command copied. Paste and send it in the bot's private chat, then return here and select Check chat. The bot will not reply during pairing.");
+      } catch {
+        if (valid()) { $("telegram-start-command").focus(); $("telegram-start-command").select(); message("Copy is unavailable. Copy the complete selected command manually, send it to the bot, then select Check chat."); }
+      }
+    })();
   });
   $("telegram-check-pair").addEventListener("click", () => {
     if (!pairing) return;
@@ -106,7 +134,7 @@
       const data = await api("/api/notifications/telegram/pair/check", "POST", { pairing_id: pairing.pairing_id }, signal);
       if (!valid()) return;
       matched = data.status === "matched";
-      $("telegram-pairing-copy").textContent = matched ? "Private chat found: " + (data.recipient_username ? "@" + data.recipient_username + " · " : "") + data.chat_id + ". Verify this is your account, then select Save settings to confirm." : "No matching Start message yet. Open the link above and tap Start, then check again.";
+      $("telegram-pairing-copy").textContent = matched ? "Private chat found: " + (data.recipient_username ? "@" + data.recipient_username + " · " : "") + data.chat_id + ". Verify this is your account, then select Save settings to confirm." : "No matching connection command yet. Telegram Web may send only /start. Copy and send the complete /start command below, including its code, then check again. The bot does not reply during pairing.";
       message(matched ? "Private chat matched. Review the recipient above, then save settings." : "Waiting for your Start message.");
     });
   });
@@ -121,7 +149,7 @@
     void run(async (valid, signal) => {
       const data = await api("/api/notifications/telegram", "PUT", payload, signal);
       if (!valid()) return;
-      render(data); pairing = null; matched = false; $("telegram-pairing").hidden = true; $("telegram-start-link").removeAttribute("href"); $("telegram-pairing-copy").textContent = "";
+      render(data); clearPairing();
     }, "Telegram settings saved.");
   });
   $("telegram-test").addEventListener("click", () => { void run(async (_valid, signal) => { await api("/api/notifications/telegram/test", "POST", {}, signal); }, "Test message sent to your saved private Telegram chat."); });
