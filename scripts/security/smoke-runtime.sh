@@ -151,7 +151,7 @@ docker run --detach --pull=never --name "$app" --label "$owner_label=$run_id" \
   --env LISTEN_ADDR=0.0.0.0:8080 --env DATABASE_URL=sqlite:///data/portal.sqlite?mode=rwc \
   --env "REDIS_URL=redis://:$redis_password@smoke-redis:6379/0" \
   --env OWNER_EMAIL=owner@example.invalid --env "OWNER_SETUP_TOKEN=$setup_token" \
-  --env OPENVPN_PUBLIC_HOST=vpn.example.invalid --env RUST_LOG=trace "$config" >/dev/null 2>&1
+  --env OPENVPN_PUBLIC_HOST=vpn.example.invalid --env LD_BIND_NOW=1 --env RUST_LOG=trace "$config" >/dev/null 2>&1
 owned_container "$app"
 [[ "$(docker container inspect --format '{{.Image}}' "$app")" == "$config" ]]
 # The Linux runner can reach its internal bridge directly. Docker does not
