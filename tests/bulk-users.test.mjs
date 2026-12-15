@@ -74,3 +74,14 @@ test('CSV template cannot create an account with a predictable placeholder passw
   const rows = csv.parseBulkCsv(await blob.text());
   assert.equal(rows[0].password,'');
 });
+
+test('Operator can preview and apply bulk user management but Viewer cannot start a preview', async () => {
+  for (const role of ['operator', 'viewer']) {
+    const calls = [];
+    const h = harness(async (path,options) => { calls.push({path,options}); return path.endsWith('/preview') ? ready(['maya']) : {ok:true,status:200,json:async()=>({status:'updated'})}; });
+    h.context.currentRole = role;
+    select(h); h.get('bulk-preview').click(); await flush();
+    if (role === 'viewer') { assert.equal(calls.length,0); assert.equal(h.get('bulk-dialog').open,false); }
+    else { h.get('bulk-apply').click(); await flush(); assert.equal(calls.length,2); assert.equal(calls[1].options.headers['x-csrf-token'],'csrf'); }
+  }
+});

@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../static/app.js", import.meta.url), "utf8");
+const roleSource = source.slice(source.indexOf("function isAdminRole("), source.indexOf("let portalGeneration"));
 const clearSource = source.slice(source.indexOf("function clearOwnerFeatureState()"), source.indexOf("async function initializePortal()"));
 const historySource = source.slice(source.indexOf("async function loadHistory("), source.indexOf('userProfileDialog.addEventListener("cancel",'));
 const editorSource = source.slice(source.indexOf("function resetVpnUserEditor()"), source.indexOf("async function loadHistory("));
@@ -30,7 +31,7 @@ function harness(fetch) {
   });
   for (const key of ["historyUsername", "historyFrom", "historyUntil", "exportHistoryButton", "usageUsers", "usageDaily", "usageChart", "usageUser", "usageFilters", "usageStatus", "usageCoverage", "loadUsageButton", "userExpiryForm", "userExpiryInput", "disconnectUserButton", "disconnectOnSuspend", "disconnectOnPassword", "historyList", "historyFilters", "historyStatus", "historyButton", "loadMoreHistoryButton", "historyAction", "historyOutcome", "liveSessionList", "sessionTrafficUsers", "sessionCount", "sessionUpdatedAt", "sessionTotalTraffic", "sessionUsageState", "userProfileDialog", "userProfileForm", "userProfileStatus", "userPasswordForm", "userPasswordStatus", "userProfileSelect", "userProfileDialogCopy", "userPasswordDialogCopy", "editUserPasswordButton", "toggleUserStateButton", "deleteEditorUserButton", "closeUserEditorButton", "saveUserProfileButton"]) context[key] = node();
   context.initializePortal = async () => { context.portalGeneration++; context.currentRole = null; context.clearOwnerFeatureState(); };
-  vm.runInContext(clearSource + historySource + editorSource, context);
+  vm.runInContext(roleSource + clearSource + historySource + editorSource, context);
   return context;
 }
 function historyResponse(events = [{ created_at: "now", actor: "owner@example.invalid", action: "sign_in", outcome: "success" }]) { return { ok: true, status: 200, json: async () => ({ events, next_before: null }) }; }

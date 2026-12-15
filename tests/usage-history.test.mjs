@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../static/app.js", import.meta.url), "utf8");
+const roleSource = source.slice(source.indexOf("function isAdminRole("), source.indexOf("let portalGeneration"));
 const features = source.slice(source.indexOf("// Persistent usage"), source.lastIndexOf("initializePortal();"));
 const counters = source.slice(source.indexOf("function formatBytes("), source.indexOf("function setActiveView("));
 function node() {
@@ -23,7 +24,7 @@ function harness(fetch = async () => ({ ok: true, json: async () => data() })) {
   });
   for (const name of ["sessionUsageState", "sessionUpdatedAt", "sessionTotalTraffic", "sessionTrafficUsers", "usageUsers", "usageDaily", "usageChart", "usageStatus", "usageCoverage", "usageDays", "usageUser", "loadUsageButton", "usageFilters", "exportHistoryButton", "historyStatus", "historyAction", "historyOutcome", "historyUsername", "historyFrom", "historyUntil", "disconnectUserButton", "userExpiryForm", "userExpiryInput", "userProfileDialog", "userProfileStatus"]) context[name] = node();
   context.usageDays.value = "30";
-  vm.runInContext(counters + features, context);
+  vm.runInContext(roleSource + counters + features, context);
   return context;
 }
 function data() { return { users: [{ username: "pixel", upload_bytes: "1500000000", download_bytes: "1000000000000" }], daily: [{ day: "2026-12-14", username: "pixel", upload_bytes: "1500000000", download_bytes: "1000000000000" }], last_sample_at: 1797240000, sampling_interval_seconds: 30, coverage_note: "Collection gaps are not recovered." }; }

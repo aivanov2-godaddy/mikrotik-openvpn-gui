@@ -16,9 +16,9 @@
     access_policy_routeros_mismatch: "The router profile no longer matches this portal's ownership marker. No change was made to it.",
     access_policy_write_unverified: "The router change could not be verified. The policy remains pending; refresh, then use Edit and save to reconcile it.",
   };
-  const current = generation => currentRole === "owner" && generation === portalGeneration;
+  const current = generation => ["owner", "operator", "viewer"].includes(currentRole) && generation === portalGeneration;
   function message(text) { status.textContent = text; }
-  function controls() { for (const element of form.querySelectorAll("input,select,button")) element.disabled = busy || !available; }
+  function controls() { for (const element of form.querySelectorAll("input,select,button")) element.disabled = currentRole !== "owner" || busy || !available; }
   function clearForm() { form.reset(); fields.id.value = ""; }
   function cell(text) { const td = document.createElement("td"); td.textContent = text; return td; }
   function render() {
@@ -29,7 +29,7 @@
       const actions = document.createElement("td");
       for (const [label, fn] of [["Edit", () => edit(policy)], ["Delete", () => remove(policy)]]) {
         const button = document.createElement("button"); button.type = "button"; button.className = "secondary-button";
-        button.textContent = label; button.disabled = busy || !available; button.addEventListener("click", fn); actions.append(button);
+        button.textContent = label; button.disabled = currentRole !== "owner" || busy || !available; button.addEventListener("click", fn); actions.append(button);
       }
       row.append(actions); list.append(row);
       const detail = document.createElement("tr"), td = cell(`Router profile: ${policy.profile_name} · Base: ${policy.base_profile}`);
@@ -45,6 +45,8 @@
   async function open() {
     const generation = portalGeneration, id = ++requestId;
     if (!current(generation)) return;
+    form.hidden = currentRole !== "owner";
+    document.querySelector(".policy-presets").hidden = currentRole !== "owner";
     message("Reading policies and base profiles…");
     try {
       const response = await fetch("/api/access-policies", { cache: "no-store" });
@@ -70,7 +72,7 @@
   }
   async function mutate(path, method, body) {
     const generation = portalGeneration;
-    if (!current(generation) || busy || !available) return;
+    if (currentRole !== "owner" || !current(generation) || busy || !available) return;
     busy = true; controls(); render();
     try {
       const response = await fetch(path, { method, cache: "no-store", headers: { "content-type": "application/json", "x-csrf-token": csrfToken || "" }, ...(body ? { body: JSON.stringify(body) } : {}) });

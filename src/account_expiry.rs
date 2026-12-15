@@ -65,8 +65,9 @@ pub(super) async fn disconnect_user(
 ) -> Result<Json<VpnUserMutationResponse>, (StatusCode, Json<ApiError>)> {
     let result = async {
         validate_csrf(&session, &headers).await?;
-        require_owner(&session).await?;
+        require_user_manager(&session).await?;
         let _operation = state.account_lifecycle_lock.lock().await;
+        admin_roles::require_current_user_manager(&state, &session).await?;
         let account = managed_account(&state, &username).await?;
         let routeros = state
             .routeros
@@ -120,12 +121,13 @@ pub(super) async fn set_expiry(
 ) -> Result<Json<VpnUserMutationResponse>, (StatusCode, Json<ApiError>)> {
     let result = async {
         validate_csrf(&session, &headers).await?;
-        require_owner(&session).await?;
+        require_user_manager(&session).await?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         if request.expires_at.is_some_and(|value| value <= now || value > 253_402_300_799) {
             return Err(api_error(StatusCode::BAD_REQUEST, "vpn_user_expiry_invalid"));
         }
         let _operation = state.account_lifecycle_lock.lock().await;
+        admin_roles::require_current_user_manager(&state, &session).await?;
         let account = managed_account(&state, &username).await?;
         bulk_users::validate_target_header(&headers, &account)?;
         // Clearing/extending expiry only changes the schedule. Re-enabling a suspended

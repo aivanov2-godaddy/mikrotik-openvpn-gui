@@ -53,6 +53,7 @@
             <button class="nav-item" type="button" data-view="health"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span>Health</span></button>
           <button class="nav-item" type="button" data-view="policies"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3"/></svg><span>Policies</span></button>
 
+          <button class="nav-item" id="open-administrators" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="6" r="3"/><path d="M2 16a5 5 0 0 1 10 0M14 8l2-2 2 2v4l-2 2-2-2z"/></svg><span>Administrators</span></button>
           <button class="nav-item" id="open-owner-security" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l6 3v5c0 4-6 7-6 7s-6-3-6-7V5z"/><path d="M7 9l2 2 4-4"/></svg><span>Security</span></button>
         </nav>
         <div class="sidebar-bottom" id="sidebar-status" data-state="unknown">
@@ -355,7 +356,7 @@
                 <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
                 <p class="openvpn-setup-copy">Portal sign-ins and actions only. RouterOS activity outside the portal is not recorded. History is retained to a maximum of 10,000 events.</p>
                 <form class="history-filters" id="history-filters" hidden>
-                  <label>Action<select id="history-action"><option value="">All actions</option><option value="owner_reauthenticate">Confirm owner password</option><option value="register_owner_passkey">Register passkey</option><option value="remove_owner_passkey">Remove passkey</option><option value="regenerate_recovery_codes">Regenerate recovery codes</option><option value="revoke_owner_session">Revoke portal session</option><option value="save_access_policy">Save access policy</option><option value="delete_access_policy">Delete access policy</option><option value="bulk_preview">Bulk preview</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
+                  <label>Action<select id="history-action"><option value="">All actions</option><option value="create_administrator">Create administrator</option><option value="update_administrator">Update administrator</option><option value="delete_administrator">Delete administrator</option><option value="owner_reauthenticate">Confirm owner password</option><option value="register_owner_passkey">Register passkey</option><option value="remove_owner_passkey">Remove passkey</option><option value="regenerate_recovery_codes">Regenerate recovery codes</option><option value="revoke_owner_session">Revoke portal session</option><option value="save_access_policy">Save access policy</option><option value="delete_access_policy">Delete access policy</option><option value="bulk_preview">Bulk preview</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
                   <label>Outcome<select id="history-outcome"><option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option><option value="rate_limited">Rate limited</option></select></label>
                   <label>User or actor<input id="history-username" type="text" maxlength="254" autocomplete="off" placeholder="Username or email"></label>
                   <label>From (UTC)<input id="history-from" type="date"></label>
@@ -413,6 +414,23 @@
         </div>
       </form>
     </dialog>
+    <dialog class="editor-dialog owner-security-dialog" id="administrators-dialog" aria-labelledby="administrators-title">
+      <header class="security-heading"><div><p class="eyebrow">OWNER ACCESS</p><h2 id="administrators-title">Administrators</h2></div><button id="close-administrators" class="secondary-button" type="button">Close</button></header>
+      <p>Viewer: read-only operational views. Operator: those views plus VPN user management. Only the owner controls security, administrators, RouterOS setup and shared access policies.</p>
+      <p id="administrator-status" class="users-status" role="status" aria-live="polite"></p>
+      <section><h3>Confirm sensitive changes</h3><form id="administrator-reauth"><label for="administrator-owner-password">Current owner password</label><input id="administrator-owner-password" type="password" autocomplete="current-password" maxlength="1024" required><button type="submit" class="secondary-button">Confirm password</button></form></section>
+      <section><h3>Staff accounts</h3><ul id="administrator-list" class="security-items"></ul><button id="administrator-refresh" type="button" class="secondary-button">Refresh</button></section>
+      <section><h3 id="administrator-form-title">Add administrator</h3><form id="administrator-form">
+        <input id="administrator-id" type="hidden">
+        <label for="administrator-email">Email</label><input id="administrator-email" type="email" autocomplete="off" maxlength="254" required>
+        <label for="administrator-role">Role</label><select id="administrator-role"><option value="viewer">Viewer — read only</option><option value="operator">Operator — manage VPN users</option></select>
+        <label class="editor-checkbox"><input id="administrator-enabled" type="checkbox" checked> Enabled</label>
+        <label for="administrator-password">New password</label><input id="administrator-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <label for="administrator-confirmation">Confirm new password</label><input id="administrator-confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <p>When editing, leave both password fields empty to keep the current password. Email cannot be changed; recreate the account to change its identity.</p>
+        <div class="editor-actions"><button class="primary-button" type="submit">Save administrator</button><button class="secondary-button" id="administrator-new" type="button">Add another</button><button class="delete-button" id="administrator-delete" type="button" hidden>Delete administrator</button></div>
+      </form></section>
+    </dialog>
     <dialog class="editor-dialog owner-security-dialog" id="owner-security-dialog" aria-labelledby="owner-security-title">
       <header class="security-heading"><div><p class="eyebrow">OWNER ACCESS</p><h2 id="owner-security-title">Security</h2></div><button id="close-owner-security" class="secondary-button" type="button">Close</button></header>
       <p class="users-status" id="owner-security-status" role="status" aria-live="polite"></p>
@@ -445,5 +463,6 @@
     <script src="/owner-security.js" defer></script>
     <script src="/health-diagnostics.js" defer></script>
     <script src="/connection-history.js" defer></script>
+    <script src="/admin-roles.js" defer></script>
   </body>
 </html>

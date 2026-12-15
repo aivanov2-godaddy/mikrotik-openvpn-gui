@@ -34,7 +34,7 @@ function parseBulkCsv(text) {
   const selected = new Set(); let available = [], plan = null, serial = 0, controller = null, applying = false;
   const action = $('bulk-action'), dialog = $('bulk-dialog'), status = $('bulk-status');
   const result = $('bulk-result'), list = $('bulk-rows'), apply = $('bulk-apply');
-  const current = (generation, request) => currentRole === "owner" && generation === portalGeneration && request === serial;
+  const current = (generation, request) => ["owner", "operator"].includes(currentRole) && generation === portalGeneration && request === serial;
   const statusText = text => { status.textContent = text; };
   const busyControls = value => { for (const element of document.querySelectorAll?.('.bulk-controls input,.bulk-controls select,.bulk-controls button,.bulk-check input') || []) element.disabled = value; };
   const explain = code => ({ bulk_target_changed: "This account was replaced. Review a new preview.", bulk_duplicate_username: "Duplicate username in this batch.", bulk_duplicate_email: "Duplicate email in this batch.", vpn_user_exists: "Username or email already exists.", vpn_email_reserved: "The owner email is reserved.", vpn_user_not_found: "Managed account not found.", vpn_user_expired: "Extend or clear expiry before activating.", password_length_invalid: "Use a unique password with 12–127 printable ASCII characters.", vpn_username_invalid: "Invalid username.", vpn_email_invalid: "Invalid email.", vpn_user_routeros_mismatch: "Router ownership could not be verified.", vpn_user_operation_in_progress: "Another operation is in progress." }[code] || messages[code] || "Could not verify this change. Refresh before retrying.");
@@ -47,7 +47,7 @@ function parseBulkCsv(text) {
     apply.disabled = true; $('bulk-close').disabled = false; $('bulk-preview').disabled = false; count();
   }
   function inventory(users, profiles) {
-    if (currentRole !== "owner") return;
+    if (!["owner", "operator"].includes(currentRole)) return;
     available = users.filter(user => user.managed_by_portal && user.username).map(user => user.username);
     for (const name of selected) if (!available.includes(name)) selected.delete(name);
     users.forEach((user, index) => {
@@ -81,7 +81,7 @@ function parseBulkCsv(text) {
     }
   }
   async function preview() {
-    if (currentRole !== 'owner' || applying) return;
+    if (!["owner", "operator"].includes(currentRole) || applying) return;
     const generation = portalGeneration, request = ++serial;
     controller?.abort(); controller = new AbortController(); clearPlan(); $('bulk-preview').disabled = true;
     try {

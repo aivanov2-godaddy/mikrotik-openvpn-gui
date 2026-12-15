@@ -38,6 +38,7 @@ use zeroize::Zeroizing;
 
 mod access_policies;
 mod account_expiry;
+mod admin_roles;
 mod audit_history;
 mod bulk_users;
 mod client_onboarding;
@@ -958,6 +959,7 @@ where
         .route("/api/vpn-users/{username}/password", put(change_vpn_user_password))
         .merge(owner_security::routes())
         .merge(health_diagnostics::routes())
+        .merge(admin_roles::routes())
         .fallback_service(ServeDir::new("static").append_index_html_on_directories(true))
         .layer(axum::middleware::from_fn_with_state(state.clone(), owner_security::gate))
         .with_state(state)
@@ -1042,17 +1044,7 @@ async fn routeros_inventory(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<RouterInventoryResponse>, (StatusCode, Json<ApiError>)> {
-    let (_, role) = session_user(&session).await?;
-    match role.as_deref() {
-        Some("owner") => {}
-        Some(_) => return Err(api_error(StatusCode::FORBIDDEN, "owner_access_required")),
-        None => {
-            return Err(api_error(
-                StatusCode::UNAUTHORIZED,
-                "authentication_required",
-            ));
-        }
-    }
+    require_admin_read(&session).await?;
 
     let Some(routeros) = &state.routeros else {
         return Err(api_error(
@@ -2734,10 +2726,20 @@ async fn create_vpn_user_inner(
     Json(request): Json<CreateVpnUserRequest>,
 ) -> Result<(StatusCode, Json<VpnUserMutationResponse>), (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
-    require_owner(&session).await?;
+    require_user_manager(&session).await?;
     validate_vpn_user_request(&request, &state.owner_email)?;
 
     let _operation = state.account_lifecycle_lock.lock().await;
+    admin_roles::require_current_user_manager(&state, &session).await?;
+    if admin_roles::identity_reserved(
+        &state.database,
+        request.username.trim(),
+        request.email.trim(),
+    )
+    .await?
+    {
+        return Err(api_error(StatusCode::CONFLICT, "vpn_email_reserved"));
+    }
     let exists = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM vpn_account WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)",
     )
@@ -2965,11 +2967,12 @@ async fn set_vpn_user_state_inner(
     Json(request): Json<SetVpnUserStateRequest>,
 ) -> Result<Json<VpnUserMutationResponse>, (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
-    require_owner(&session).await?;
+    require_user_manager(&session).await?;
     if !valid_vpn_username(&username) {
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_username_invalid"));
     }
     let _operation = state.account_lifecycle_lock.lock().await;
+    admin_roles::require_current_user_manager(&state, &session).await?;
     let account = sqlx::query_as::<_, StoredVpnAccount>(
         "SELECT account_id, username, routeros_id, status FROM vpn_account WHERE username = ? COLLATE NOCASE",
     )
@@ -3106,7 +3109,7 @@ async fn edit_vpn_user_profile_inner(
     Json(request): Json<EditVpnUserProfileRequest>,
 ) -> Result<Json<VpnUserMutationResponse>, (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
-    require_owner(&session).await?;
+    require_user_manager(&session).await?;
     if !valid_vpn_username(&username) {
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_username_invalid"));
     }
@@ -3115,6 +3118,7 @@ async fn edit_vpn_user_profile_inner(
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_profile_invalid"));
     }
     let _operation = state.account_lifecycle_lock.lock().await;
+    admin_roles::require_current_user_manager(&state, &session).await?;
     let account = sqlx::query_as::<_, StoredVpnAccount>(
         "SELECT account_id, username, routeros_id, status FROM vpn_account WHERE username = ? COLLATE NOCASE",
     )
@@ -3232,7 +3236,7 @@ async fn change_vpn_user_password_inner(
     Json(request): Json<ChangeVpnUserPasswordRequest>,
 ) -> Result<Json<VpnUserMutationResponse>, (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
-    require_owner(&session).await?;
+    require_user_manager(&session).await?;
     if !valid_vpn_username(&username) {
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_username_invalid"));
     }
@@ -3246,6 +3250,7 @@ async fn change_vpn_user_password_inner(
         ));
     }
     let _operation = state.account_lifecycle_lock.lock().await;
+    admin_roles::require_current_user_manager(&state, &session).await?;
     let account = sqlx::query_as::<_, StoredVpnAccount>("SELECT account_id, username, routeros_id, status FROM vpn_account WHERE username = ? COLLATE NOCASE")
         .bind(&username).fetch_optional(&state.database).await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
@@ -3399,12 +3404,13 @@ async fn delete_vpn_user_inner(
     Path(username): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
-    require_owner(&session).await?;
+    require_user_manager(&session).await?;
     if !valid_vpn_username(&username) {
         return Err(api_error(StatusCode::BAD_REQUEST, "vpn_username_invalid"));
     }
 
     let _operation = state.account_lifecycle_lock.lock().await;
+    admin_roles::require_current_user_manager(&state, &session).await?;
     let account = sqlx::query_as::<_, StoredVpnAccount>(
         "SELECT account_id, username, email, routeros_id, status FROM vpn_account WHERE username = ? COLLATE NOCASE",
     )
@@ -3664,11 +3670,26 @@ async fn require_owner(session: &Session) -> Result<(), (StatusCode, Json<ApiErr
     }
 }
 
-// Integration helper: the administrator-role module provides this same gate.
+/// Operational read-only views. The middleware separately validates durable
+/// staff state on every API request before these role checks run.
 async fn require_admin_read(session: &Session) -> Result<(), (StatusCode, Json<ApiError>)> {
     match session_user(session).await?.1.as_deref() {
         Some("owner" | "operator" | "viewer") => Ok(()),
-        Some(_) => Err(api_error(StatusCode::FORBIDDEN, "admin_access_required")),
+        Some(_) => Err(api_error(
+            StatusCode::FORBIDDEN,
+            "administrator_access_required",
+        )),
+        None => Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+        )),
+    }
+}
+
+async fn require_user_manager(session: &Session) -> Result<(), (StatusCode, Json<ApiError>)> {
+    match session_user(session).await?.1.as_deref() {
+        Some("owner" | "operator") => Ok(()),
+        Some(_) => Err(api_error(StatusCode::FORBIDDEN, "user_management_required")),
         None => Err(api_error(
             StatusCode::UNAUTHORIZED,
             "authentication_required",
@@ -3887,7 +3908,7 @@ async fn audit_history(
     session: Session,
     Query(query): Query<AuditHistoryQuery>,
 ) -> Result<Json<AuditHistoryResponse>, (StatusCode, Json<ApiError>)> {
-    require_owner(&session).await?;
+    require_admin_read(&session).await?;
     audit_history::validate(&query)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100) as i64;
     let mut rows = audit_history::load(&state.database, &query, limit + 1).await?;
@@ -3925,7 +3946,7 @@ async fn record_audit_event(
         tracing::error!("audit event rejected because actor was empty after sanitization");
         return Err(());
     };
-    let actor_role = if matches!(actor_role, "owner" | "client") {
+    let actor_role = if matches!(actor_role, "owner" | "operator" | "viewer" | "client") {
         actor_role
     } else {
         "unknown"
@@ -4077,23 +4098,19 @@ async fn create_session(
         ));
     }
 
-    let credential = sqlx::query_as::<_, StoredCredential>(
-        "SELECT CAST(id AS TEXT) AS account_id, email AS user_id, password_hash, 'owner' AS role FROM owner_account WHERE email = ? COLLATE NOCASE",
-    )
-    .bind(identity)
-    .fetch_optional(&state.database)
-    .await
-    .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "sign_in_unavailable"))?
-    .or(
-        sqlx::query_as::<_, StoredCredential>(
-            "SELECT account_id, username AS user_id, password_hash, 'client' AS role FROM vpn_account WHERE status = 'active' AND password_update_pending = 0 AND (expires_at IS NULL OR expires_at > unixepoch()) AND (username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE) LIMIT 1",
-        )
-        .bind(identity)
-        .bind(identity)
-        .fetch_optional(&state.database)
-        .await
-        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "sign_in_unavailable"))?,
-    );
+    // A login identity must select exactly one account; never prefer an
+    // administrator when legacy VPN usernames/emails collide.
+    let credentials = sqlx::query_as::<_, StoredCredential>(
+        "SELECT CAST(id AS TEXT) AS account_id,email AS user_id,password_hash,'owner' AS role FROM owner_account WHERE email=? COLLATE NOCASE
+         UNION ALL SELECT id,email,password_hash,role FROM staff_admin WHERE email=? COLLATE NOCASE AND enabled=1
+         UNION ALL SELECT account_id,username,password_hash,'client' FROM vpn_account WHERE status='active' AND password_update_pending=0 AND (expires_at IS NULL OR expires_at>unixepoch()) AND (username=? COLLATE NOCASE OR email=? COLLATE NOCASE) LIMIT 3",
+    ).bind(identity).bind(identity).bind(identity).bind(identity)
+        .fetch_all(&state.database).await.map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "sign_in_unavailable"))?;
+    let credential = if credentials.len() == 1 {
+        credentials.into_iter().next()
+    } else {
+        None
+    };
 
     let hash_to_check = credential.as_ref().map_or_else(
         || state.dummy_password_hash.clone(),
@@ -4186,6 +4203,12 @@ async fn create_session(
         .insert(SESSION_CSRF, csrf.clone())
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
+    if admin_roles::is_staff(&credential.role)
+        && let Err(error) = admin_roles::register_session(&state, &session, &credential).await
+    {
+        let _ = session.flush().await;
+        return Err(error);
+    }
     if credential.role == "owner"
         && let Err(error) =
             owner_security::register_password_session(&state, &session, &headers).await
@@ -4297,7 +4320,7 @@ async fn record_failed_owner_action(
     let Ok((Some(actor), Some(role))) = session_user(session).await else {
         return;
     };
-    if role != "owner" {
+    if !matches!(role.as_str(), "owner" | "operator") {
         return;
     }
     let metadata = format!("http_status={};error={error_code}", status.as_u16());

@@ -127,26 +127,31 @@ pub(crate) async fn gate(
             "/api/setup" | "/api/owner/security/options"
         );
     if request.uri().path().starts_with("/api/") && !public_bootstrap {
-        match session_user(&session).await {
+        let valid = match session_user(&session).await {
             Ok((_, Some(role))) if role == "owner" => {
-                match valid_owner_session(&state.database, &session).await {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        if session.flush().await.is_err() {
-                            return unavailable().into_response();
-                        }
-                        if request.method() != Method::GET
-                            || !matches!(request.uri().path(), "/api/session" | "/api/csrf")
-                        {
-                            return api_error(StatusCode::UNAUTHORIZED, "authentication_required")
-                                .into_response();
-                        }
-                    }
-                    Err(error) => return error.into_response(),
+                valid_owner_session(&state.database, &session).await
+            }
+            Ok((_, Some(role))) if admin_roles::is_staff(&role) => {
+                admin_roles::valid_session(&state, &session, &role).await
+            }
+            Ok((_, Some(role))) if role != "client" => Ok(false),
+            Err(error) => return error.into_response(),
+            _ => Ok(true),
+        };
+        match valid {
+            Ok(true) => {}
+            Ok(false) => {
+                if session.flush().await.is_err() {
+                    return unavailable().into_response();
+                }
+                if request.method() != Method::GET
+                    || !matches!(request.uri().path(), "/api/session" | "/api/csrf")
+                {
+                    return api_error(StatusCode::UNAUTHORIZED, "authentication_required")
+                        .into_response();
                 }
             }
             Err(error) => return error.into_response(),
-            _ => {}
         }
     }
     let path = request.uri().path().to_owned();
@@ -276,7 +281,7 @@ pub(crate) async fn retire_session(state: &AppState, session: &Session) -> ApiRe
     Ok(())
 }
 
-async fn recent(session: &Session) -> ApiResult<()> {
+pub(super) async fn recent(session: &Session) -> ApiResult<()> {
     require_owner(session).await?;
     let timestamp = session
         .get::<i64>(AUTHENTICATED_AT)

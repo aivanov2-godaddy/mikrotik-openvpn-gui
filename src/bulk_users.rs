@@ -89,7 +89,7 @@ pub(super) async fn preview(
     Json(request): Json<PreviewRequest>,
 ) -> Result<Json<PreviewResponse>, (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
-    require_owner(&session).await?;
+    require_user_manager(&session).await?;
     if request.rows.is_empty() || request.rows.len() > MAX_ROWS {
         return Err(api_error(StatusCode::BAD_REQUEST, "bulk_size_invalid"));
     }
@@ -110,6 +110,7 @@ pub(super) async fn preview(
         return Err(api_error(StatusCode::BAD_REQUEST, "bulk_fields_invalid"));
     }
     let _operation = state.account_lifecycle_lock.lock().await;
+    admin_roles::require_current_user_manager(&state, &session).await?;
     let routeros = state
         .routeros
         .as_ref()
@@ -156,6 +157,16 @@ pub(super) async fn preview(
             output.error = import_error(row, &state.owner_email);
             if output.error.is_none() && !emails.insert(output.email.clone().unwrap_or_default()) {
                 output.error = Some("bulk_duplicate_email");
+            }
+            if output.error.is_none()
+                && admin_roles::identity_reserved(
+                    &state.database,
+                    &username,
+                    output.email.as_deref().unwrap_or(""),
+                )
+                .await?
+            {
+                output.error = Some("vpn_email_reserved");
             }
             if output.error.is_none() {
                 let exists = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM vpn_account WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)")

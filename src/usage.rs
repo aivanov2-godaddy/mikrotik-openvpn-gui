@@ -50,7 +50,7 @@ pub(super) async fn history(
     session: Session,
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<UsageResponse>, (StatusCode, Json<ApiError>)> {
-    require_owner(&session).await?;
+    require_admin_read(&session).await?;
     if query.period.as_deref().is_some_and(|p| p != "month") {
         return Err(api_error(StatusCode::BAD_REQUEST, "usage_filter_invalid"));
     }

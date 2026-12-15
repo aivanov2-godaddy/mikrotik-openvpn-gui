@@ -10,7 +10,10 @@ pub(super) fn validate(query: &AuditHistoryQuery) -> ApiResult<()> {
         !a.is_empty()
             && !matches!(
                 a,
-                "bulk_preview"
+                "create_administrator"
+                    | "update_administrator"
+                    | "delete_administrator"
+                    | "bulk_preview"
                     | "owner_reauthenticate"
                     | "register_owner_passkey"
                     | "remove_owner_passkey"
@@ -126,7 +129,7 @@ pub(super) async fn export(
     session: Session,
     Query(mut query): Query<AuditHistoryQuery>,
 ) -> ApiResult<Response> {
-    require_owner(&session).await?;
+    require_admin_read(&session).await?;
     validate(&query)?;
     // Export the complete filtered retained history, irrespective of page cursor.
     query.before = None;

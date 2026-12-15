@@ -100,6 +100,8 @@ let csrfToken = null;
 let inventoryTimer = null;
 let activeView = "overview";
 let currentRole = null;
+function isAdminRole(role = currentRole) { return ["owner", "operator", "viewer"].includes(role); }
+function canManageUsers() { return ["owner", "operator"].includes(currentRole); }
 let portalGeneration = 0;
 let inventoryRequestId = 0;
 let profileDownloadController = null;
@@ -279,7 +281,7 @@ function renderSessionTraffic(sessions) {
 }
 
 function setActiveView(view) {
-  if (currentRole !== "owner" || !["overview", "users", "stats", "history", "policies", "health", "connections"].includes(view)) return;
+  if (!isAdminRole() || !["overview", "users", "stats", "history", "policies", "health", "connections"].includes(view)) return;
   activeView = view;
   for (const panel of viewPanels) panel.hidden = panel.dataset.viewPanel !== view;
   for (const button of viewButtons) {
@@ -291,8 +293,8 @@ function setActiveView(view) {
   const isUsers = view === "users";
   viewTitle.textContent = { overview: "Overview", users: "VPN users", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics", connections: "Connections" }[view];
   toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks", connections: "Observed VPN sessions" }[view];
-  addUserButton.hidden = !isUsers;
-  addUserButton.disabled = isUsers && !ovpnServerReady;
+  addUserButton.hidden = !isUsers || !canManageUsers();
+  addUserButton.disabled = !canManageUsers() || (isUsers && !ovpnServerReady);
   if (view === "history") void loadHistory(true);
   if (view === "stats") void loadUsage();
   if (view === "policies") void globalThis.portalPolicies?.open();
@@ -302,11 +304,11 @@ function setActiveView(view) {
 
 function setServerReadiness(ready, label, state, message) {
   ovpnServerReady = ready;
-  addUserButton.disabled = currentRole === "owner" && activeView === "users" && !ready;
+  addUserButton.disabled = !canManageUsers() || (activeView === "users" && !ready);
   addUserButton.title = ready ? "" : message;
   serverReadiness.textContent = label;
   serverReadiness.dataset.state = state;
-  if (!ready && currentRole === "owner") {
+  if (!ready && isAdminRole()) {
     if (!userForm.hidden) {
       userForm.reset();
       userForm.hidden = true;
@@ -410,6 +412,7 @@ function renderRouterFooter(router) {
 function clearOwnerFeatureState() {
   globalThis.portalHealth?.reset();
   globalThis.portalConnections?.reset();
+  globalThis.portalAdministrators?.reset();
   globalThis.portalPolicies?.reset();
   usageRequestId++;
   exportRequestId++;
@@ -503,7 +506,7 @@ async function initializePortal() {
     csrfToken = session.csrf_token;
     if (session.authenticated) {
       showPortal(session);
-      if (session.role === "owner") {
+      if (isAdminRole(session.role)) {
         await refreshInventory();
         inventoryTimer = setInterval(refreshInventory, 15000);
       } else if (session.role === "client") {
@@ -535,8 +538,12 @@ function showPortal(session) {
   cancelClientProfileDownload();
   authCard.hidden = true;
   portalCard.hidden = false;
-  const isOwner = session.role === "owner";
-  currentRole = isOwner ? "owner" : "client";
+  const isOwner = isAdminRole(session.role);
+  currentRole = session.role;
+  document.querySelector("#open-owner-security").hidden = currentRole !== "owner";
+  document.querySelector("#open-administrators").hidden = currentRole !== "owner";
+  document.querySelector(".bulk-bar").hidden = !canManageUsers();
+  openVpnSetupPanel.hidden = currentRole !== "owner";
   document.body.classList.toggle("owner-mode", isOwner);
   sidebar.hidden = !isOwner;
   workspaceTabs.hidden = !isOwner;
@@ -550,7 +557,7 @@ function showPortal(session) {
   clientProfileStatus.dataset.state = "info";
   setRouterState("unknown", isOwner ? "RouterOS status checking" : "RouterOS not checked");
   portalTitle.textContent = isOwner ? "Router management" : "Your VPN connection";
-  accountLabel.textContent = isOwner ? "Signed in as the owner" : "Signed in as " + (session.user_id || "VPN client");
+  accountLabel.textContent = isOwner ? (currentRole === "owner" ? "Signed in as the owner" : "Signed in as " + session.user_id + " · " + currentRole) : "Signed in as " + (session.user_id || "VPN client");
   if (isOwner) setActiveView("overview");
   noticeTitle.textContent = isOwner ? "Checking RouterOS connection…" : "Checking VPN connection…";
   portalNotice.dataset.state = "unknown";
@@ -560,6 +567,7 @@ function showPortal(session) {
   setFooterStatus("unknown", isOwner ? "Router status checking" : "VPN status checking");
   globalThis.portalOnboarding?.show(session);
   if (isOwner) void globalThis.portalPolicies?.open();
+  globalThis.portalAdministrators?.reset();
 }
 
 async function refreshClientStatus() {
@@ -1049,7 +1057,7 @@ async function applyOpenVpnSetup() {
 async function refreshInventory() {
   const generation = portalGeneration;
   const requestId = ++inventoryRequestId;
-  const isCurrentOwnerView = () => currentRole === "owner" && generation === portalGeneration
+  const isCurrentOwnerView = () => isAdminRole() && generation === portalGeneration
     && requestId === inventoryRequestId;
   if (!isCurrentOwnerView()) return;
   try {
@@ -1146,7 +1154,7 @@ async function refreshInventory() {
           status.textContent += " · " + (user.expires_at * 1000 <= Date.now() ? "Expired " : "Expires ") + new Date(user.expires_at * 1000).toLocaleString();
         }
         const actions = document.createElement("td");
-        if (user.managed_by_portal && user.username) {
+        if (canManageUsers() && user.managed_by_portal && user.username) {
           const edit = document.createElement("button");
           edit.className = "secondary-button user-action-button";
           edit.type = "button";
@@ -1284,7 +1292,7 @@ signInForm.addEventListener("submit", async (event) => {
     signInForm.reset();
     csrfToken = body.csrf_token;
     showPortal(body);
-    if (body.role === "owner") {
+    if (isAdminRole(body.role)) {
       await refreshInventory();
       inventoryTimer = setInterval(refreshInventory, 15000);
     } else if (body.role === "client") {
@@ -1339,6 +1347,7 @@ signoutButton.addEventListener("click", async () => {
 });
 
 addUserButton.addEventListener("click", () => {
+  if (!canManageUsers()) return;
   userForm.hidden = false;
   addUserButton.hidden = true;
   setUsersStatus("New client credentials will be created on RouterOS and stored securely here.");
@@ -1354,6 +1363,7 @@ cancelUserButton.addEventListener("click", () => {
 
 userForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!canManageUsers()) return;
   if (!userForm.reportValidity()) return;
   setFormEnabled(userForm, false);
   setUsersStatus("Creating the VPN user and verifying RouterOS…");
@@ -1424,7 +1434,7 @@ function setVpnUserEditorBusy(busy) {
 }
 
 function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, expiresAt = null) {
-  if (currentRole !== "owner" || userProfileDialog.dataset.busy) return;
+  if (!canManageUsers() || userProfileDialog.dataset.busy) return;
   resetVpnUserEditor();
   profileEditingUsername = username;
   if (Number.isSafeInteger(expiresAt)) {
@@ -1452,7 +1462,7 @@ function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, e
 async function runVpnUserEditorAction(username, method, suffix, payload, message, options = {}) {
   const generation = portalGeneration;
   const serial = editorSerial;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration
+  const isCurrentOwner = () => canManageUsers() && generation === portalGeneration
     && serial === editorSerial && profileEditingUsername === username;
   if (!isCurrentOwner() || userProfileDialog.dataset.busy) return;
   const status = options.password ? userPasswordStatus : userProfileStatus;
@@ -1505,13 +1515,13 @@ async function runVpnUserEditorAction(username, method, suffix, payload, message
 }
 
 async function deleteVpnUser(username) {
-  if (currentRole !== "owner" || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
+  if (!canManageUsers() || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
   if (!window.confirm("Delete VPN user \"" + username + "\"? Their portal sign-in will be revoked.")) return;
   await runVpnUserEditorAction(username, "DELETE", "", null, "Deleted and verified absent.", { deleted: true });
 }
 
 async function setVpnUserEnabled(username, enabled) {
-  if (currentRole !== "owner" || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
+  if (!canManageUsers() || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
   if (!window.confirm((enabled ? "Activate" : "Suspend") + " VPN user \"" + username + "\"?")) return;
   const disconnect = !enabled && disconnectOnSuspend.checked;
   await runVpnUserEditorAction(username, "PATCH", "/state", { enabled, disconnect_sessions: disconnect },
@@ -1531,13 +1541,13 @@ deleteEditorUserButton.addEventListener("click", () => void deleteVpnUser(profil
 
 userProfileForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (currentRole !== "owner" || !profileEditingUsername || userProfileDialog.dataset.busy
+  if (!canManageUsers() || !profileEditingUsername || userProfileDialog.dataset.busy
     || userProfileForm.dataset.profilesAvailable !== "true" || !userProfileForm.reportValidity()) return;
   await runVpnUserEditorAction(profileEditingUsername, "PATCH", "", { profile: userProfileSelect.value }, "Profile updated. Password unchanged.");
 });
 
 async function changeVpnUserPassword(username) {
-  if (currentRole !== "owner" || !username || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
+  if (!canManageUsers() || !username || profileEditingUsername !== username || userProfileDialog.dataset.busy) return;
   passwordEditingUsername = username;
   userPasswordForm.reset();
   userPasswordForm.hidden = false;
@@ -1558,7 +1568,7 @@ document.querySelector("#cancel-user-password").addEventListener("click", () => 
 
 userPasswordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (currentRole !== "owner" || !passwordEditingUsername || passwordEditingUsername !== profileEditingUsername
+  if (!canManageUsers() || !passwordEditingUsername || passwordEditingUsername !== profileEditingUsername
     || userProfileDialog.dataset.busy || !userPasswordForm.reportValidity()) return;
   const password = userPasswordForm.elements.password.value;
   const confirmation = userPasswordForm.elements.password_confirmation.value;
@@ -1578,7 +1588,7 @@ userPasswordForm.addEventListener("submit", async (event) => {
 
 async function loadHistory(reset) {
   const generation = portalGeneration;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration;
+  const isCurrentOwner = () => isAdminRole() && generation === portalGeneration;
   if (!isCurrentOwner()) return;
   const requestId = ++historyRequestId;
   const filterKey = JSON.stringify([historyAction.value, historyOutcome.value, historyUsername.value.trim(), historyFrom.value, historyUntil.value]);
@@ -1745,7 +1755,7 @@ function renderUsageHistory(body) {
 async function loadUsage() {
   const generation = portalGeneration;
   const requestId = ++usageRequestId;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration && requestId === usageRequestId;
+  const isCurrentOwner = () => isAdminRole() && generation === portalGeneration && requestId === usageRequestId;
   if (!isCurrentOwner()) return;
   const username = usageUser.value;
   const query = new URLSearchParams(usageDays.value === "month" ? { period: "month" } : { days: usageDays.value || "30" });
@@ -1790,7 +1800,7 @@ async function loadUsage() {
 async function exportHistory() {
   const generation = portalGeneration;
   const requestId = ++exportRequestId;
-  const isCurrentOwner = () => currentRole === "owner" && generation === portalGeneration && requestId === exportRequestId;
+  const isCurrentOwner = () => isAdminRole() && generation === portalGeneration && requestId === exportRequestId;
   if (!isCurrentOwner()) return;
   const query = new URLSearchParams();
   if (historyAction.value) query.set("action", historyAction.value);
@@ -1828,13 +1838,13 @@ usageFilters.addEventListener("submit", event => { event.preventDefault(); void 
 exportHistoryButton.addEventListener("click", () => void exportHistory());
 disconnectUserButton.addEventListener("click", async () => {
   const username = profileEditingUsername;
-  if (currentRole !== "owner" || !username || userProfileDialog.dataset.busy) return;
+  if (!canManageUsers() || !username || userProfileDialog.dataset.busy) return;
   if (!window.confirm("Disconnect all active VPN sessions for \"" + username + "\"? The account’s enabled state will not change. Enabled, unexpired clients may reconnect.")) return;
   await runVpnUserEditorAction(username, "POST", "/disconnect", null, "Active sessions disconnected and verified.");
 });
 userExpiryForm.addEventListener("submit", async event => {
   event.preventDefault();
-  if (currentRole !== "owner" || !profileEditingUsername || userProfileDialog.dataset.busy || !userExpiryForm.reportValidity()) return;
+  if (!canManageUsers() || !profileEditingUsername || userProfileDialog.dataset.busy || !userExpiryForm.reportValidity()) return;
   const expiresAt = userExpiryInput.value ? Math.floor(new Date(userExpiryInput.value).getTime() / 1000) : null;
   if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() / 1000)) {
     userProfileStatus.textContent = "Choose an expiry time in the future, or clear the field for no expiry.";
