@@ -11,6 +11,12 @@ pub(super) fn validate(query: &AuditHistoryQuery) -> ApiResult<()> {
             && !matches!(
                 a,
                 "create_administrator"
+                    | "create_user_group"
+                    | "rename_user_group"
+                    | "delete_user_group"
+                    | "edit_user_organization"
+                    | "configure_telegram"
+                    | "test_telegram"
                     | "update_administrator"
                     | "delete_administrator"
                     | "bulk_preview"

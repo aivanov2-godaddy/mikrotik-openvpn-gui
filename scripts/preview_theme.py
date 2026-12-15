@@ -75,6 +75,17 @@ class Preview(SimpleHTTPRequestHandler):
                 {"id": "preview-viewer", "email": "viewer@example.test", "role": "viewer", "enabled": True, "created_at": NOW-86400, "updated_at": NOW-86400},
                 {"id": "preview-operator", "email": "operator@example.test", "role": "operator", "enabled": True, "created_at": NOW-86400, "updated_at": NOW-3600},
             ])
+        if path == "/api/user-groups":
+            return self.json({"groups": [{"id": "preview-team", "name": "Team", "revision": 0, "member_count": 2}, {"id": "preview-guests", "name": "Guests", "revision": 0, "member_count": 1}]})
+        if path == "/api/vpn-user-metadata" or path.startswith("/api/vpn-user-metadata/"):
+            metadata = [{"account_id": "preview-" + user["username"], "username": user["username"], "group_id": "preview-guests" if user["username"] == "travel-phone" else "preview-team", "group_name": "Guests" if user["username"] == "travel-phone" else "Team", "notes": "Travel device · guest access" if user["username"] == "travel-phone" else "Studio access · managed team account", "revision": 0} for user in USERS]
+            if path.startswith("/api/vpn-user-metadata/"):
+                return self.json(next((row for row in metadata if row["username"] == path.rsplit("/", 1)[-1]), {}))
+            wanted = query.get("q", [""])[0].casefold()
+            group = query.get("group_id", [""])[0]
+            return self.json({"users": [row for row in metadata if (not wanted or wanted in (row["username"] + row["notes"]).casefold()) and (not group or group == row["group_id"])], "next_after": None})
+        if path == "/api/notifications/telegram":
+            return self.json({"revision": 0, "enabled": False, "token_configured": False, "bot_username": None, "chat_id": None, "recipient_username": None, "router_alerts": True, "storage_alerts": True, "certificate_alerts": True, "account_expiry_alerts": True, "storage_min_mib": 64, "certificate_days": 30, "account_expiry_days": 7, "cooldown_minutes": 360, "last_delivery_at": None, "last_delivery_status": None, "pending_count": 0})
         if path == "/api/health-diagnostics":
             checks = [
                 {"component": "routeros", "status": "ok", "summary": "RouterOS REST responded over verified HTTPS.", "guidance": "Transport trust and this read succeeded. Other write permissions are not tested.", "latency_ms": 18},

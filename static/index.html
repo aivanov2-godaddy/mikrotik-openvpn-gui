@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/access-policies.css">
 
     <link rel="stylesheet" href="/owner-security.css">
+    <link rel="stylesheet" href="/organization.css">
   </head>
   <body>
     <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
@@ -47,10 +48,12 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="7" r="3"/><path d="M2.5 16a4.5 4.5 0 0 1 9 0M14 6h3.5M14 10h3.5M14 14h3.5"/></svg>
             <span>VPN users</span>
           </button>
+          <button class="nav-item" type="button" data-view="groups"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="6" r="3"/><path d="M1.5 17v-2a5.5 5.5 0 0 1 11 0v2M13 3a3 3 0 0 1 0 6M15 12a5 5 0 0 1 3.5 5"/></svg><span>Groups &amp; notes</span></button>
             <button class="nav-item" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
             <button class="nav-item" type="button" data-view="connections"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="3"/><circle cx="15" cy="10" r="3"/><path d="M8 10h4M5 4v3M15 13v3"/></svg><span>Connections</span></button>
           <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
             <button class="nav-item" type="button" data-view="health"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span>Health</span></button>
+          <button class="nav-item" type="button" data-view="notifications" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m2 8 16-6-4 16-5-6-7-4Zm7 4 9-10M9 12l-1 5 3-3"/></svg><span>Notifications</span></button>
           <button class="nav-item" type="button" data-view="policies"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3"/></svg><span>Policies</span></button>
 
           <button class="nav-item" id="open-administrators" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="6" r="3"/><path d="M2 16a5 5 0 0 1 10 0M14 8l2-2 2 2v4l-2 2-2-2z"/></svg><span>Administrators</span></button>
@@ -142,6 +145,8 @@
               <span class="tab-count" id="user-count" hidden>0</span>
             </button>
             <button class="workspace-tab" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
+            <button class="workspace-tab" type="button" data-view="groups"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="6" r="3"/><path d="M1.5 17v-2a5.5 5.5 0 0 1 11 0v2M13 3a3 3 0 0 1 0 6M15 12a5 5 0 0 1 3.5 5"/></svg><span>Groups</span></button>
+            <button class="workspace-tab" type="button" data-view="notifications" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m2 8 16-6-4 16-5-6-7-4Zm7 4 9-10M9 12l-1 5 3-3"/></svg><span>Notifications</span></button>
             <button class="workspace-tab" type="button" data-view="connections"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="3"/><circle cx="15" cy="10" r="3"/><path d="M8 10h4M5 4v3M15 13v3"/></svg><span>Connections</span></button>
             <button class="workspace-tab" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
             <button class="workspace-tab" type="button" data-view="health"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span>Health</span></button>
@@ -335,6 +340,28 @@
               </section>
             </section>
 
+            <section class="view-panel organization-panel" id="groups-panel" data-view-panel="groups" hidden>
+              <div class="section-heading"><div><p class="eyebrow">A PLACE FOR EVERY USER</p><h2>Groups &amp; notes</h2></div><button id="groups-manage" class="secondary-button" type="button" hidden>Manage groups</button></div>
+              <p>Organize your VPN users and keep private administrative notes. Group membership does not change VPN access.</p>
+              <form id="groups-filters" class="organization-filters"><label>Search users and notes<input id="groups-search" type="search" maxlength="200" placeholder="Name, email or note" autocomplete="off"></label><label>Group<select id="groups-filter"><option value="">All groups</option><option value="ungrouped">Ungrouped</option></select></label><button class="secondary-button" type="submit">Search</button><button id="groups-refresh" class="secondary-button" type="button">Refresh</button></form>
+              <p id="groups-status" class="users-status" role="status" aria-live="polite">Groups have not been loaded.</p>
+              <div class="group-policy-controls" id="groups-policy-controls" hidden><label>Existing profile / policy<select id="groups-policy"></select></label><button id="groups-policy-review" class="primary-button" type="button" disabled>Review policy assignment</button><button id="groups-select-page" class="secondary-button" type="button">Select displayed users</button><button id="groups-clear-selection" class="secondary-button" type="button">Clear selection</button><p id="groups-selection-copy">Select up to 25 users per reviewed batch.</p></div>
+              <div class="users-table-wrap"><table class="users-table organization-table" aria-label="Grouped VPN users"><thead><tr><th>User</th><th>Group</th><th>Notes</th><th>Actions</th></tr></thead><tbody id="groups-users"></tbody></table></div>
+              <button id="groups-more" class="secondary-button" type="button" hidden>Load more users</button>
+            </section>
+
+            <section class="view-panel organization-panel" id="notifications-panel" data-view-panel="notifications" hidden>
+              <div class="section-heading"><div><p class="eyebrow">STAY IN THE LOOP</p><h2>Telegram notifications</h2></div><button id="telegram-refresh" class="secondary-button" type="button">Refresh</button></div>
+              <p>Important portal alerts, delivered privately by your bot. Telegram is the only notification channel.</p>
+              <p id="telegram-status" class="users-status" role="status" aria-live="polite">Telegram settings have not been loaded.</p>
+              <div class="notification-grid">
+                <section class="organization-card"><h3>Your Telegram bot</h3><div class="bot-identity"><img src="/telegram-bot-icon.svg" alt="" width="64" height="64"><div><strong>Mikrotik OpenVPN GUI</strong><p id="telegram-bot-name">Not connected</p></div></div><ol><li>Create your bot with <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> using <code>/newbot</code>.</li><li>Name it <strong>Mikrotik OpenVPN GUI</strong>. Suggested username: <code>MikrotikOpenVPNGUI_bot</code>, if available.</li><li>Install its token as a private mounted file using <code>TELEGRAM_BOT_TOKEN_FILE</code>. <a href="https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/blob/main/docs/features/telegram-notifications.md" target="_blank" rel="noopener noreferrer">Setup instructions</a></li><li>Connect your private chat below, then save settings and send a test.</li></ol><p><a href="/telegram-bot-avatar.jpg" download="mikrotik-openvpn-gui-bot.jpg">Download bot icon</a> · Set it with BotFather <code>/setuserpic</code>.</p><p id="telegram-token-state"></p><button id="telegram-pair" class="secondary-button" type="button">Connect Telegram</button><div id="telegram-pairing" hidden><a id="telegram-start-link" class="text-link" target="_blank" rel="noopener noreferrer">Open bot and tap Start →</a><p id="telegram-pairing-copy"></p><button id="telegram-check-pair" class="secondary-button" type="button">I tapped Start — check chat</button></div><p id="telegram-recipient"></p></section>
+                <section class="organization-card"><h3>Alert preferences</h3><form id="telegram-form"><label class="editor-checkbox"><input id="telegram-enabled" type="checkbox"> Enable Telegram notifications</label><label class="editor-checkbox"><input id="telegram-router" type="checkbox"> RouterOS connection lost / recovered</label><label class="editor-checkbox"><input id="telegram-storage" type="checkbox"> Low portal storage</label><label>Warn below (MiB)<input id="telegram-storage-min" type="number" min="64" max="4096" required></label><label class="editor-checkbox"><input id="telegram-certificate" type="checkbox"> Portal certificate approaching expiry</label><label>Certificate warning (days)<input id="telegram-certificate-days" type="number" min="1" max="90" required></label><label class="editor-checkbox"><input id="telegram-expiry" type="checkbox"> VPN accounts approaching expiry</label><label>Account warning (days)<input id="telegram-expiry-days" type="number" min="1" max="30" required></label><label>Repeat alert cooldown (minutes)<input id="telegram-cooldown" type="number" min="15" max="1440" required></label><div class="editor-actions"><button class="primary-button" type="submit">Save settings</button><button id="telegram-test" class="secondary-button" type="button">Send test message</button></div></form><p id="telegram-delivery"></p></section>
+              </div>
+              <p class="editor-help">Alerts run inside the portal. Complete router/portal outages and loss of internet cannot be reported while offline. No VPN passwords or profiles are sent. Delivery can be delayed; an uncertain network response can occasionally cause a duplicate.</p>
+              <details class="organization-card"><summary>Confirm sensitive changes</summary><p>Confirm your owner password if requested before linking a chat or sending a test.</p><form id="telegram-reauth"><label>Current owner password<input id="telegram-owner-password" type="password" autocomplete="current-password" maxlength="1024" required></label><button class="secondary-button" type="submit">Confirm password</button></form></details>
+            </section>
+
             <section class="view-panel" id="connections-panel" data-view-panel="connections" hidden>
               <section class="server-status" aria-labelledby="connections-title">
                 <div class="section-heading"><h2 id="connections-title">Connection history</h2><button class="secondary-button" id="connection-refresh" type="button">Refresh</button></div>
@@ -356,7 +383,7 @@
                 <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
                 <p class="openvpn-setup-copy">Portal sign-ins and actions only. RouterOS activity outside the portal is not recorded. History is retained to a maximum of 10,000 events.</p>
                 <form class="history-filters" id="history-filters" hidden>
-                  <label>Action<select id="history-action"><option value="">All actions</option><option value="create_administrator">Create administrator</option><option value="update_administrator">Update administrator</option><option value="delete_administrator">Delete administrator</option><option value="owner_reauthenticate">Confirm owner password</option><option value="register_owner_passkey">Register passkey</option><option value="remove_owner_passkey">Remove passkey</option><option value="regenerate_recovery_codes">Regenerate recovery codes</option><option value="revoke_owner_session">Revoke portal session</option><option value="save_access_policy">Save access policy</option><option value="delete_access_policy">Delete access policy</option><option value="bulk_preview">Bulk preview</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
+                  <label>Action<select id="history-action"><option value="">All actions</option><option value="create_user_group">Create user group</option><option value="rename_user_group">Rename user group</option><option value="delete_user_group">Delete user group</option><option value="edit_user_organization">Edit group / notes</option><option value="configure_telegram">Configure Telegram</option><option value="test_telegram">Test Telegram</option><option value="create_administrator">Create administrator</option><option value="update_administrator">Update administrator</option><option value="delete_administrator">Delete administrator</option><option value="owner_reauthenticate">Confirm owner password</option><option value="register_owner_passkey">Register passkey</option><option value="remove_owner_passkey">Remove passkey</option><option value="regenerate_recovery_codes">Regenerate recovery codes</option><option value="revoke_owner_session">Revoke portal session</option><option value="save_access_policy">Save access policy</option><option value="delete_access_policy">Delete access policy</option><option value="bulk_preview">Bulk preview</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
                   <label>Outcome<select id="history-outcome"><option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option><option value="rate_limited">Rate limited</option></select></label>
                   <label>User or actor<input id="history-username" type="text" maxlength="254" autocomplete="off" placeholder="Username or email"></label>
                   <label>From (UTC)<input id="history-from" type="date"></label>
@@ -391,6 +418,14 @@
         <p class="editor-help">Leave empty for no expiry. Expiry suspends access and disconnects sessions. Clearing it does not activate a suspended account.</p>
         <button class="secondary-button" id="save-user-expiry" type="submit">Save expiry</button>
       </form>
+      <form id="user-organization-form" class="expiry-form">
+        <h3>Group &amp; private notes</h3>
+        <label for="user-organization-group">Group</label><select id="user-organization-group"><option value="">Ungrouped</option></select>
+        <label for="user-organization-notes">Administrative notes</label><textarea id="user-organization-notes" maxlength="2000" rows="4" placeholder="Purpose, contact details or useful context"></textarea>
+        <p class="editor-help">Visible to portal administrators only. Do not store passwords here. Saving this section does not change VPN access.</p>
+        <p id="user-organization-status" class="users-status" role="status" aria-live="polite"></p>
+        <button id="user-organization-save" class="secondary-button" type="submit" disabled>Save group &amp; notes</button>
+      </form>
       <label class="editor-checkbox"><input id="disconnect-on-suspend" type="checkbox"> Disconnect active sessions when suspending</label>
       <div class="editor-actions" aria-label="VPN user actions">
         <button class="secondary-button" id="edit-user-password" type="button" aria-controls="user-password-form" aria-expanded="false">Edit password</button>
@@ -413,6 +448,13 @@
           <button class="primary-button" type="submit">Save password</button>
         </div>
       </form>
+    </dialog>
+    <dialog class="editor-dialog" id="group-manager-dialog" aria-labelledby="group-manager-title">
+      <div class="editor-heading"><h2 id="group-manager-title">Manage groups</h2><button id="group-manager-close" class="secondary-button" type="button">Close</button></div>
+      <p>Create groups such as Family, Staff, Guests or Customers. Deleting a group preserves its users and notes.</p>
+      <p id="group-manager-status" class="users-status" role="status" aria-live="polite"></p>
+      <ul id="group-manager-list" class="group-manager-list"></ul>
+      <form id="group-manager-form"><label for="group-manager-name">Group name</label><input id="group-manager-name" maxlength="64" required autocomplete="off" placeholder="For example, Family"><div class="editor-actions"><button class="primary-button" type="submit">Save group</button><button id="group-manager-new" class="secondary-button" type="button">New group</button></div></form>
     </dialog>
     <dialog class="editor-dialog owner-security-dialog" id="administrators-dialog" aria-labelledby="administrators-title">
       <header class="security-heading"><div><p class="eyebrow">OWNER ACCESS</p><h2 id="administrators-title">Administrators</h2></div><button id="close-administrators" class="secondary-button" type="button">Close</button></header>
@@ -464,5 +506,7 @@
     <script src="/health-diagnostics.js" defer></script>
     <script src="/connection-history.js" defer></script>
     <script src="/admin-roles.js" defer></script>
+    <script src="/user-groups.js" defer></script>
+    <script src="/telegram-notifications.js" defer></script>
   </body>
 </html>

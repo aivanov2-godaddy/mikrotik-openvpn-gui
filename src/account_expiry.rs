@@ -69,6 +69,7 @@ pub(super) async fn disconnect_user(
         let _operation = state.account_lifecycle_lock.lock().await;
         admin_roles::require_current_user_manager(&state, &session).await?;
         let account = managed_account(&state, &username).await?;
+        bulk_users::validate_target_header(&headers, &account)?;
         let routeros = state
             .routeros
             .as_ref()

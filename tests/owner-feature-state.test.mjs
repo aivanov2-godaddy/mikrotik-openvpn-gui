@@ -24,6 +24,7 @@ function node() {
 function deferred() { let resolve; const promise = new Promise(ok => { resolve = ok; }); return { promise, resolve }; }
 function harness(fetch) {
   const context = vm.createContext({
+    editorAccountId: null, editorIdentityVerified: true,
     fetch, activeView: "users", currentRole: "owner", portalGeneration: 1, historyRequestId: 0, createUserRequestId: 0, createUserPending: false,
     historyCursor: null, historyHasMore: false, historyFilterKey: "", usageRequestId: 0, exportRequestId: 0, profileEditingUsername: "test", passwordEditingUsername: "test", editorEnabled: true, editorSerial: 0, openDevicesUsername: null, window: { confirm() { return true; } },
     csrfToken: "csrf", URLSearchParams, document: { createElement: node, querySelector() { return node(); } },
