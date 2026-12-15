@@ -44,6 +44,7 @@ mod client_onboarding;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
+mod owner_security;
 mod process_security;
 #[cfg_attr(not(test), allow(dead_code))]
 // The pure profile builder is covered before RouterOS export is wired.
@@ -72,6 +73,7 @@ struct AppState {
     redis: Option<Pool>,
     routeros: Option<Arc<RouterOsClient>>,
     owner_email: String,
+    owner_security: Option<Arc<owner_security::SecurityConfig>>,
     openvpn_public_host: String,
     profile_vault: Option<Arc<profile_vault::ProfileVault>>,
     device_backend: Option<Arc<dyn device_http::DeviceLifecycleBackend>>,
@@ -91,6 +93,7 @@ struct Config {
     database_path: PathBuf,
     redis_url: Zeroizing<String>,
     owner_email: String,
+    owner_security: Option<Arc<owner_security::SecurityConfig>>,
     openvpn_public_host: String,
     setup_token: Option<Zeroizing<String>>,
     routeros: Option<RouterOsSettings>,
@@ -133,6 +136,10 @@ enum ConfigError {
     InvalidRedisUrl,
     #[error("OWNER_EMAIL must be a valid email address")]
     OwnerEmailInvalid,
+    #[error(
+        "OWNER_WEBAUTHN_ORIGIN and OWNER_WEBAUTHN_RP_ID must form the same HTTPS origin/domain"
+    )]
+    OwnerSecurityConfigurationInvalid,
     #[error("OPENVPN_PUBLIC_HOST must be a valid public hostname")]
     OpenVpnPublicHostInvalid,
     #[error("Redis configuration is invalid")]
@@ -311,6 +318,8 @@ impl Config {
             return Err(ConfigError::DeviceLifecycleRequiresRouterOs);
         }
 
+        let owner_security = owner_security::SecurityConfig::from_env()
+            .map_err(|_| ConfigError::OwnerSecurityConfigurationInvalid)?;
         Ok(Self {
             listen_addr,
             tls,
@@ -318,6 +327,7 @@ impl Config {
             database_path,
             redis_url,
             owner_email,
+            owner_security,
             openvpn_public_host,
             setup_token,
             routeros,
@@ -943,7 +953,9 @@ where
         .route("/api/vpn-users/{username}/expiry", patch(account_expiry::set_expiry))
         .route("/api/vpn-users/{username}/state", patch(set_vpn_user_state))
         .route("/api/vpn-users/{username}/password", put(change_vpn_user_password))
+        .merge(owner_security::routes())
         .fallback_service(ServeDir::new("static").append_index_html_on_directories(true))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), owner_security::gate))
         .with_state(state)
         .layer(session_layer)
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -4132,6 +4144,7 @@ async fn create_session(
     // Keep the aggregate peer budget until its TTL expires. A valid account
     // must not let a caller reset guesses against other identities.
 
+    owner_security::retire_session(&state, &session).await?;
     session
         .cycle_id()
         .await
@@ -4160,6 +4173,13 @@ async fn create_session(
         .insert(SESSION_CSRF, csrf.clone())
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "session_unavailable"))?;
+    if credential.role == "owner"
+        && let Err(error) =
+            owner_security::register_password_session(&state, &session, &headers).await
+    {
+        let _ = session.flush().await;
+        return Err(error);
+    }
     if record_session_audit(
         &state.database,
         &session,
@@ -4171,6 +4191,7 @@ async fn create_session(
     .await
     .is_err()
     {
+        let _ = owner_security::retire_session(&state, &session).await;
         let _ = session.flush().await;
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -4193,6 +4214,7 @@ async fn delete_session(
 ) -> Result<StatusCode, (StatusCode, Json<ApiError>)> {
     validate_csrf(&session, &headers).await?;
     let actor = session_user(&session).await?;
+    owner_security::retire_session(&state, &session).await?;
     session
         .flush()
         .await
@@ -4417,6 +4439,7 @@ async fn build_state(
         redis: Some(redis),
         routeros,
         owner_email: config.owner_email.clone(),
+        owner_security: config.owner_security.clone(),
         openvpn_public_host: config.openvpn_public_host.clone(),
         profile_vault,
         device_backend,
@@ -7036,6 +7059,7 @@ mod tests {
             redis: None,
             routeros,
             owner_email: TEST_OWNER_EMAIL.to_owned(),
+            owner_security: None,
             openvpn_public_host: openvpn_public_host.to_owned(),
             profile_vault,
             device_backend,
@@ -9074,6 +9098,7 @@ mod tests {
             redis: Some(redis),
             routeros: None,
             owner_email: TEST_OWNER_EMAIL.to_owned(),
+            owner_security: None,
             openvpn_public_host: "vpn.example.test".to_owned(),
             profile_vault: None,
             device_backend: None,
@@ -9162,6 +9187,7 @@ mod tests {
             redis: Some(redis.clone()),
             routeros: None,
             owner_email: identity.clone(),
+            owner_security: None,
             openvpn_public_host: "vpn.example.test".to_owned(),
             profile_vault: None,
             device_backend: None,
@@ -11765,6 +11791,7 @@ mod tests {
             redis: None,
             routeros: Some(routeros),
             owner_email: TEST_OWNER_EMAIL.into(),
+            owner_security: None,
             openvpn_public_host: "vpn.example.test".into(),
             profile_vault: None,
             device_backend: None,

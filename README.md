@@ -147,3 +147,27 @@ A prepared download does not prove that the VPN app imported it. Markers do not
 synchronize across devices and can be cleared with browser data. Certificate
 replacement retaining the same RouterOS certificate name is not separately
 tracked by this notification; profile downloads always retrieve the current CA.
+
+## Owner security
+
+Open **Security** in the owner sidebar to manage passkeys, recovery codes and
+portal browser sessions. Password sign-in remains available. Sensitive changes
+require authentication within the previous five minutes; use Confirm password
+when prompted. Recovery codes are shown once and only their hashes are stored.
+Each code can sign in as the owner once; generating a new set invalidates the old
+set. Keep the downloaded codes private.
+
+Passkeys are opt-in. Set both `OWNER_WEBAUTHN_ORIGIN` (for example,
+`https://portal.example.com`) and `OWNER_WEBAUTHN_RP_ID` (`portal.example.com`). The
+RP domain must exactly match the public HTTPS portal hostname. No domain is inferred
+from request headers. Leave both empty to disable passkey registration/login.
+The real owner must approve enrollment using their own device unlock or security
+key. Removing a passkey also revokes portal sessions created with that passkey.
+Revoking a browser session does not disconnect VPN tunnels or affect clients.
+
+After this migration, previously issued owner sessions require a fresh sign-in so
+they can enter the durable revocation index. Existing client sessions are unchanged.
+WebAuthn challenges are single-use, session-bound and valid for two minutes. Browser
+sessions are checked against the SQLite revocation index on every authenticated
+owner API request; a failed index lookup denies access. Static pages remain available
+for signing in again.

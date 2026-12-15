@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="/bulk-users.css">
     <link rel="stylesheet" href="/client-onboarding.css">
     <link rel="stylesheet" href="/access-policies.css">
+
+    <link rel="stylesheet" href="/owner-security.css">
   </head>
   <body>
     <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
@@ -51,6 +53,8 @@
             <button class="nav-item" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
             <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
           <button class="nav-item" type="button" data-view="policies"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3"/></svg><span>Policies</span></button>
+
+          <button class="nav-item" id="open-owner-security" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l6 3v5c0 4-6 7-6 7s-6-3-6-7V5z"/><path d="M7 9l2 2 4-4"/></svg><span>Security</span></button>
         </nav>
         <div class="sidebar-bottom" id="sidebar-status" data-state="unknown">
           <span class="sidebar-led" aria-hidden="true"></span>
@@ -108,6 +112,10 @@
             <button type="submit"><span>Set up owner account</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h12M10 4.5l5.5 5.5-5.5 5.5"/></svg></button>
           </form>
 
+          <div class="owner-signin-options" id="owner-signin-options" hidden>
+            <button type="button" class="secondary-button" id="owner-passkey-signin" hidden>Sign in with owner passkey</button>
+            <details><summary>Use an owner recovery code</summary><form id="owner-recovery-login"><p>Enter your owner email above, then one saved recovery code.</p><label for="owner-recovery-input">Recovery code</label><input id="owner-recovery-input" name="code" type="password" autocomplete="one-time-code" minlength="32" maxlength="40" required><button class="secondary-button" type="submit">Use recovery code</button></form></details>
+          </div>
           <p class="setup-status" id="setup-status" role="status">Checking portal status…</p>
         </section>
 
@@ -376,6 +384,14 @@
         </div>
       </form>
     </dialog>
+    <dialog class="editor-dialog owner-security-dialog" id="owner-security-dialog" aria-labelledby="owner-security-title">
+      <header class="security-heading"><div><p class="eyebrow">OWNER ACCESS</p><h2 id="owner-security-title">Security</h2></div><button id="close-owner-security" class="secondary-button" type="button">Close</button></header>
+      <p class="users-status" id="owner-security-status" role="status" aria-live="polite"></p>
+      <section><h3>Confirm sensitive changes</h3><p id="owner-security-reauth-copy">Confirm your password before managing owner access.</p><form id="owner-security-reauth"><label for="owner-security-password">Current owner password</label><input id="owner-security-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required><button class="secondary-button" type="submit">Confirm password</button></form></section>
+      <section><h3>Passkeys</h3><p id="owner-passkeys-copy">Sign in with your device unlock or security key. Password sign-in remains available.</p><ul class="security-items" id="owner-passkey-list"></ul><form id="owner-passkey-register"><label for="owner-passkey-name">Passkey name</label><input id="owner-passkey-name" name="name" maxlength="64" placeholder="My phone or security key" required><button class="primary-button" type="submit">Add passkey</button></form></section>
+      <section><h3>Recovery codes</h3><p id="owner-recovery-count"></p><p>Each code can sign in as the owner once. New codes replace all previous codes.</p><button class="secondary-button" id="owner-generate-codes" type="button">Generate new recovery codes</button><div id="owner-recovery-disclosure" hidden><p>Shown once. Save these privately before closing.</p><pre id="owner-recovery-codes"></pre><button class="secondary-button" id="owner-download-codes" type="button">Download recovery codes</button></div></section>
+      <section><h3>Portal sessions</h3><p>Revoke a browser session to end its access. This does not disconnect VPN tunnels.</p><ul class="security-items" id="owner-session-list"></ul><button class="secondary-button" id="owner-security-refresh" type="button">Refresh sessions</button></section>
+    </dialog>
     <footer class="statusbar">
       <span class="statusbar-brand">VPN PORTAL</span>
       <span class="statusbar-message" id="footer-status" data-state="unknown">
@@ -396,5 +412,7 @@
     <script src="/bulk-users.js" defer></script>
     <script src="/client-onboarding.js" defer></script>
     <script src="/access-policies.js" defer></script>
+
+    <script src="/owner-security.js" defer></script>
   </body>
 </html>
