@@ -204,8 +204,11 @@ async fn group_metadata_permissions_csrf_and_no_sensitive_columns() {
         let data = json(response).await;
         assert_eq!(data["users"].as_array().unwrap().len(), 3);
         let serialized = data.to_string();
-        for secret in ["password", "routeros_id", "email", "credential_stamp"] {
-            assert!(!serialized.contains(secret), "metadata disclosed {secret}");
+        for forbidden_field in ["password", "routeros_id", "email", "credential_stamp"] {
+            assert!(
+                !serialized.contains(forbidden_field),
+                "metadata contained a forbidden field"
+            );
         }
         assert_eq!(
             call(
