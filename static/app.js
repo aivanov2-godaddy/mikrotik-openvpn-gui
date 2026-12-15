@@ -104,6 +104,8 @@ function isAdminRole(role = currentRole) { return ["owner", "operator", "viewer"
 function canManageUsers() { return ["owner", "operator"].includes(currentRole); }
 let portalGeneration = 0;
 let inventoryRequestId = 0;
+let createUserRequestId = 0;
+let createUserPending = false;
 let profileDownloadController = null;
 let ovpnServerReady = false;
 let openDevicesUsername = null;
@@ -310,10 +312,8 @@ function setServerReadiness(ready, label, state, message) {
   serverReadiness.dataset.state = state;
   if (!ready && isAdminRole()) {
     if (!userForm.hidden) {
-      userForm.reset();
-      userForm.hidden = true;
-      addUserButton.hidden = false;
-      setFormEnabled(userForm, true);
+      resetCreateUserForm();
+      addUserButton.hidden = !canManageUsers() || activeView !== "users";
     }
     setUsersStatus(message, "error");
     usersStatus.dataset.readiness = "blocked";
@@ -412,6 +412,7 @@ function renderRouterFooter(router) {
 function clearOwnerFeatureState() {
   globalThis.portalHealth?.reset();
   globalThis.portalConnections?.reset();
+  resetCreateUserForm();
   globalThis.portalAdministrators?.reset();
   globalThis.portalPolicies?.reset();
   usageRequestId++;
@@ -453,6 +454,16 @@ function clearOwnerFeatureState() {
   sessionUsageState.dataset.state = "unknown";
   userProfileDialog.close();
   resetVpnUserEditor();
+}
+
+function resetCreateUserForm() {
+  createUserRequestId++;
+  createUserPending = false;
+  userForm.reset();
+  userForm.hidden = true;
+  setFormEnabled(userForm, true);
+  addUserButton.hidden = true;
+  setUsersStatus("");
 }
 
 async function initializePortal() {
@@ -1347,7 +1358,7 @@ signoutButton.addEventListener("click", async () => {
 });
 
 addUserButton.addEventListener("click", () => {
-  if (!canManageUsers()) return;
+  if (!canManageUsers() || createUserPending) return;
   userForm.hidden = false;
   addUserButton.hidden = true;
   setUsersStatus("New client credentials will be created on RouterOS and stored securely here.");
@@ -1355,16 +1366,16 @@ addUserButton.addEventListener("click", () => {
 });
 
 cancelUserButton.addEventListener("click", () => {
-  userForm.reset();
-  userForm.hidden = true;
-  addUserButton.hidden = false;
-  setUsersStatus("");
+  resetCreateUserForm();
+  addUserButton.hidden = !canManageUsers() || activeView !== "users";
 });
 
 userForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!canManageUsers()) return;
-  if (!userForm.reportValidity()) return;
+  if (!canManageUsers() || createUserPending || !userForm.reportValidity()) return;
+  const generation = portalGeneration, requestId = ++createUserRequestId, role = currentRole;
+  const current = () => canManageUsers() && currentRole === role && generation === portalGeneration && requestId === createUserRequestId;
+  createUserPending = true;
   setFormEnabled(userForm, false);
   setUsersStatus("Creating the VPN user and verifying RouterOS…");
   try {
@@ -1381,18 +1392,23 @@ userForm.addEventListener("submit", async (event) => {
         password_confirmation: userForm.elements.password_confirmation.value,
       }),
     });
+    if (!current()) return;
+    if (response.status === 401) { await initializePortal(); return; }
     const body = await responseJson(response);
+    if (!current()) return;
     if (!response.ok) throw new Error(body.error || "vpn_user_unavailable");
     userForm.reset();
     userForm.hidden = true;
-    addUserButton.hidden = false;
+    addUserButton.hidden = activeView !== "users";
     setUsersStatus("VPN user created and verified.", "success");
     await refreshInventory();
   } catch (error) {
+    if (!current()) return;
     const code = error instanceof Error ? error.message : "";
     setUsersStatus(messages[code] || "The VPN user could not be created. Try again.", "error");
-    setFormEnabled(userForm, true);
     if (code === "csrf_token_invalid") await initializePortal();
+  } finally {
+    if (current()) { createUserPending = false; setFormEnabled(userForm, true); }
   }
 });
 

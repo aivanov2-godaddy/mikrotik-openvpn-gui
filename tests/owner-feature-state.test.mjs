@@ -8,10 +8,11 @@ const roleSource = source.slice(source.indexOf("function isAdminRole("), source.
 const clearSource = source.slice(source.indexOf("function clearOwnerFeatureState()"), source.indexOf("async function initializePortal()"));
 const historySource = source.slice(source.indexOf("async function loadHistory("), source.indexOf('userProfileDialog.addEventListener("cancel",'));
 const editorSource = source.slice(source.indexOf("function resetVpnUserEditor()"), source.indexOf("async function loadHistory("));
+const createUserSource = source.slice(source.indexOf('addUserButton.addEventListener("click",'), source.indexOf("function resetVpnUserEditor()"));
 function node() {
   return {
     children: [], dataset: {}, hidden: false, value: "", textContent: "", disabled: false,
-    elements: { password: { value: "", focus() {} }, password_confirmation: { value: "" } },
+    elements: { username: { value: "", focus() {} }, email: { value: "" }, password: { value: "", focus() {} }, password_confirmation: { value: "" } },
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
     reset() { this.value = ""; for (const element of Object.values(this.elements)) element.value = ""; },
@@ -23,18 +24,95 @@ function node() {
 function deferred() { let resolve; const promise = new Promise(ok => { resolve = ok; }); return { promise, resolve }; }
 function harness(fetch) {
   const context = vm.createContext({
-    fetch, currentRole: "owner", portalGeneration: 1, historyRequestId: 0,
+    fetch, activeView: "users", currentRole: "owner", portalGeneration: 1, historyRequestId: 0, createUserRequestId: 0, createUserPending: false,
     historyCursor: null, historyHasMore: false, historyFilterKey: "", usageRequestId: 0, exportRequestId: 0, profileEditingUsername: "test", passwordEditingUsername: "test", editorEnabled: true, editorSerial: 0, openDevicesUsername: null, window: { confirm() { return true; } },
     csrfToken: "csrf", URLSearchParams, document: { createElement: node, querySelector() { return node(); } },
     responseJson: response => response.json(), setFormEnabled(form, enabled) { form.disabled = !enabled; },
     setUsersStatus() {}, refreshInventory: async () => {}, messages: { passwords_do_not_match: "Mismatch" },
   });
-  for (const key of ["historyUsername", "historyFrom", "historyUntil", "exportHistoryButton", "usageUsers", "usageDaily", "usageChart", "usageUser", "usageFilters", "usageStatus", "usageCoverage", "loadUsageButton", "userExpiryForm", "userExpiryInput", "disconnectUserButton", "disconnectOnSuspend", "disconnectOnPassword", "historyList", "historyFilters", "historyStatus", "historyButton", "loadMoreHistoryButton", "historyAction", "historyOutcome", "liveSessionList", "sessionTrafficUsers", "sessionCount", "sessionUpdatedAt", "sessionTotalTraffic", "sessionUsageState", "userProfileDialog", "userProfileForm", "userProfileStatus", "userPasswordForm", "userPasswordStatus", "userProfileSelect", "userProfileDialogCopy", "userPasswordDialogCopy", "editUserPasswordButton", "toggleUserStateButton", "deleteEditorUserButton", "closeUserEditorButton", "saveUserProfileButton"]) context[key] = node();
+  for (const key of ["userForm", "addUserButton", "cancelUserButton", "historyUsername", "historyFrom", "historyUntil", "exportHistoryButton", "usageUsers", "usageDaily", "usageChart", "usageUser", "usageFilters", "usageStatus", "usageCoverage", "loadUsageButton", "userExpiryForm", "userExpiryInput", "disconnectUserButton", "disconnectOnSuspend", "disconnectOnPassword", "historyList", "historyFilters", "historyStatus", "historyButton", "loadMoreHistoryButton", "historyAction", "historyOutcome", "liveSessionList", "sessionTrafficUsers", "sessionCount", "sessionUpdatedAt", "sessionTotalTraffic", "sessionUsageState", "userProfileDialog", "userProfileForm", "userProfileStatus", "userPasswordForm", "userPasswordStatus", "userProfileSelect", "userProfileDialogCopy", "userPasswordDialogCopy", "editUserPasswordButton", "toggleUserStateButton", "deleteEditorUserButton", "closeUserEditorButton", "saveUserProfileButton"]) context[key] = node();
   context.initializePortal = async () => { context.portalGeneration++; context.currentRole = null; context.clearOwnerFeatureState(); };
-  vm.runInContext(roleSource + clearSource + historySource + editorSource, context);
+  vm.runInContext(roleSource + clearSource + historySource + editorSource + createUserSource, context);
   return context;
 }
 function historyResponse(events = [{ created_at: "now", actor: "owner@example.invalid", action: "sign_in", outcome: "success" }]) { return { ok: true, status: 200, json: async () => ({ events, next_before: null }) }; }
+
+const submitCreateUser = context => context.userForm.submit({ preventDefault() {} });
+function createDraft(context, name = "new.user") {
+  context.addUserButton.click();
+  Object.assign(context.userForm.elements.username, { value: name });
+  Object.assign(context.userForm.elements.email, { value: `${name}@example.test` });
+  for (const field of ["password", "password_confirmation"]) context.userForm.elements[field].value = "fixture-create-password";
+}
+function transition(context, role) {
+  context.portalGeneration++;
+  context.clearOwnerFeatureState();
+  context.currentRole = role;
+}
+
+test("owner and operator create responses cannot expose Add user after Viewer or signed-out transitions", async () => {
+  for (const initialRole of ["owner", "operator"]) for (const nextRole of ["viewer", null]) {
+    const pending = deferred(); let jsonReads = 0, refreshed = 0;
+    const context = harness(() => pending.promise); context.currentRole = initialRole;
+    context.refreshInventory = async () => { refreshed++; };
+    let status = ""; context.setUsersStatus = text => { status = text; };
+    createDraft(context); const request = submitCreateUser(context);
+    assert.equal(context.userForm.disabled, true);
+    transition(context, nextRole);
+    assert.equal(context.userForm.elements.password.value, "");
+    assert.equal(context.userForm.elements.password_confirmation.value, "");
+    assert.equal(context.userForm.disabled, false);
+    assert.equal(context.userForm.hidden, true);
+    pending.resolve({ ok: true, status: 201, json: async () => { jsonReads++; return {}; } }); await request;
+    assert.equal(jsonReads, 0); assert.equal(refreshed, 0); assert.equal(status, "");
+    assert.equal(context.addUserButton.hidden, true);
+  }
+});
+
+test("late create JSON cannot clear a new operator draft, release its controls or allow a duplicate submit", async () => {
+  const firstJson = deferred(), secondResponse = deferred(), jsonStarted = deferred(); let calls = 0;
+  const context = harness(async () => ++calls === 1 ? { ok: true, status: 201, json: () => { jsonStarted.resolve(); return firstJson.promise; } } : secondResponse.promise);
+  context.currentRole = "owner";
+  createDraft(context, "first"); const first = submitCreateUser(context); await jsonStarted.promise;
+  transition(context, "operator"); createDraft(context, "second"); const second = submitCreateUser(context);
+  firstJson.resolve({}); await first;
+  assert.equal(context.userForm.elements.username.value, "second");
+  assert.equal(context.userForm.elements.password.value, "fixture-create-password");
+  assert.equal(context.userForm.hidden, false); assert.equal(context.userForm.disabled, true);
+  await submitCreateUser(context); assert.equal(calls, 2);
+  secondResponse.resolve({ ok: true, status: 201, json: async () => ({}) }); await second;
+  assert.equal(context.userForm.elements.password.value, "");
+  assert.equal(context.userForm.disabled, false); assert.equal(context.userForm.hidden, true);
+});
+
+test("late create rejection cannot alter a reopened form in the same owner generation", async () => {
+  const jsonStarted = deferred();
+  let rejectJson; const pendingJson = new Promise((resolve, reject) => { rejectJson = reject; });
+  const context = harness(async () => ({ ok: false, status: 503, json: () => { jsonStarted.resolve(); return pendingJson; } }));
+  let status = ""; context.setUsersStatus = text => { status = text; };
+  createDraft(context, "first"); const first = submitCreateUser(context); await jsonStarted.promise;
+  context.cancelUserButton.click(); createDraft(context, "second");
+  const currentStatus = status;
+  rejectJson(new Error("old JSON failure")); await first;
+  assert.equal(context.userForm.elements.username.value, "second");
+  assert.equal(context.userForm.elements.password.value, "fixture-create-password");
+  assert.equal(context.userForm.hidden, false); assert.equal(context.userForm.disabled, false);
+  assert.equal(status, currentStatus);
+});
+
+test("Viewer and client cannot open or submit Add user, and a revoked session resets its secrets", async () => {
+  let calls = 0;
+  const context = harness(async () => { calls++; return { ok: false, status: 401 }; });
+  for (const role of ["viewer", "client"]) {
+    context.currentRole = role; context.resetCreateUserForm();
+    context.addUserButton.click(); await submitCreateUser(context);
+    assert.equal(context.userForm.hidden, true); assert.equal(calls, 0);
+  }
+  context.currentRole = "operator"; createDraft(context); await submitCreateUser(context);
+  assert.equal(calls, 1); assert.equal(context.currentRole, null);
+  assert.equal(context.userForm.elements.password.value, "");
+  assert.equal(context.userForm.disabled, false); assert.equal(context.addUserButton.hidden, true);
+});
 
 test("owner history response cannot repopulate DOM after signout or role change", async () => {
   const delayed = deferred();
