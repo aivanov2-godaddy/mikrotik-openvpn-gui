@@ -10,7 +10,7 @@ const settings = overrides => ({ revision: 12, enabled: false, token_configured:
   router_alerts: true, storage_alerts: true, certificate_alerts: true, account_expiry_alerts: true,
   storage_min_mib: 128, certificate_days: 14, account_expiry_days: 7, cooldown_minutes: 60,
   last_delivery_at: null, last_delivery_status: null, pending_count: 0, ...overrides });
-const pairing = overrides => ({ pairing_id: "session-bound-pair", start_url: "https://t.me/MikrotikPortal_bot?start=single_use_start_code",
+const pairing = overrides => ({ pairing_id: "session-bound-pair", start_url: "https://t.me/MikrotikPortal_bot?start=0123456789abcdef0123456789abcdef",
   bot_username: "MikrotikPortal_bot", expires_at: 1893456000, ...overrides });
 const reply = (data, status = 200) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
 
@@ -28,6 +28,7 @@ function node(tag = "div") {
     },
     reset() { for (const field of this.querySelectorAll("input,select")) { field.value = ""; field.checked = false; } },
     reportValidity() { return true; },
+    focus() { this.focused = true; }, select() { this.selected = true; },
     trigger(type = "click") { return this.listeners.get(type)?.({ preventDefault() {} }); },
     set innerHTML(_) { throw new Error("Notification content must stay text-only"); },
   };
@@ -35,8 +36,8 @@ function node(tag = "div") {
 
 function harness(role = "owner") {
   const nodes = new Map(), observers = [], calls = [];
-  const inputs = new Set(["telegram-enabled", "telegram-router", "telegram-storage", "telegram-certificate", "telegram-expiry", "telegram-storage-min", "telegram-certificate-days", "telegram-expiry-days", "telegram-cooldown", "telegram-owner-password"]);
-  const buttons = new Set(["telegram-refresh", "telegram-pair", "telegram-check-pair", "telegram-test", "telegram-save", "telegram-reauth-submit"]);
+  const inputs = new Set(["telegram-enabled", "telegram-router", "telegram-storage", "telegram-certificate", "telegram-expiry", "telegram-storage-min", "telegram-certificate-days", "telegram-expiry-days", "telegram-cooldown", "telegram-owner-password", "telegram-start-command"]);
+  const buttons = new Set(["telegram-refresh", "telegram-pair", "telegram-check-pair", "telegram-test", "telegram-save", "telegram-reauth-submit", "telegram-copy-command"]);
   const get = id => { if (!nodes.has(id)) nodes.set(id, node(inputs.has(id) ? "input" : buttons.has(id) ? "button" : id === "telegram-form" || id === "telegram-reauth" ? "form" : "div")); return nodes.get(id); };
   const panel = get("notifications-panel");
   for (const id of inputs) (id === "telegram-owner-password" ? get("telegram-reauth") : get("telegram-form")).append(get(id));
@@ -66,7 +67,7 @@ function harness(role = "owner") {
 
 function assertNoPrivateCopy(h) {
   const copy = [...h.nodes.values()].map(item => item.textContent + " " + item.value + " " + (item.href || "")).join(" ");
-  assert.doesNotMatch(copy, /nullcx|123456|987654|new_recipient|session-bound-pair|single_use_start_code/u);
+  assert.doesNotMatch(copy, /nullcx|123456|987654|new_recipient|session-bound-pair|0123456789abcdef0123456789abcdef/u);
 }
 
 test("Telegram settings and all actions deny clients, staff, signed-out roles and hidden panels", async () => {
@@ -278,5 +279,88 @@ test("exact backend setup, rate-limit and revision errors show actionable guidan
     assert.equal(h.get("telegram-status").dataset.state, "error", error);
     assert.match(h.get("telegram-status").textContent, copy, error);
     assert.doesNotMatch(h.get("telegram-status").textContent, /^Telegram setup could not be completed/u, error);
+  }
+});
+
+
+test("Telegram Web fallback copies the full one-time command and explains the silent pairing flow", async () => {
+  const h = harness(), copied = [];
+  h.context.navigator = { clipboard: { writeText: async value => copied.push(value) } };
+  await h.load(); await h.pair();
+  const command = "/start 0123456789abcdef0123456789abcdef";
+  assert.equal(h.get("telegram-start-command").value, command);
+  assert.equal(h.get("telegram-copy-command").disabled, false);
+  assert.match(h.get("telegram-pairing-copy").textContent, /plain \/start cannot/);
+  h.get("telegram-copy-command").trigger(); await flush();
+  assert.deepEqual(copied, [command]);
+  assert.match(h.get("telegram-status").textContent, /will not reply during pairing/);
+  await h.check({ status: "waiting" });
+  assert.match(h.get("telegram-pairing-copy").textContent, /including its code/);
+});
+
+test("unavailable clipboard selects the command for manual copying without sending any request", async () => {
+  const h = harness(); await h.load(); await h.pair();
+  const calls = h.calls.length;
+  h.get("telegram-copy-command").trigger(); await flush();
+  assert.equal(h.get("telegram-start-command").selected, true);
+  assert.match(h.get("telegram-status").textContent, /manually/);
+  assert.equal(h.calls.length, calls);
+});
+
+test("late clipboard success and failure cannot change a different session", async () => {
+  for (const fail of [false, true]) {
+    const h = harness(); let resolve, reject;
+    h.context.navigator = { clipboard: { writeText: () => new Promise((ok, no) => { resolve = ok; reject = no; }) } };
+    await h.load(); await h.pair(); h.get("telegram-copy-command").trigger();
+    h.transition(null);
+    if (fail) reject(new Error("denied")); else resolve();
+    await flush();
+    assertNoPrivateCopy(h);
+    assert.equal(h.get("telegram-start-command").focused, undefined);
+    assert.doesNotMatch(h.get("telegram-status").textContent, /copied|selected command/);
+  }
+});
+
+test("a failed new connection attempt removes the previous link and command before its response", async () => {
+  const h = harness(); await h.load(); await h.pair();
+  const next = h.calls.length; h.get("telegram-pair").trigger();
+  assert.equal(h.get("telegram-start-command").value, "");
+  assert.equal(h.get("telegram-start-link").href, undefined);
+  assert.equal(h.get("telegram-copy-command").disabled, true);
+  h.respond(next, { error: "telegram_unavailable" }, 503); await flush();
+  assert.equal(h.get("telegram-pairing").hidden, true);
+  assert.equal(h.get("telegram-start-command").value, "");
+});
+
+test("connection commands reject injected, ambiguous and non-backend link payloads", async () => {
+  const code = "0123456789abcdef0123456789abcdef";
+  for (const start_url of [
+    `https://user@t.me/MikrotikPortal_bot?start=${code}`,
+    `https://t.me/MikrotikPortal_bot?start=${code}#fragment`,
+    `https://t.me/MikrotikPortal_bot?start=${code}&start=${code}`,
+    `https://t.me/MikrotikPortal_bot?start=${code}&extra=1`,
+    "https://t.me/MikrotikPortal_bot?start=bad%20command",
+    "https://t.me/MikrotikPortal_bot?start=%3Cscript%3E",
+    `https://t.me/AnotherPortal_bot?start=${code}`,
+  ]) {
+    const h = harness(); await h.load(); await h.pair(pairing({ start_url }));
+    assert.equal(h.get("telegram-start-command").value, "");
+    assert.equal(h.get("telegram-pairing").hidden, true);
+  }
+});
+
+
+test("clipboard completion cannot replace a new same-owner pairing or focus a reopened panel", async () => {
+  for (const replace of [false, true]) {
+    const h = harness(); let reject;
+    h.context.navigator = { clipboard: { writeText: () => new Promise((_ok, no) => { reject = no; }) } };
+    await h.load(); await h.pair(); h.get("telegram-copy-command").trigger();
+    if (replace) await h.pair(pairing({ pairing_id: "replacement-pair", start_url: "https://t.me/MikrotikPortal_bot?start=abcdef0123456789abcdef0123456789" }));
+    else { h.get("notifications-panel").hidden = true; h.hook.reset(); h.get("notifications-panel").hidden = false; await h.load(); }
+    const status = h.get("telegram-status").textContent, command = h.get("telegram-start-command").value;
+    reject(new Error("denied")); await flush();
+    assert.equal(h.get("telegram-status").textContent, status);
+    assert.equal(h.get("telegram-start-command").value, command);
+    assert.equal(h.get("telegram-start-command").focused, undefined);
   }
 });

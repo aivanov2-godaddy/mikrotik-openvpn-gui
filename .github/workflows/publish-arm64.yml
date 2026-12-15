@@ -75,7 +75,7 @@ jobs:
       - name: Build ARM64 candidate without publishing
         run: |
           build_args=()
-          if [[ "$GITHUB_REF_NAME" == v2.12.1 ]]; then
+          if [[ ( "$GITHUB_REF_NAME" == v2.12.1 || "$GITHUB_REF_NAME" == v2.12.2 ) ]]; then
             baseline=df27fa9e92971e376383f2da38334dbbce50a502
             git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"
             git diff --exit-code "$baseline" "$GITHUB_SHA" -- src Cargo.toml Cargo.lock migrations docker-entrypoint.sh
@@ -110,7 +110,7 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' portal-release:candidate)" = "linux/arm64"
-          if [[ "$GITHUB_REF_NAME" == v2.10.2 || "$GITHUB_REF_NAME" == v2.10.3 || "$GITHUB_REF_NAME" == v2.12.1 ]]; then
+          if [[ "$GITHUB_REF_NAME" == v2.10.2 || "$GITHUB_REF_NAME" == v2.10.3 || ( "$GITHUB_REF_NAME" == v2.12.1 || "$GITHUB_REF_NAME" == v2.12.2 ) ]]; then
             docker image inspect "$base" > "$RUNNER_TEMP/runtime-base.json"
             docker image inspect portal-release:candidate > "$RUNNER_TEMP/runtime-candidate.json"
             binary_before="$(docker run --rm --network none --entrypoint sha256sum "$base" /usr/local/bin/vpn-portal | cut -d' ' -f1)"

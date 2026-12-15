@@ -38,6 +38,9 @@ delivery services are not used.
    differ from the native filesystem metadata.
 4. As the portal owner, open **Notifications**, confirm your password if asked,
    and choose **Connect Telegram**. Open the generated link and tap **Start**.
+   If Telegram Web opens an existing chat or sends only `/start`, use **Copy command**
+   in the portal and send the complete `/start <code>` command to the bot. The bot
+   stays silent during pairing; use **Check chat** in the portal to see the result.
 5. Return to the portal and check the connection. Confirm the detected private
    recipient, save the settings, then send a test message. A Telegram username
    by itself cannot authorize private-message delivery.

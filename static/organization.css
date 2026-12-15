@@ -33,5 +33,9 @@
 .bot-identity p { margin: .25rem 0 0; }
 #telegram-pairing { padding: 1rem; margin-top: 1rem; border: 1px solid #69b5ff57; border-radius: .8rem; }
 #telegram-pairing[hidden], .group-policy-controls[hidden] { display: none; }
+.telegram-command-label { display: block; margin: 1rem 0 .5rem; font-weight: 650; }
+.telegram-command-row { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: 1rem; }
+.telegram-command-row input { flex: 1 1 20rem; min-width: 0; width: 100%; font-family: ui-monospace, monospace !important; }
+.telegram-command-row button { flex: 0 0 auto; }
 @media (max-width: 820px) { .notification-grid { grid-template-columns: 1fr; } }
 @media (max-width: 540px) { .organization-filters > *, .group-policy-controls > * { width: 100%; } .organization-table { min-width: 620px; } .organization-panel .section-heading { align-items: start; gap: 1rem; flex-wrap: wrap; } }
