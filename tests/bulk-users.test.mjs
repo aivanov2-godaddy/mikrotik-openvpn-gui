@@ -66,3 +66,11 @@ test('CSV credentials are sent only for explicit preview/import and never appear
   h.get('bulk-apply').click();await flush();assert.equal(calls[1].body.password,'unique-secret-123');
   assert.doesNotMatch(JSON.stringify(h.get('bulk-rows')),/unique-secret-123/);
 });
+
+test('CSV template cannot create an account with a predictable placeholder password', async () => {
+  const h = harness(async()=>{throw new Error('no request expected');});
+  let blob; h.context.URL={createObjectURL(value){blob=value;return 'blob:template';},revokeObjectURL(){}};
+  h.get('bulk-template').click();
+  const rows = csv.parseBulkCsv(await blob.text());
+  assert.equal(rows[0].password,'');
+});

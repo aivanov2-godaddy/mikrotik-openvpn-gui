@@ -36,12 +36,13 @@ function parseBulkCsv(text) {
   const result = $('bulk-result'), list = $('bulk-rows'), apply = $('bulk-apply');
   const current = (generation, request) => currentRole === "owner" && generation === portalGeneration && request === serial;
   const statusText = text => { status.textContent = text; };
+  const busyControls = value => { for (const element of document.querySelectorAll?.('.bulk-controls input,.bulk-controls select,.bulk-controls button,.bulk-check input') || []) element.disabled = value; };
   const explain = code => ({ bulk_target_changed: "This account was replaced. Review a new preview.", bulk_duplicate_username: "Duplicate username in this batch.", bulk_duplicate_email: "Duplicate email in this batch.", vpn_user_exists: "Username or email already exists.", vpn_email_reserved: "The owner email is reserved.", vpn_user_not_found: "Managed account not found.", vpn_user_expired: "Extend or clear expiry before activating.", password_length_invalid: "Use a unique password with 12–127 printable ASCII characters.", vpn_username_invalid: "Invalid username.", vpn_email_invalid: "Invalid email.", vpn_user_routeros_mismatch: "Router ownership could not be verified.", vpn_user_operation_in_progress: "Another operation is in progress." }[code] || messages[code] || "Could not verify this change. Refresh before retrying.");
   const clearPlan = () => { if (plan) for (const row of plan.payload.rows) if ('password' in row) row.password = ''; plan = null; apply.disabled = true; };
   const invalidate = () => { if (!applying) { serial++; controller?.abort(); clearPlan(); } };
   function count() { statusText(selected.size + " user" + (selected.size === 1 ? "" : "s") + " selected. Preview before applying changes."); }
   function reset() {
-    serial++; controller?.abort(); controller = null; selected.clear(); available = []; clearPlan(); applying = false; $('bulk-disconnect').disabled = false;
+    serial++; controller?.abort(); controller = null; selected.clear(); available = []; clearPlan(); applying = false; busyControls(false); $('bulk-disconnect').disabled = false;
     $('bulk-file').value = ''; $('bulk-expiry').value = ''; list.replaceChildren(); result.textContent = ''; dialog.close();
     apply.disabled = true; $('bulk-close').disabled = false; $('bulk-preview').disabled = false; count();
   }
@@ -120,7 +121,7 @@ function parseBulkCsv(text) {
   }
   async function execute() {
     if (!plan || applying || !current(plan.generation, plan.request)) return;
-    const work = plan, disconnect = $('bulk-disconnect').checked; plan = null; applying = true; $('bulk-disconnect').disabled = true; apply.disabled = true; $('bulk-close').disabled = true;
+    const work = plan, disconnect = $('bulk-disconnect').checked; plan = null; applying = true; busyControls(true); $('bulk-disconnect').disabled = true; apply.disabled = true; $('bulk-close').disabled = true;
     let succeeded = 0;
     for (const tr of list.children) tr.children[1].textContent = "Not attempted";
     for (let i = 0; i < work.payload.rows.length; i++) {
@@ -148,7 +149,7 @@ function parseBulkCsv(text) {
     // Drop any remaining credential references, including after logout/abort.
     for (const row of work.payload.rows) if ('password' in row) row.password = '';
     if (!current(work.generation, work.request)) return;
-    applying = false; $('bulk-disconnect').disabled = false; $('bulk-close').disabled = false; $('bulk-file').value = '';
+    applying = false; busyControls(false); $('bulk-disconnect').disabled = false; $('bulk-close').disabled = false; $('bulk-file').value = '';
     result.textContent = succeeded + ' of ' + work.rows.length + ' changes verified. Review each result; preview again before retrying.';
     await refreshInventory();
   }
@@ -162,7 +163,7 @@ function parseBulkCsv(text) {
   $('bulk-clear').addEventListener('click', () => { selected.clear(); invalidate(); void refreshInventory(); });
   $('bulk-select-visible').addEventListener('click', () => { selected.clear(); for (const name of available.slice(0, 25)) selected.add(name); invalidate(); void refreshInventory(); });
   $('bulk-template').addEventListener('click', () => {
-    const url = URL.createObjectURL(new Blob(['username,email,password\r\nexample.user,person@example.test,REPLACE_WITH_A_UNIQUE_PASSWORD\r\n'], { type: 'text/csv' }));
+    const url = URL.createObjectURL(new Blob(['username,email,password\r\nexample.user,person@example.test,\r\n'], { type: 'text/csv' }));
     const a = document.createElement('a'); a.href = url; a.download = 'vpn-users-template.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   fields();
