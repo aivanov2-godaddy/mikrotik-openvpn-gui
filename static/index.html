@@ -9,6 +9,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/themes.css">
+    <link rel="stylesheet" href="/bulk-users.css">
+    <link rel="stylesheet" href="/client-onboarding.css">
+    <link rel="stylesheet" href="/access-policies.css">
+
+    <link rel="stylesheet" href="/owner-security.css">
   </head>
   <body>
     <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
@@ -47,6 +52,9 @@
           </button>
             <button class="nav-item" type="button" data-view="stats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16.5h14M5.5 13V9M10 13V4M14.5 13V7"/></svg><span>Stats</span></button>
             <button class="nav-item" type="button" data-view="history"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2M2 3v4h4"/></svg><span>History</span></button>
+          <button class="nav-item" type="button" data-view="policies"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h12v13H4zM7 7h6M7 10h6M7 13h3"/></svg><span>Policies</span></button>
+
+          <button class="nav-item" id="open-owner-security" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l6 3v5c0 4-6 7-6 7s-6-3-6-7V5z"/><path d="M7 9l2 2 4-4"/></svg><span>Security</span></button>
         </nav>
         <div class="sidebar-bottom" id="sidebar-status" data-state="unknown">
           <span class="sidebar-led" aria-hidden="true"></span>
@@ -104,6 +112,10 @@
             <button type="submit"><span>Set up owner account</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h12M10 4.5l5.5 5.5-5.5 5.5"/></svg></button>
           </form>
 
+          <div class="owner-signin-options" id="owner-signin-options" hidden>
+            <button type="button" class="secondary-button" id="owner-passkey-signin" hidden>Sign in with owner passkey</button>
+            <details><summary>Use an owner recovery code</summary><form id="owner-recovery-login"><p>Enter your owner email above, then one saved recovery code.</p><label for="owner-recovery-input">Recovery code</label><input id="owner-recovery-input" name="code" type="password" autocomplete="one-time-code" minlength="32" maxlength="40" required><button class="secondary-button" type="submit">Use recovery code</button></form></details>
+          </div>
           <p class="setup-status" id="setup-status" role="status">Checking portal status…</p>
         </section>
 
@@ -158,8 +170,20 @@
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 9l3.5 3.5L13.5 9M3.5 13.5v3h13v-3"/></svg>
               <span>Download profile</span>
             </button>
-            <p class="client-profile-copy"><a href="/api/me/profile" download>Download without saved login</a> for older or third-party clients.</p>
+            <p class="client-profile-copy"><a id="client-profile-download-manual" href="/api/me/profile" download>Download without saved login</a> for older or third-party clients.</p>
             <p class="client-profile-status" id="client-profile-status" role="status" aria-live="polite"></p>
+            <div class="profile-freshness" id="profile-freshness" role="status" aria-live="polite" hidden></div>
+            <section class="client-onboarding" id="client-onboarding" aria-labelledby="onboarding-title" hidden>
+              <h3 id="onboarding-title">Connect on your device</h3>
+              <label class="onboarding-device" for="onboarding-platform">Device
+                <select id="onboarding-platform" aria-describedby="onboarding-device-hint"><option value="windows">Windows</option><option value="macos">macOS</option><option value="android">Android</option><option value="ios">iPhone / iPad</option><option value="linux">Linux</option><option value="other">Another device</option></select>
+              </label>
+              <p class="onboarding-hint" id="onboarding-device-hint"></p>
+              <ol class="onboarding-steps" id="onboarding-steps"></ol>
+              <p class="onboarding-note">The ready-to-import file includes your login. Some third-party clients require manual credentials. Downloading prepares a file; it does not prove that the VPN app imported it.</p>
+              <div class="onboarding-links"><a href="https://openvpn.net/client/" target="_blank" rel="noopener noreferrer">Get the official client</a><a href="https://openvpn.net/connect-docs/import-profile/" id="onboarding-guide-link" target="_blank" rel="noopener noreferrer">Official import guide</a></div>
+              <button class="secondary-button" id="check-profile-updates" type="button">Check for updates</button>
+            </section>
           </section>
           <section class="client-device-panel" id="client-device-panel" aria-labelledby="client-device-title" hidden>
             <div class="section-heading">
@@ -218,6 +242,19 @@
             </section>
 
             <section class="view-panel" id="users-panel" data-view-panel="users" hidden>
+              <section class="bulk-bar" aria-label="Bulk user management">
+                <div class="bulk-controls">
+                  <button type="button" class="secondary-button" id="bulk-select-visible">Select up to 25</button>
+                  <button type="button" class="secondary-button" id="bulk-clear">Clear selection</button>
+                  <label>Action<select id="bulk-action"><option value="suspend">Suspend</option><option value="activate">Activate</option><option value="profile">Assign profile / policy</option><option value="expiry">Set or clear expiry</option><option value="import">Import CSV</option></select></label>
+                  <label id="bulk-profile-wrap" hidden>Profile<select id="bulk-profile"></select></label>
+                  <label id="bulk-expiry-wrap" hidden>Expires (local time)<input id="bulk-expiry" type="datetime-local"><small>Empty clears expiry; it does not activate users.</small></label>
+                  <label id="bulk-file-wrap" hidden>CSV file<input id="bulk-file" type="file" accept=".csv,text/csv"><small>Headers: username,email,password. Up to 25 users; unique passwords, 12–127 printable ASCII characters. File stays in memory.</small></label>
+                  <button type="button" class="secondary-button" id="bulk-template" hidden>CSV template</button>
+                  <button type="button" class="primary-button" id="bulk-preview">Preview changes</button>
+                </div>
+                <p id="bulk-status" role="status" aria-live="polite">No users selected.</p>
+              </section>
               <form class="user-form" id="user-form" hidden>
                 <div class="user-form-grid">
                   <label>Username<input name="username" type="text" autocomplete="off" minlength="1" maxlength="27" pattern="[A-Za-z0-9._-]+" aria-describedby="username-hint" required><small id="username-hint">Up to 27 characters for RouterOS OpenVPN.</small></label>
@@ -268,12 +305,28 @@
                 <p class="openvpn-setup-copy">Sampled counters for currently active tunnel interfaces. Counters follow RouterOS resets and may persist across reconnects on static interfaces. These are not lifetime per-account totals or browsing records.</p>
               </section>
             </section>
+            <section class="view-panel" id="policies-panel" data-view-panel="policies" hidden>
+              <div class="section-heading"><h2>Access policies</h2><button class="secondary-button" id="policy-refresh" type="button">Refresh</button></div>
+              <p class="openvpn-setup-copy">Reusable speed and session limits for your users. Create a policy explicitly, then assign its router profile from VPN users → Edit. Base network settings are copied from your selected PPP profile; connection scripts are not supported. Changing a shared policy affects all assigned users on their next connection.</p>
+              <div class="policy-presets" aria-label="Policy templates"><button class="secondary-button" data-policy-template="guest" type="button">Guest template</button><button class="secondary-button" data-policy-template="standard" type="button">Standard template</button><button class="secondary-button" data-policy-template="unlimited" type="button">Unlimited template</button></div>
+              <form class="policy-form" id="policy-form">
+                <input type="hidden" id="policy-id">
+                <label>Name<input id="policy-name" maxlength="80" required autocomplete="off"></label>
+                <label>Base PPP profile<select id="policy-base" required></select></label>
+                <label>Upload limit (Mbps)<input id="policy-upload" type="number" min="1" max="100000" step="1" placeholder="Unlimited"></label>
+                <label>Download limit (Mbps)<input id="policy-download" type="number" min="1" max="100000" step="1" placeholder="Unlimited"></label>
+                <label>Maximum session (minutes)<input id="policy-session" type="number" min="1" max="10080" step="1" placeholder="Unlimited"></label>
+                <div class="policy-actions"><button class="primary-button" type="submit">Save policy</button><button class="secondary-button" id="policy-new" type="button">Clear form</button></div>
+              </form>
+              <p class="users-status" id="policy-status" role="status" aria-live="polite"></p>
+              <div class="users-table-wrap"><table class="users-table policy-table" aria-label="Access policies"><thead><tr><th>Name</th><th>Upload / Download Mbps</th><th>Session limit</th><th>State</th><th>Actions</th></tr></thead><tbody id="policy-list"></tbody></table></div>
+            </section>
             <section class="view-panel" id="history-panel" data-view-panel="history" hidden>
               <section class="server-status" aria-labelledby="history-title">
                 <div class="section-heading"><h2 id="history-title">History</h2><button class="secondary-button" id="load-history" type="button">View history</button></div>
                 <p class="openvpn-setup-copy">Portal sign-ins and actions only. RouterOS activity outside the portal is not recorded. History is retained to a maximum of 10,000 events.</p>
                 <form class="history-filters" id="history-filters" hidden>
-                  <label>Action<select id="history-action"><option value="">All actions</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
+                  <label>Action<select id="history-action"><option value="">All actions</option><option value="owner_reauthenticate">Confirm owner password</option><option value="register_owner_passkey">Register passkey</option><option value="remove_owner_passkey">Remove passkey</option><option value="regenerate_recovery_codes">Regenerate recovery codes</option><option value="revoke_owner_session">Revoke portal session</option><option value="save_access_policy">Save access policy</option><option value="delete_access_policy">Delete access policy</option><option value="bulk_preview">Bulk preview</option><option value="sign_in">Sign in</option><option value="sign_out">Sign out</option><option value="create_user">Create user</option><option value="edit_user_profile">Edit profile</option><option value="change_user_password">Change password</option><option value="suspend_user">Suspend user</option><option value="activate_user">Activate user</option><option value="delete_user">Delete user</option><option value="download_profile">Download profile</option><option value="disconnect_user">Disconnect sessions</option><option value="set_user_expiry">Set expiry</option><option value="expire_user">Automatic expiry</option></select></label>
                   <label>Outcome<select id="history-outcome"><option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option><option value="rate_limited">Rate limited</option></select></label>
                   <label>User or actor<input id="history-username" type="text" maxlength="254" autocomplete="off" placeholder="Username or email"></label>
                   <label>From (UTC)<input id="history-from" type="date"></label>
@@ -331,6 +384,14 @@
         </div>
       </form>
     </dialog>
+    <dialog class="editor-dialog owner-security-dialog" id="owner-security-dialog" aria-labelledby="owner-security-title">
+      <header class="security-heading"><div><p class="eyebrow">OWNER ACCESS</p><h2 id="owner-security-title">Security</h2></div><button id="close-owner-security" class="secondary-button" type="button">Close</button></header>
+      <p class="users-status" id="owner-security-status" role="status" aria-live="polite"></p>
+      <section><h3>Confirm sensitive changes</h3><p id="owner-security-reauth-copy">Confirm your password before managing owner access.</p><form id="owner-security-reauth"><label for="owner-security-password">Current owner password</label><input id="owner-security-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required><button class="secondary-button" type="submit">Confirm password</button></form></section>
+      <section><h3>Passkeys</h3><p id="owner-passkeys-copy">Sign in with your device unlock or security key. Password sign-in remains available.</p><ul class="security-items" id="owner-passkey-list"></ul><form id="owner-passkey-register"><label for="owner-passkey-name">Passkey name</label><input id="owner-passkey-name" name="name" maxlength="64" placeholder="My phone or security key" required><button class="primary-button" type="submit">Add passkey</button></form></section>
+      <section><h3>Recovery codes</h3><p id="owner-recovery-count"></p><p>Each code can sign in as the owner once. New codes replace all previous codes.</p><button class="secondary-button" id="owner-generate-codes" type="button">Generate new recovery codes</button><div id="owner-recovery-disclosure" hidden><p>Shown once. Save these privately before closing.</p><pre id="owner-recovery-codes"></pre><button class="secondary-button" id="owner-download-codes" type="button">Download recovery codes</button></div></section>
+      <section><h3>Portal sessions</h3><p>Revoke a browser session to end its access. This does not disconnect VPN tunnels.</p><ul class="security-items" id="owner-session-list"></ul><button class="secondary-button" id="owner-security-refresh" type="button">Refresh sessions</button></section>
+    </dialog>
     <footer class="statusbar">
       <span class="statusbar-brand">VPN PORTAL</span>
       <span class="statusbar-message" id="footer-status" data-state="unknown">
@@ -338,7 +399,20 @@
         <span id="footer-status-copy">Router status not checked</span>
       </span>
     </footer>
+    <dialog class="editor-dialog bulk-dialog" id="bulk-dialog" aria-labelledby="bulk-title">
+      <h2 id="bulk-title">Review bulk changes</h2>
+      <p id="bulk-summary"></p>
+      <label id="bulk-disconnect-wrap"><input type="checkbox" id="bulk-disconnect"> Also disconnect current VPN sessions when suspending</label>
+      <div class="bulk-preview-table"><table><thead><tr><th>User</th><th>Result</th></tr></thead><tbody id="bulk-rows"></tbody></table></div>
+      <p id="bulk-result" role="status" aria-live="polite"></p>
+      <div class="editor-actions"><button type="button" class="secondary-button" id="bulk-close">Close</button><button type="button" class="primary-button" id="bulk-apply">Apply reviewed changes</button></div>
+    </dialog>
     <script src="/theme.js" defer></script>
     <script src="/app.js" defer></script>
+    <script src="/bulk-users.js" defer></script>
+    <script src="/client-onboarding.js" defer></script>
+    <script src="/access-policies.js" defer></script>
+
+    <script src="/owner-security.js" defer></script>
   </body>
 </html>

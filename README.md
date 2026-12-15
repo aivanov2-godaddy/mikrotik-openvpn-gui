@@ -105,3 +105,69 @@ Accounting uses measured OpenVPN interface deltas. First samples, reconnects, ro
 ### History filters and export
 
 Filter History by action, outcome, exact actor/target user, and inclusive UTC dates. Export CSV downloads the matching retained events (up to 10,000), independently of pagination. CSV cells are quoted and spreadsheet formulas neutralized. Exports are owner-only and private/no-store. History records portal actions, including expiry and session disconnection; it does not record websites, packet contents, or router activity performed outside the portal.
+
+
+### Bulk user management
+
+VPN Users supports batches of up to 25 managed accounts: Suspend, Activate,
+assign an existing profile/policy, or set/clear expiry. Select accounts, preview,
+then explicitly apply. Clearing expiry does not activate a suspended account.
+Suspension offers a separate disconnect option. Each change uses the same
+verified single-user operation and audit entry; batches are not atomic. The
+results distinguish verified changes, unverified outcomes and unattempted rows.
+An immutable account ID prevents a reviewed operation targeting a replacement
+account recreated with the same username.
+
+CSV import accepts UTF-8 `username,email,password` columns in any order, with
+standard quoted fields. Use 1–25 rows, a file smaller than 64 KB, and unique
+12–127 character printable ASCII passwords compatible with ready-import profiles.
+The request limit may require smaller batches for long values. Preview detects
+invalid, duplicate, reserved and existing identities without creating accounts.
+Passwords remain in browser/request memory, are omitted from previews and logs,
+and are not stored as a bulk plan. Close/reload the page to discard the selected
+file; protect the source CSV yourself. There is no bulk credential export or
+mass-delete operation.
+
+
+### Device onboarding and profile freshness
+
+Clients get device-specific steps for Windows, macOS, Android, iPhone/iPad and
+Linux, with automatic detection and a manual device selector. The existing
+ready-import button stays available. Linux and third-party clients can use
+**Download without saved login** when their importer does not support saved
+credentials. See the [official file-import guide](https://openvpn.net/connect-docs/import-profile/)
+and [Linux client guide](https://openvpn.net/as-docs/tutorials/tutorial--connect-with-linux/).
+
+The portal compares an opaque current revision with the last profile prepared on
+that browser for the same account. Password changes, profile assignments and supported public server
+setting changes show **Download it again** after sign-in or the next check.
+Only account identifiers and opaque revisions are remembered locally; no password,
+profile contents, credential stamp or password hash is stored in this marker.
+A prepared download does not prove that the VPN app imported it. Markers do not
+synchronize across devices and can be cleared with browser data. Certificate
+replacement retaining the same RouterOS certificate name is not separately
+tracked by this notification; profile downloads always retrieve the current CA.
+
+## Owner security
+
+Open **Security** in the owner sidebar to manage passkeys, recovery codes and
+portal browser sessions. Password sign-in remains available. Sensitive changes
+require authentication within the previous five minutes; use Confirm password
+when prompted. Recovery codes are shown once and only their hashes are stored.
+Each code can sign in as the owner once; generating a new set invalidates the old
+set. Keep the downloaded codes private.
+
+Passkeys are opt-in. Set both `OWNER_WEBAUTHN_ORIGIN` (for example,
+`https://portal.example.com`) and `OWNER_WEBAUTHN_RP_ID` (`portal.example.com`). The
+RP domain must exactly match the public HTTPS portal hostname. No domain is inferred
+from request headers. Leave both empty to disable passkey registration/login.
+The real owner must approve enrollment using their own device unlock or security
+key. Removing a passkey also revokes portal sessions created with that passkey.
+Revoking a browser session does not disconnect VPN tunnels or affect clients.
+
+After this migration, previously issued owner sessions require a fresh sign-in so
+they can enter the durable revocation index. Existing client sessions are unchanged.
+WebAuthn challenges are single-use, session-bound and valid for two minutes. Browser
+sessions are checked against the SQLite revocation index on every authenticated
+owner API request; a failed index lookup denies access. Static pages remain available
+for signing in again.

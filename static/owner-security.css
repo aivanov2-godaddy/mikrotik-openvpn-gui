@@ -1,0 +1,18 @@
+.owner-security-dialog { width: min(800px,calc(100vw - 32px)); max-height: 90vh; overflow: auto; }
+.security-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.security-heading h2 { margin: 0; font-size: 30px; }
+.owner-security-dialog section { margin-top: 26px; padding-top: 16px; border-top: 1px solid #ffffff24; }
+.owner-security-dialog section h3 { margin: 0 0 10px; font-size: 21px; }
+.owner-security-dialog form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.owner-security-dialog form label { width: 100%; }
+.owner-security-dialog form input { flex: 1; min-width: 180px; }
+.owner-security-dialog p, .owner-signin-options p { color: #b6c4d9; }
+.security-items { list-style: none; padding: 0; }
+.security-items li { display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 1px solid #ffffff20; border-radius: 14px; padding: 16px; margin: 10px 0; overflow-wrap: anywhere; }
+.security-items small { display: block; color: #a7b6cc; }
+#owner-recovery-codes { background: #070d1d; padding: 20px; border: 1px solid #ffffff25; border-radius: 12px; overflow: auto; font-size: 16px; user-select: all; }
+.owner-signin-options { display: grid; gap: 18px; margin-top: 22px; }
+.owner-signin-options details summary { cursor: pointer; color: #b6dfff; }
+.owner-signin-options form { display: grid; gap: 12px; margin-top: 14px; }
+.owner-signin-options input { min-height: 48px; border: 1px solid #ffffff25; border-radius: 12px; padding: 12px; color: #e2edff; background: #070d1d; font: inherit; }
+@media(max-width:600px) { .security-items li { align-items: start; flex-direction: column; } .owner-security-dialog form button { width: 100%; } }

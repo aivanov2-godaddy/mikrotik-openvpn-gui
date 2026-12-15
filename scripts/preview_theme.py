@@ -62,12 +62,20 @@ class Preview(SimpleHTTPRequestHandler):
         if path in ("/api/session", "/api/csrf"):
             role = self.role()
             return self.json({"authenticated": bool(role), "role": role, "user_id": "owner@example.test" if role == "owner" else "maya" if role else None, "csrf_token": "preview-only"})
+        if path == "/api/owner/security/options":
+            return self.json({"passkeys_configured": False})
+        if path == "/api/owner/security":
+            return self.json({"passkeys_configured": False, "recently_authenticated": True, "passkeys": [], "recovery_codes_remaining": 0, "sessions": [{"id": "preview-session", "device": "Preview desktop", "method": "password", "current": True, "created_at": NOW-3600, "last_seen_at": NOW}]})
+        if path == "/api/access-policies":
+            return self.json({"routeros_available": True, "base_profiles": ["team", "mobile"], "policies": [{"id": "preview-standard", "name": "Standard", "base_profile": "team", "profile_name": "vp-policy-preview", "upload_mbps": 20, "download_mbps": 100, "session_minutes": None, "status": "active"}]})
         if path == "/api/routeros/inventory":
             return self.json({
                 "router": {"model": "RB5009", "architecture": "arm64", "version": "7.25.3", "uptime": "14d 06h 28m", "cpu_usage_percent": 7, "memory_used_bytes": 256000000, "memory_total_bytes": 1024000000, "wan_tx_bytes": "243800000000", "wan_rx_bytes": "786200000000"},
                 "vpn_users": USERS, "available_profiles": ["team", "mobile"], "active_sessions": SESSIONS,
                 "ovpn_servers": [{"name": "OpenVPN", "enabled": True, "protocol": "udp", "port": "1194", "mode": "ip", "tls_version": "1.2", "auth": "sha256", "cipher": "aes128-gcm", "certificate": "server", "default_profile": "team", "requires_client_certificate": False, "portal_ready": True}],
                 "certificate_revocation": {"crl_use": True, "crl_download": True, "crl_http_enabled": False}})
+        if path == "/api/me/onboarding":
+            return self.json({"account_id": "preview-client-account", "profile_revision": "a" * 64})
         if path == "/api/me/vpn-status":
             return self.json({"connected": True, "uptime": "2h 18m"})
         if path == "/api/routeros/openvpn/setup":
@@ -86,6 +94,12 @@ class Preview(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if urlsplit(self.path).path == "/api/vpn-users/bulk/preview" and self.role() == "owner":
+            length = min(int(self.headers.get("Content-Length", "0")), 16384)
+            try: body = json.loads(self.rfile.read(length))
+            except (ValueError, UnicodeError): return self.json({"error": "preview_invalid"}, 400)
+            rows = [{"username": str(row.get("username", "")), "account_id": "preview-" + str(row.get("username", "")), "valid": True, "error": None} for row in body.get("rows", [])[:25]]
+            return self.json({"valid": bool(rows), "rows": rows, "maximum_rows": 25})
         if urlsplit(self.path).path == "/api/session":
             length = min(int(self.headers.get("Content-Length", "0")), 16384)
             try: body = json.loads(self.rfile.read(length))

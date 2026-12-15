@@ -1,0 +1,13 @@
+.client-onboarding { margin-top: 30px; border-top: 1px solid #ffffff24; padding-top: 26px; }
+.client-onboarding h3 { margin: 0 0 18px; font-size: 23px; color: #edf2ff; }
+.onboarding-device { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-weight: 550; }
+.onboarding-device select { min-height: 46px; padding: 8px 14px; border: 1px solid #c5dfff40; border-radius: 12px; color: #e6efff; background: #10182a; font: inherit; }
+.onboarding-device select:focus-visible { outline: 2px solid #a4efff; outline-offset: 3px; }
+.onboarding-hint, .onboarding-note { color: #afbdd2; font-size: 15px; line-height: 1.65; }
+.onboarding-steps { padding-left: 26px; color: #d3deef; font-size: 17px; line-height: 1.7; }
+.onboarding-steps li { padding-left: 6px; margin-block: 14px; }
+.onboarding-links { display: flex; flex-wrap: wrap; gap: 12px 22px; font-size: 16px; }
+.onboarding-links a { color: #b7e7ff; text-underline-offset: 4px; }
+.profile-freshness { margin: 22px 0; padding: 16px 18px; border: 1px solid #b6dfff45; border-radius: 14px; color: #d7edff; background: #90bfff0d; font-size: 16px; line-height: 1.6; }
+.profile-freshness[data-state="updated"] { border-color: #f1c97d70; color: #ffe4b2; background: #d49f3514; }
+.client-onboarding .secondary-button { margin-top: 14px; min-height: 44px; }

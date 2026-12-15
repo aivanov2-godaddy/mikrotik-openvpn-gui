@@ -279,7 +279,7 @@ function renderSessionTraffic(sessions) {
 }
 
 function setActiveView(view) {
-  if (currentRole !== "owner" || !["overview", "users", "stats", "history"].includes(view)) return;
+  if (currentRole !== "owner" || !["overview", "users", "stats", "history", "policies"].includes(view)) return;
   activeView = view;
   for (const panel of viewPanels) panel.hidden = panel.dataset.viewPanel !== view;
   for (const button of viewButtons) {
@@ -289,12 +289,13 @@ function setActiveView(view) {
     else button.removeAttribute("aria-current");
   }
   const isUsers = view === "users";
-  viewTitle.textContent = { overview: "Overview", users: "VPN users", stats: "Stats", history: "History" }[view];
-  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", stats: "Refreshes every 15 seconds", history: "Portal activity" }[view];
+  viewTitle.textContent = { overview: "Overview", users: "VPN users", stats: "Stats", history: "History", policies: "Policies" }[view];
+  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits" }[view];
   addUserButton.hidden = !isUsers;
   addUserButton.disabled = isUsers && !ovpnServerReady;
   if (view === "history") void loadHistory(true);
   if (view === "stats") void loadUsage();
+  if (view === "policies") void globalThis.portalPolicies?.open();
 }
 
 function setServerReadiness(ready, label, state, message) {
@@ -323,6 +324,10 @@ for (const button of viewButtons) {
 }
 
 clientProfileDownloadButton.addEventListener("click", () => void downloadClientProfile());
+document.querySelector("#client-profile-download-manual")?.addEventListener("click", (event) => {
+  event.preventDefault();
+  void downloadClientProfile(false);
+});
 refreshOpenVpnSetupButton.addEventListener("click", () => void refreshOpenVpnSetup());
 
 applyOpenVpnSetupButton.addEventListener("click", () => void applyOpenVpnSetup());
@@ -401,6 +406,7 @@ function renderRouterFooter(router) {
 }
 
 function clearOwnerFeatureState() {
+  globalThis.portalPolicies?.reset();
   usageRequestId++;
   exportRequestId++;
   usageUsers.replaceChildren();
@@ -443,8 +449,10 @@ function clearOwnerFeatureState() {
 }
 
 async function initializePortal() {
+  globalThis.portalOnboarding?.reset();
   portalGeneration++;
   clearOwnerFeatureState();
+  globalThis.portalBulkUsers?.reset();
   cancelClientProfileDownload();
   csrfToken = null;
   currentRole = null;
@@ -516,8 +524,10 @@ async function initializePortal() {
 }
 
 function showPortal(session) {
+  globalThis.portalOnboarding?.reset();
   portalGeneration++;
   clearOwnerFeatureState();
+  globalThis.portalBulkUsers?.reset();
   cancelClientProfileDownload();
   authCard.hidden = true;
   portalCard.hidden = false;
@@ -544,6 +554,8 @@ function showPortal(session) {
     ? "Reading router status securely."
     : "Checking your OpenVPN connection status.";
   setFooterStatus("unknown", isOwner ? "Router status checking" : "VPN status checking");
+  globalThis.portalOnboarding?.show(session);
+  if (isOwner) void globalThis.portalPolicies?.open();
 }
 
 async function refreshClientStatus() {
@@ -587,7 +599,7 @@ function cancelClientProfileDownload() {
   profileDownloadController = null;
 }
 
-async function downloadClientProfile() {
+async function downloadClientProfile(savedLogin = true) {
   if (currentRole !== "client" || profileDownloadController) return;
   const generation = portalGeneration;
   const controller = new AbortController();
@@ -599,8 +611,8 @@ async function downloadClientProfile() {
   clientProfileStatus.textContent = "Checking RouterOS and preparing your profile…";
   try {
     const response = await fetch("/api/me/profile", {
-      method: "POST",
-      headers: { "x-csrf-token": csrfToken || "" },
+      method: savedLogin ? "POST" : "GET",
+      headers: savedLogin ? { "x-csrf-token": csrfToken || "" } : {},
       cache: "no-store",
       signal: controller.signal,
     });
@@ -631,9 +643,12 @@ async function downloadClientProfile() {
     link.href = url;
     link.download = filename;
     link.click();
+    globalThis.portalOnboarding?.downloaded(response.headers.get("x-profile-revision"), response.headers.get("x-profile-account-id"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     clientProfileStatus.dataset.state = "success";
-    clientProfileStatus.textContent = "Ready to import. Open the file in OpenVPN Connect, import it, then connect. Keep this file private: it contains your VPN password.";
+    clientProfileStatus.textContent = savedLogin
+      ? "Ready to import. Open the file in OpenVPN Connect, import it, then connect. Keep this file private: it contains your VPN password."
+      : "Profile prepared without saved login. Import it into your OpenVPN client and enter your VPN username and password when requested.";
   } catch (error) {
     if (!isCurrentClientView()) return;
     clientProfileStatus.dataset.state = "error";
@@ -1149,6 +1164,7 @@ async function refreshInventory() {
         userList.append(row);
       }
     }
+    globalThis.portalBulkUsers?.inventory(users, inventory.available_profiles || []);
     sessionCount.textContent = sessions.length === 1
       ? "1 active VPN connection"
       : sessions.length + " active VPN connections";
@@ -1185,6 +1201,7 @@ async function refreshInventory() {
     await refreshOpenVpnSetup();
   } catch {
     if (!isCurrentOwnerView()) return;
+    globalThis.portalBulkUsers?.reset();
     setServerReadiness(false, "Unknown", "unknown", "OpenVPN server readiness could not be verified.");
     // History is stored by the portal and remains usable during a router outage.
     routerSummary.hidden = false;
@@ -1283,9 +1300,11 @@ signInForm.addEventListener("submit", async (event) => {
 });
 
 signoutButton.addEventListener("click", async () => {
+  globalThis.portalOnboarding?.reset();
   signoutButton.disabled = true;
   portalGeneration++;
   clearOwnerFeatureState();
+  globalThis.portalBulkUsers?.reset();
   currentRole = null;
   cancelClientProfileDownload();
   clientProfileDownloadButton.disabled = true;
@@ -1416,7 +1435,7 @@ function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, e
   for (const profile of available ? profiles : [currentProfile || "Profiles unavailable"]) {
     const option = document.createElement("option");
     option.value = profile;
-    option.textContent = profile;
+    option.textContent = globalThis.portalPolicies?.label?.(profile) || profile;
     userProfileSelect.append(option);
   }
   if (available && profiles.includes(currentProfile)) userProfileSelect.value = currentProfile;
