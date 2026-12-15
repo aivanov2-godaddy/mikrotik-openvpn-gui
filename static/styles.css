@@ -774,3 +774,7 @@ body { font-size: 18px; }
 .health-check .health-guidance { font-size: 16px; color: var(--muted); line-height: 1.65; margin-top: 14px; }
 .health-details { font-size: 16px; color: #b8d5ee; }
 #health-panel .section-heading { flex-wrap: wrap; gap: 14px; }
+.connection-observations { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 18px; }
+.connection-observations li { padding: 20px; border: 1px solid var(--border, #465765); border-radius: 16px; background: rgba(25, 39, 54, .7); min-width: 0; overflow-wrap: anywhere; }
+.connection-observations h3 { margin-top: 0; }
+.connection-observations p { margin: 8px 0; }

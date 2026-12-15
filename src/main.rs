@@ -41,6 +41,7 @@ mod account_expiry;
 mod audit_history;
 mod bulk_users;
 mod client_onboarding;
+mod connection_history;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
@@ -924,6 +925,7 @@ where
         .route("/api/audit-history", get(audit_history))
         .route("/api/audit-history/export.csv", get(audit_history::export))
         .route("/api/usage", get(usage::history))
+        .route("/api/connection-history", get(connection_history::history))
         .route("/api/access-policies", get(access_policies::list).post(access_policies::create))
         .route("/api/access-policies/{id}", put(access_policies::update).delete(access_policies::remove))
         .route(
@@ -3644,6 +3646,11 @@ async fn delete_vpn_user_inner(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// Standalone worktree fallback; integration replaces this with the staff role helper.
+async fn require_admin_read(session: &Session) -> Result<(), (StatusCode, Json<ApiError>)> {
+    require_owner(session).await
 }
 
 async fn require_owner(session: &Session) -> Result<(), (StatusCode, Json<ApiError>)> {
@@ -9616,7 +9623,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(client_response.status(), StatusCode::FORBIDDEN);
-        for path in ["/api/usage", "/api/audit-history/export.csv"] {
+        for path in [
+            "/api/usage",
+            "/api/audit-history/export.csv",
+            "/api/connection-history",
+        ] {
             let response = app
                 .clone()
                 .oneshot(
@@ -11780,7 +11791,11 @@ mod tests {
     async fn usage_and_csv_are_owner_only_and_exports_are_private() {
         let (app, database) = test_app(None).await;
         let (cookie, _) = insert_test_owner(&app, &database).await;
-        for path in ["/api/usage", "/api/audit-history/export.csv"] {
+        for path in [
+            "/api/usage",
+            "/api/audit-history/export.csv",
+            "/api/connection-history",
+        ] {
             let response = app
                 .clone()
                 .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -12107,6 +12122,131 @@ mod tests {
         assert!(super::verify_password(hash, Zeroizing::new(password.clone())).await);
         task.abort();
     }
+    #[tokio::test]
+    async fn connection_history_filters_paginates_and_excludes_unauthenticated_requests() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (app, db) = test_app_with_router(None, Some(routeros)).await;
+        let (cookie, _) = insert_test_owner(&app, &db).await;
+        insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        let id: String =
+            sqlx::query_scalar("SELECT account_id FROM vpn_account WHERE username='client-one'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        for (key, reason) in [
+            ("a", Some("not_observed")),
+            ("b", Some("observation_gap")),
+            ("c", None),
+        ] {
+            sqlx::query("INSERT INTO vpn_connection_observation(account_id,session_key,first_seen_at,last_seen_at,ended_observed_at,end_reason,router_uptime) VALUES(?,?,?,?,?,?,1000)")
+                .bind(&id).bind(key).bind(now-30).bind(now).bind(reason.map(|_|now)).bind(reason).execute(&db).await.unwrap();
+        }
+        sqlx::query("UPDATE vpn_connection_collection SET last_sample_at=?,router_uptime=1000,available=1 WHERE id=1").bind(now).execute(&db).await.unwrap();
+        let request = |path: &str| {
+            Request::builder()
+                .uri(path)
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/connection-history")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+        let response = app
+            .clone()
+            .oneshot(request("/api/connection-history?limit=1"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(body["observations"].as_array().unwrap().len(), 1);
+        assert_eq!(body["observations"][0]["id"], 3);
+        assert_eq!(body["next_before"], 3);
+        for (filter, expected) in [
+            ("state=ended", 1),
+            ("state=uncertain", 2),
+            ("state=observed", 3),
+            ("before=3&limit=1", 2),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(request(&format!("/api/connection-history?{filter}")))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                    .unwrap();
+            assert_eq!(body["observations"][0]["id"], expected);
+        }
+        for filter in [
+            "days=2",
+            "limit=101",
+            "before=0",
+            "state=active",
+            "username=bad%20name",
+        ] {
+            assert_eq!(
+                app.clone()
+                    .oneshot(request(&format!("/api/connection-history?{filter}")))
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn connection_history_still_observes_suspended_or_reconciling_connected_accounts() {
+        let (routeros, mock, task) = start_mock_routeros().await;
+        let (_, db) = test_app_with_router(None, Some(routeros.clone())).await;
+        insert_test_vpn_account(&db, &mock, "client-one", "*1").await;
+        // Suspension disables new authentication; an existing tunnel can remain.
+        mock.secrets.lock().await[0]["disabled"] = json!("true");
+        sqlx::query("UPDATE vpn_account SET status='revoking' WHERE username='client-one'")
+            .execute(&db)
+            .await
+            .unwrap();
+        *mock.active_sessions.lock().await =
+            vec![json!({".id":"*A","name":"client-one","service":"ovpn","uptime":"2m"})];
+        *mock.ovpn_interfaces.lock().await =
+            vec![json!({"name":"tunnel","user":"client-one","running":"true"})];
+        *mock.interface_counters.lock().await =
+            vec![json!({"name":"tunnel","rx-byte":"100","tx-byte":"200"})];
+        let state = expiry_test_state(db.clone(), routeros);
+        assert!(super::usage::collect(&state).await.is_ok());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM vpn_connection_observation WHERE ended_observed_at IS NULL"
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM vpn_usage_baseline")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            0
+        );
+        task.abort();
+    }
+
     #[tokio::test]
     async fn usage_collector_reads_managed_accounts_and_skips_ambiguous_or_replaced_bindings() {
         let (routeros, mock, task) = start_mock_routeros().await;
