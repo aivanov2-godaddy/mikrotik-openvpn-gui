@@ -1,0 +1,23 @@
+.api-guide, .api-panel > .organization-card { margin: 1.25rem 0; }
+.api-guide code { overflow-wrap: anywhere; }
+.api-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; border: 1px solid #8997ce36; border-radius: .8rem; background: #070d1d99; }
+.api-setup-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1.25rem; align-items: start; }
+.api-setup-grid input, .api-setup-grid select { width: 100%; }
+.api-setup-grid form > button { justify-self: start; }
+.api-permissions { border: 1px solid #8997ce36; border-radius: .8rem; min-width: 0; padding: 1rem; }
+.api-permissions legend { padding: 0 .4rem; font-weight: 650; }
+.api-permissions p { margin-top: .2rem; }
+#api-scopes { display: grid; gap: .9rem; }
+.api-scope { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .65rem; cursor: pointer; }
+.api-scope input { margin-top: .2rem; }
+.api-scope small { display: block; color: var(--muted, #aeb8d1); line-height: 1.5; margin-top: .2rem; }
+.api-disclosure { border-color: #9ed5ff80; }
+.api-disclosure[hidden] { display: none; }
+.api-disclosure textarea { box-sizing: border-box; display: block; width: 100%; max-width: 100%; margin: .75rem 0; padding: 1rem; resize: vertical; font: 1rem/1.6 ui-monospace, monospace; color: #e6ecff; background: #101b31; border: 1px solid #8494b657; border-radius: .8rem; }
+.api-token-list { display: grid; gap: 1rem; }
+.api-token-card { border: 1px solid #8997ce36; border-radius: 1rem; padding: 1rem; overflow-wrap: anywhere; }
+.api-token-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+.api-token-heading h4 { margin: 0; font-size: 1.1rem; }
+.api-token-card p { margin: .5rem 0; }
+.api-token-meta { color: var(--muted, #aeb8d1); }
+@media (max-width: 900px) { .api-setup-grid { grid-template-columns: 1fr; } }

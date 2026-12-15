@@ -114,6 +114,12 @@ The owner can create **Viewer** accounts for operational read access and **Opera
 
 See [permissions, observation limits and upgrade guidance](docs/features/diagnostics-connections-roles.md).
 
+### Management API
+
+Automate supported VPN operations with scoped, expiring owner-issued bearer tokens.
+See the [management API guide](docs/features/management-api.md) and
+[OpenAPI 3.1 schema](static/openapi.json) for endpoints, examples and limits.
+
 ### Telegram notifications
 
 The owner **Notifications** menu connects a dedicated Telegram bot to a verified
