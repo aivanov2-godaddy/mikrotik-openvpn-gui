@@ -307,7 +307,7 @@ test("unavailable clipboard selects the command for manual copying without sendi
   assert.equal(h.calls.length, calls);
 });
 
-test("late clipboard success and failure cannot change a different session or reopened panel", async () => {
+test("late clipboard success and failure cannot change a different session", async () => {
   for (const fail of [false, true]) {
     const h = harness(); let resolve, reject;
     h.context.navigator = { clipboard: { writeText: () => new Promise((ok, no) => { resolve = ok; reject = no; }) } };
@@ -346,5 +346,21 @@ test("connection commands reject injected, ambiguous and non-backend link payloa
     const h = harness(); await h.load(); await h.pair(pairing({ start_url }));
     assert.equal(h.get("telegram-start-command").value, "");
     assert.equal(h.get("telegram-pairing").hidden, true);
+  }
+});
+
+
+test("clipboard completion cannot replace a new same-owner pairing or focus a reopened panel", async () => {
+  for (const replace of [false, true]) {
+    const h = harness(); let reject;
+    h.context.navigator = { clipboard: { writeText: () => new Promise((_ok, no) => { reject = no; }) } };
+    await h.load(); await h.pair(); h.get("telegram-copy-command").trigger();
+    if (replace) await h.pair(pairing({ pairing_id: "replacement-pair", start_url: "https://t.me/MikrotikPortal_bot?start=abcdef0123456789abcdef0123456789" }));
+    else { h.get("notifications-panel").hidden = true; h.hook.reset(); h.get("notifications-panel").hidden = false; await h.load(); }
+    const status = h.get("telegram-status").textContent, command = h.get("telegram-start-command").value;
+    reject(new Error("denied")); await flush();
+    assert.equal(h.get("telegram-status").textContent, status);
+    assert.equal(h.get("telegram-start-command").value, command);
+    assert.equal(h.get("telegram-start-command").focused, undefined);
   }
 });
