@@ -4649,7 +4649,10 @@ impl RouterOsClient {
             .http
             .get(url)
             .basic_auth(&self.username, Some(self.password.as_str()))
-            .query(&[(".proplist", ".id,name,service,disabled,comment,password")])
+            .query(&[(
+                ".proplist",
+                ".id,name,service,disabled,comment,password,profile",
+            )])
             .header(header::ACCEPT, "application/json")
             .send()
             .await
@@ -6430,9 +6433,14 @@ mod tests {
     ) -> Response {
         let url = reqwest::Url::parse(&format!("http://mock{}", request.uri())).unwrap();
         let properties = url.query_pairs().find(|(key, _)| key == ".proplist");
-        if properties.as_ref().map(|(_, value)| value.as_ref())
-            != Some(".id,name,service,disabled,comment,password")
-        {
+        let fields = properties.as_ref().map(|(_, value)| value.as_ref());
+        if !matches!(
+            fields,
+            Some(
+                ".id,name,service,disabled,comment,password"
+                    | ".id,name,service,disabled,comment,password,profile"
+            )
+        ) {
             return StatusCode::BAD_REQUEST.into_response();
         }
         state.credential_reads.lock().await.push(id.clone());
@@ -6449,7 +6457,18 @@ mod tests {
             .iter()
             .find(|secret| secret[".id"].as_str() == Some(id.as_str()))
         {
-            Some(secret) => axum::Json(secret.clone()).into_response(),
+            Some(secret) => {
+                // RouterOS returns only explicitly requested properties. Do
+                // not accidentally supply profile metadata to credential reads
+                // that omit it; the download/onboarding regression binds both.
+                let mut projected = serde_json::Map::new();
+                for field in fields.unwrap().split(',') {
+                    if let Some(value) = secret.get(field) {
+                        projected.insert(field.to_owned(), value.clone());
+                    }
+                }
+                axum::Json(serde_json::Value::Object(projected)).into_response()
+            }
             None => StatusCode::NOT_FOUND.into_response(),
         }
     }
@@ -10395,6 +10414,49 @@ mod tests {
                 .unwrap()
                 .contains("<auth-user-pass>")
         );
+        assert_eq!(*mock.credential_reads.lock().await, ["*1"]);
+        mock.secrets.lock().await[0]["profile"] = json!("limited-policy");
+        let mut changed_revision = None;
+        for (method, uri) in [
+            ("POST", "/api/me/profile"),
+            ("GET", "/api/me/profile"),
+            ("GET", "/api/me/onboarding"),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header(header::COOKIE, &cookie)
+                        .header("x-csrf-token", &csrf)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let revision = if uri == "/api/me/onboarding" {
+                let metadata: serde_json::Value = serde_json::from_slice(
+                    &to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+                )
+                .unwrap();
+                metadata["profile_revision"].as_str().unwrap().to_owned()
+            } else {
+                response.headers()["x-profile-revision"]
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            if let Some(expected) = &changed_revision {
+                assert_eq!(&revision, expected);
+            } else {
+                assert_ne!(revision, prepared_revision);
+                changed_revision = Some(revision);
+            }
+            // Only POST may read saved credentials; both GETs stay public-field-only.
+            assert_eq!(*mock.credential_reads.lock().await, ["*1", "*1"]);
+        }
 
         let good = mock.secrets.lock().await[0].clone();
         for (field, value) in [
@@ -10447,7 +10509,10 @@ mod tests {
         *mock.credential_chunked.lock().await = true;
         let probe = reqwest::Client::new()
             .get(credential_endpoint)
-            .query(&[(".proplist", ".id,name,service,disabled,comment,password")])
+            .query(&[(
+                ".proplist",
+                ".id,name,service,disabled,comment,password,profile",
+            )])
             .send()
             .await
             .unwrap();

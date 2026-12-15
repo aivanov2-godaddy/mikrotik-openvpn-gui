@@ -1,3 +1,4 @@
+ARG PORTAL_RUNTIME_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 FROM rust:1.94-bookworm@sha256:6ae102bdbf528294bc79ad6e1fae682f6f7c2a6e6621506ba959f9685b308a55 AS build
 
 RUN apt-get update \
@@ -11,12 +12,29 @@ COPY migrations ./migrations
 COPY static ./static
 
 RUN cargo install cargo-auditable --version 0.7.8 --locked \
-    && cargo auditable build --release --locked
+    && cargo auditable build --release --locked \
+    && objcopy --dump-section .dep-v0=/tmp/dependencies.before target/release/vpn-portal \
+    && strip --strip-all --keep-section=.dep-v0 target/release/vpn-portal \
+    && objcopy --dump-section .dep-v0=/tmp/dependencies.after target/release/vpn-portal \
+    && cmp /tmp/dependencies.before /tmp/dependencies.after \
+    && test -s /tmp/dependencies.after \
+    && rm /tmp/dependencies.before /tmp/dependencies.after
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+FROM ${PORTAL_RUNTIME_BASE} AS runtime
+ARG PORTAL_RUNTIME_BASE
+ARG PORTAL_REUSE_RUNTIME=0
+USER 0:0
 
 # RouterOS writes /etc/hostname during init after applying the image user.
-RUN apt-get update \
+RUN if [ "$PORTAL_REUSE_RUNTIME" = 1 ]; then \
+        test "$PORTAL_RUNTIME_BASE" = 'ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:5040c9dc1b7718630bd71ba436ccfe50fb42b8c2d2f9bfec26335e152bc8e8f9' \
+        && test "$(id -u vpn)" = 10001 && test "$(id -g vpn)" = 10001 \
+        && test "$(stat -c %u /data)" = 10001 \
+        && test "$(stat -c %u /etc/hostname)" = 10001 \
+        && test "$(stat -c %u /app/static)" = 0 \
+        && test "$(stat -c %u /usr/local/bin/vpn-portal)" = 0; \
+    elif [ "$PORTAL_REUSE_RUNTIME" = 0 ] && [ "$PORTAL_RUNTIME_BASE" = 'debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e' ]; then \
+        apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ca-certificates openssl \
     && rm -rf /var/lib/apt/lists/* \
@@ -25,7 +43,8 @@ RUN apt-get update \
     && install -d -o vpn -g vpn -m 0700 /data \
     && install -d -o root -g root -m 0755 /app/static \
     && install -o vpn -g vpn -m 0644 /dev/null /etc/hostname \
-    && find / -xdev -type f -perm /6000 -exec chmod a-s '{}' +
+    && find / -xdev -type f -perm /6000 -exec chmod a-s '{}' +; \
+    else exit 1; fi
 
 WORKDIR /app
 COPY --from=build --chown=root:root /workspace/target/release/vpn-portal /usr/local/bin/vpn-portal

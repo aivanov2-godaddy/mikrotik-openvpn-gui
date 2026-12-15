@@ -74,11 +74,40 @@ jobs:
 
       - name: Build ARM64 candidate without publishing
         run: |
+          build_args=()
+          if [[ "$GITHUB_REF_NAME" == v2.10.1 ]]; then
+            baseline=0c0c3ad905de12d6e272cdb291989748fe40da4f
+            git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"
+            git diff --exit-code "$baseline" "$GITHUB_SHA" -- Cargo.toml Cargo.lock migrations static docker-entrypoint.sh
+            base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:5040c9dc1b7718630bd71ba436ccfe50fb42b8c2d2f9bfec26335e152bc8e8f9
+            docker pull --platform linux/arm64 "$base"
+            test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:1866732f06c9810f1ad33e44a737376d1da06cd82a1f413ce5237d77e83c341b
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$base")" = "$baseline"
+            build_args+=(--build-arg "PORTAL_RUNTIME_BASE=$base" --build-arg PORTAL_REUSE_RUNTIME=1)
+          fi
           docker buildx build --platform linux/arm64 --provenance=false --load \
+            "${build_args[@]}" \
             --tag portal-release:candidate \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' portal-release:candidate)" = "linux/arm64"
+          if [[ "$GITHUB_REF_NAME" == v2.10.1 ]]; then
+            docker image inspect "$base" > "$RUNNER_TEMP/runtime-base.json"
+            docker image inspect portal-release:candidate > "$RUNNER_TEMP/runtime-candidate.json"
+            python3 - "$RUNNER_TEMP/runtime-base.json" "$RUNNER_TEMP/runtime-candidate.json" "$base" <<'PY'
+          import json,sys
+          before=json.load(open(sys.argv[1]))[0]['RootFS']['Layers']
+          after=json.load(open(sys.argv[2]))[0]['RootFS']['Layers']
+          assert after[:len(before)] == before, 'audited runtime layers were not reused'
+          receipt={'schema':'portal-runtime-reuse/v1','base':sys.argv[3],
+                   'base_source':'0c0c3ad905de12d6e272cdb291989748fe40da4f',
+                   'base_config':json.load(open(sys.argv[1]))[0]['Id'],
+                   'candidate_config':json.load(open(sys.argv[2]))[0]['Id'],
+                   'layer_prefix_identical':True,'inherited_layers':len(before),
+                   'dependencies_static_migrations_entrypoint_unchanged':True}
+          open('security-reports/runtime-base-reuse.json','w').write(json.dumps(receipt,indent=2)+'\n')
+          PY
+          fi
           docker image inspect --format '{{.Id}}' portal-release:candidate > "$RUNNER_TEMP/candidate-config.txt"
 
       - name: Smoke exact candidate process and file protections
