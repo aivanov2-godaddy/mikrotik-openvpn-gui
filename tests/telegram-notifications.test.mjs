@@ -256,11 +256,39 @@ test("current Test and reauthentication operations use CSRF and clear owner pass
   h.respond(index, null, 204); await flush();
   assert.equal(h.get("telegram-owner-password").value, "");
   assert.match(h.get("telegram-status").textContent, /Owner confirmed/u);
+  assert.match(h.get("telegram-confirmation-status").textContent, /Password confirmed/u);
   const next = h.calls.length; h.get("telegram-test").trigger();
   assert.deepEqual(JSON.parse(h.calls[next].options.body), {});
   assert.equal(h.calls[next].options.headers["x-csrf-token"], "fixture-csrf");
   h.respond(next, null, 204); await flush();
   assert.match(h.get("telegram-status").textContent, /saved private Telegram chat/u);
+});
+
+test("expired owner confirmation focuses step 1 without retrying a sensitive action", async () => {
+  const h = harness(); await h.load();
+  const index = h.calls.length; h.get("telegram-test").trigger();
+  h.respond(index, { error: "owner_reauthentication_required" }, 403); await flush();
+  assert.match(h.get("telegram-status").textContent, /step 1/u);
+  assert.equal(h.get("telegram-owner-password").focused, true);
+  assert.equal(h.get("telegram-owner-password").disabled, false);
+  assert.equal(h.calls.length, index + 1);
+  assert.doesNotMatch(h.get("telegram-confirmation-status").textContent, /Password confirmed/u);
+  h.transition(null);
+  assert.equal(h.get("telegram-confirmation-status").textContent, "");
+});
+
+test("pending new chat cannot test an old recipient and the test becomes available only after save or discard", async () => {
+  const h = harness(); await h.load(); await h.pair(); await h.check();
+  assert.equal(h.get("telegram-test").disabled, true);
+  assert.match(h.get("telegram-test-help").textContent, /save settings in step 3/u);
+  const before = h.calls.length; h.get("telegram-test").trigger();
+  assert.equal(h.calls.length, before);
+  h.get("telegram-form").trigger("submit");
+  h.respond(before, settings({ chat_id: "987654", recipient_username: "new_recipient", revision: 13 })); await flush();
+  assert.equal(h.get("telegram-test").disabled, false);
+  assert.match(h.get("telegram-test-help").textContent, /saved private recipient/u);
+  await h.pair(); await h.load();
+  assert.equal(h.get("telegram-test").disabled, false);
 });
 
 test("exact backend setup, rate-limit and revision errors show actionable guidance", async () => {

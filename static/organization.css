@@ -19,6 +19,14 @@
 #user-organization-form textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: #121b31; border: 1px solid #8494b657; border-radius: .8rem; padding: .9rem; }
 #user-organization-form { display: grid; gap: .7rem; }
 .notification-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin: 1.5rem 0; }
+.telegram-steps { display: grid; gap: 1.25rem; margin: 1.5rem 0; max-width: 64rem; }
+.telegram-steps h3 { display: flex; align-items: center; gap: .75rem; }
+.telegram-step-number { display: inline-grid; place-items: center; flex: 0 0 2.2rem; height: 2.2rem; border: 1px solid #a9d8ff80; border-radius: 50%; color: #b7deff; font-size: 1rem; }
+.telegram-steps form { max-width: 42rem; }
+.telegram-steps form > button { justify-self: start; }
+.telegram-bot-setup { margin-top: 1.5rem; }
+.telegram-test-card { border-color: #9ed5ff70; }
+.telegram-test-card > button { min-height: 3.25rem; font-size: 1.05rem; }
 .organization-card { padding: clamp(1rem, 2vw, 1.7rem); border: 1px solid #8997ce36; border-radius: 1.35rem; background: linear-gradient(140deg, #6276be16, #09101c33); }
 .organization-card h3 { margin-top: 0; }
 .organization-card p, .organization-card li { line-height: 1.65; overflow-wrap: anywhere; }

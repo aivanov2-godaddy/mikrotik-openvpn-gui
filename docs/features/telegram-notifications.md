@@ -36,13 +36,19 @@ delivery services are not used.
    portal's address and your WAN interface. Keep Redis private. On RouterOS,
    verify secret-file permissions inside the container, as SFTP attributes can
    differ from the native filesystem metadata.
-4. As the portal owner, open **Notifications**, confirm your password if asked,
-   and choose **Connect Telegram**. Open the generated link and tap **Start**.
+4. As the portal owner, open **Notifications** and follow the four numbered cards:
+   **1) Confirm sensitive changes** with your current portal owner password,
+   then **2) Connect Telegram**. Open the generated link and tap **Start**.
    If Telegram Web opens an existing chat or sends only `/start`, use **Copy command**
    in the portal and send the complete `/start <code>` command to the bot. The bot
    stays silent during pairing; use **Check chat** in the portal to see the result.
-5. Return to the portal and check the connection. Confirm the detected private
-   recipient, save the settings, then send a test message. A Telegram username
+5. Return to the portal and check the connection. Verify the detected private
+   recipient, then **3) Save settings** with your alert preferences and
+   **4) Send a test message** using the dedicated button. Check your private
+   Telegram chat for the test. An already saved recipient does not need pairing
+   again. Confirmation lasts five minutes; return to step 1 if requested.
+   While a new pairing is pending, save it or refresh to discard it before testing.
+   Test messages work even when automatic alerts are disabled. A Telegram username
    by itself cannot authorize private-message delivery.
 
 Use a dedicated bot without a webhook or another polling integration. Pairing

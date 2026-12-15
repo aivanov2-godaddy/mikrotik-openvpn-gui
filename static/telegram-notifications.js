@@ -21,7 +21,7 @@
     telegram_bot_identity_invalid: "This token did not identify a valid Telegram bot. Check its private token file.",
     telegram_recipient_invalid: "The saved recipient is not a valid private chat. Connect your chat again.",
     telegram_delivery_rejected: "Telegram rejected the message. Check the token and whether the bot is blocked, then retry.",
-    owner_reauthentication_required: "Confirm your current owner password below, then try again.",
+    owner_reauthentication_required: "Return to step 1 and confirm your current owner password, then retry your action.",
     telegram_not_configured: "Install the private bot-token file and restart the portal before connecting Telegram.",
     telegram_unavailable: "Telegram could not be reached. Check the token and internet connection, then retry.",
     telegram_invalid: "Check the alert thresholds and connect a private Telegram chat before enabling alerts.",
@@ -51,7 +51,12 @@
       $("telegram-pair").disabled = !settings?.token_configured;
       $("telegram-check-pair").disabled = !pairing || matched;
       $("telegram-copy-command").disabled = !pairing || matched || !$("telegram-start-command").value;
-      $("telegram-test").disabled = !settings?.token_configured || !settings?.chat_id;
+      $("telegram-test").disabled = !settings?.token_configured || !settings?.chat_id || Boolean(pairing);
+      $("telegram-test-help").textContent = pairing
+        ? "Finish checking the new chat and save settings in step 3 before sending a test. Refresh to discard this connection attempt."
+        : settings?.token_configured && settings?.chat_id
+        ? "This sends to the saved private recipient shown in step 2. Check that Telegram chat after sending. You can test even when automatic alerts are off."
+        : "Connect your private chat and save settings in step 3 to enable the test.";
     }
   }
   function clearPairing() {
@@ -64,7 +69,7 @@
     epoch++; controller?.abort(); controller = null; settings = null; pairing = null; matched = false;
     form.reset(); $("telegram-reauth").reset(); controls(false);
     clearPairing();
-    for (const id of ["telegram-token-state", "telegram-recipient", "telegram-delivery", "telegram-pairing-copy"]) $(id).textContent = "";
+    for (const id of ["telegram-token-state", "telegram-recipient", "telegram-delivery", "telegram-pairing-copy", "telegram-confirmation-status"]) $(id).textContent = "";
     $("telegram-bot-name").textContent = "Not connected"; message("Telegram settings have not been loaded.");
   }
   function render(data) {
@@ -73,7 +78,7 @@
     for (const [id, key] of [["router", "router_alerts"], ["storage", "storage_alerts"], ["certificate", "certificate_alerts"], ["expiry", "account_expiry_alerts"]]) $("telegram-" + id).checked = data[key];
     for (const [id, key] of [["storage-min", "storage_min_mib"], ["certificate-days", "certificate_days"], ["expiry-days", "account_expiry_days"], ["cooldown", "cooldown_minutes"]]) $("telegram-" + id).value = String(data[key]);
     $("telegram-bot-name").textContent = data.bot_username ? "@" + data.bot_username : "Bot identity is verified when you connect";
-    $("telegram-token-state").textContent = data.token_configured ? "Private bot token is installed. It is never shown in the portal." : "Private bot token is not configured. Complete step 3 to connect.";
+    $("telegram-token-state").textContent = data.token_configured ? "Private bot token is installed. It is never shown in the portal." : "Private bot token is not configured. Open the bot setup instructions below before connecting.";
     $("telegram-recipient").textContent = data.chat_id ? "Saved private recipient: " + (data.recipient_username ? "@" + data.recipient_username + " · " : "") + data.chat_id : "No private recipient connected yet.";
     const when = Number.isSafeInteger(data.last_delivery_at) ? new Date(data.last_delivery_at * 1000).toLocaleString() : "—";
     const delivery = { sent: "Delivered", retrying: "Retry pending", failed: "Could not deliver" };
@@ -85,7 +90,14 @@
     controller?.abort(); controller = new AbortController(); controls(true);
     const valid = () => current(generation, request);
     try { await work(valid, controller.signal); if (valid() && success) message(success); }
-    catch (error) { if (valid()) { if (["telegram_pairing_expired", "telegram_pairing_invalid"].includes(error.message)) clearPairing(); message(explain(error.message), true); } }
+    catch (error) { if (valid()) {
+      if (["telegram_pairing_expired", "telegram_pairing_invalid"].includes(error.message)) clearPairing();
+      if (error.message === "owner_reauthentication_required") {
+        $("telegram-confirmation-status").textContent = "Confirm your password again to continue. Your previous action has not been retried.";
+        $("telegram-owner-password").disabled = false; $("telegram-owner-password").focus();
+      }
+      message(explain(error.message), true);
+    } }
     finally { if (owner() && generation === portalGeneration && request === epoch) { $("telegram-owner-password").value = ""; controls(false); } }
   }
   async function open() {
@@ -152,10 +164,17 @@
       render(data); clearPairing();
     }, "Telegram settings saved.");
   });
-  $("telegram-test").addEventListener("click", () => { void run(async (_valid, signal) => { await api("/api/notifications/telegram/test", "POST", {}, signal); }, "Test message sent to your saved private Telegram chat."); });
+  $("telegram-test").addEventListener("click", () => {
+    if (!settings?.token_configured || !settings?.chat_id || pairing) return;
+    void run(async (_valid, signal) => { await api("/api/notifications/telegram/test", "POST", {}, signal); }, "Test message sent to your saved private Telegram chat.");
+  });
   $("telegram-reauth").addEventListener("submit", event => {
     event.preventDefault(); const password = $("telegram-owner-password").value;
-    void run(async (_valid, signal) => { await api("/api/owner/security/reauth", "POST", { password }, signal); }, "Owner confirmed for five minutes. Retry your Telegram action.");
+    void run(async (valid, signal) => {
+      $("telegram-confirmation-status").textContent = "";
+      await api("/api/owner/security/reauth", "POST", { password }, signal);
+      if (valid()) $("telegram-confirmation-status").textContent = "Password confirmed. Continue to step 2, or step 4 if your chat and settings are already saved. You may be asked to confirm again after five minutes.";
+    }, "Owner confirmed for five minutes. Continue with the numbered steps below.");
   });
   const lifecycle = () => { if (!owner() || portalCard.hidden) reset(); };
   new MutationObserver(lifecycle).observe(document.body, { attributes: true, attributeFilter: ["class"] });
