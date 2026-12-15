@@ -25,7 +25,7 @@
       if (!Object.hasOwn(names, check.component)) continue;
       const card = document.createElement("li"), heading = document.createElement("div"), title = document.createElement("h3"), badge = document.createElement("span");
       card.className = "health-check"; card.dataset.state = Object.hasOwn(states, check.status) ? check.status : "unknown";
-      heading.className = "health-check-heading"; title.textContent = names[check.component];
+      heading.className = "health-check-heading"; heading.dataset.component = check.component; title.textContent = names[check.component];
       badge.className = "health-check-badge"; badge.textContent = Object.hasOwn(states, check.status) ? states[check.status] : "Unknown";
       heading.append(title, badge); card.append(heading);
       const summary = document.createElement("p"), guidance = document.createElement("p");
