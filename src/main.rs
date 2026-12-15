@@ -3654,11 +3654,6 @@ async fn delete_vpn_user_inner(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// Standalone worktree fallback; integration replaces this with the staff role helper.
-async fn require_admin_read(session: &Session) -> Result<(), (StatusCode, Json<ApiError>)> {
-    require_owner(session).await
-}
-
 async fn require_owner(session: &Session) -> Result<(), (StatusCode, Json<ApiError>)> {
     match session_user(session).await?.1.as_deref() {
         Some("owner") => Ok(()),

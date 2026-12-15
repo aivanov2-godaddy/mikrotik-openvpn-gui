@@ -428,7 +428,13 @@ mod tests {
         let (app, _, _) = fixture().await;
         for role in ["operator", "viewer"] {
             let (cookie, csrf) = login(&app, &format!("{role}@example.test"), role).await;
-            for path in ["/api/usage", "/api/audit-history", "/api/access-policies"] {
+            for path in [
+                "/api/usage",
+                "/api/audit-history",
+                "/api/access-policies",
+                "/api/health-diagnostics",
+                "/api/connection-history",
+            ] {
                 assert_eq!(
                     call(&app, "GET", path, &cookie, "", None).await.status(),
                     StatusCode::OK,

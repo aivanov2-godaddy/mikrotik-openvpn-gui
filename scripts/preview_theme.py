@@ -30,7 +30,11 @@ class Preview(SimpleHTTPRequestHandler):
 
     def role(self):
         cookie = self.headers.get("Cookie", "")
-        return "owner" if "preview_role=owner" in cookie else "client" if "preview_role=client" in cookie else None
+        return next((role for role in ("owner", "operator", "viewer", "client")
+                     if f"preview_role={role}" in cookie), None)
+
+    def identity(self, role):
+        return "maya" if role == "client" else f"{role}@example.test" if role else None
 
     def json(self, data, status=200, cookie=None):
         self.payload(json.dumps(data).encode(), "application/json", status, cookie)
@@ -50,7 +54,7 @@ class Preview(SimpleHTTPRequestHandler):
         path, query = parsed.path, parse_qs(parsed.query)
         if path in ("/", "/index.html"):
             screen = query.get("screen", [""])[0]
-            role = screen if screen in ("owner", "client") else "" if screen == "login" else self.role()
+            role = screen if screen in ("owner", "operator", "viewer", "client") else "" if screen == "login" else self.role()
             html = (STATIC / "index.html").read_text(encoding="utf-8")
             toolbar = '''<nav aria-label="Design preview screens" style="position:fixed;z-index:10000;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 16px;border:1px solid #7283a050;border-radius:30px;background:#0b1124ed;box-shadow:0 6px 30px #0005;color:#bacce5;font:12px system-ui;white-space:nowrap;max-width:96vw"><strong style="font-size:10px;letter-spacing:1px;color:#95e4ff">SAMPLE DATA</strong><a href="/?screen=login">Sign in</a><a href="/?screen=client">Client</a><a href="/?screen=owner">Owner</a></nav>'''
             html = html.replace("</body>", toolbar + "</body>")
@@ -61,11 +65,38 @@ class Preview(SimpleHTTPRequestHandler):
             return self.json({"status": "ready", "database": "ok", "sessions": "ok", "routeros_configured": True, "routeros_connected": True})
         if path in ("/api/session", "/api/csrf"):
             role = self.role()
-            return self.json({"authenticated": bool(role), "role": role, "user_id": "owner@example.test" if role == "owner" else "maya" if role else None, "csrf_token": "preview-only"})
+            return self.json({"authenticated": bool(role), "role": role, "user_id": self.identity(role), "csrf_token": "preview-only"})
         if path == "/api/owner/security/options":
             return self.json({"passkeys_configured": False})
         if path == "/api/owner/security":
             return self.json({"passkeys_configured": False, "recently_authenticated": True, "passkeys": [], "recovery_codes_remaining": 0, "sessions": [{"id": "preview-session", "device": "Preview desktop", "method": "password", "current": True, "created_at": NOW-3600, "last_seen_at": NOW}]})
+        if path == "/api/administrators":
+            return self.json([
+                {"id": "preview-viewer", "email": "viewer@example.test", "role": "viewer", "enabled": True, "created_at": NOW-86400, "updated_at": NOW-86400},
+                {"id": "preview-operator", "email": "operator@example.test", "role": "operator", "enabled": True, "created_at": NOW-86400, "updated_at": NOW-3600},
+            ])
+        if path == "/api/health-diagnostics":
+            checks = [
+                {"component": "routeros", "status": "ok", "summary": "RouterOS REST responded over verified HTTPS.", "guidance": "Transport trust and this read succeeded. Other write permissions are not tested.", "latency_ms": 18},
+                {"component": "redis", "status": "ok", "summary": "Redis answered the session-storage ping.", "guidance": "This checks reachability. Recovery and persistence are separate checks.", "latency_ms": 2},
+                {"component": "database", "status": "ok", "summary": "SQLite responds and recorded migrations match this build.", "guidance": "This lightweight read is not an integrity scan, write test or backup verification.", "latency_ms": 3},
+                {"component": "storage", "status": "ok", "summary": "The database filesystem reports available space.", "guidance": "Filesystem-wide capacity does not include deployment size or quotas.", "latency_ms": 1, "free_bytes": "20000000000", "total_bytes": "64000000000"},
+                {"component": "certificate", "status": "ok", "summary": "The configured leaf certificate is within its validity period.", "guidance": "This checks configured certificate dates, not public trust or the active listener.", "latency_ms": 2, "certificate_expires_at": NOW+90*86400},
+            ]
+            return self.json({"checked_at": NOW, "cache_seconds": 15, "read_only": True, "checks": checks})
+        if path == "/api/connection-history":
+            observations = [
+                {"id": 3, "username": "maya", "source_ip": "192.0.2.10", "assigned_ip": "10.88.0.10", "first_seen_at": NOW-1800, "last_seen_at": NOW, "estimated_started_at": NOW-8280, "router_reported_uptime_seconds": 8280, "ended_observed_at": None, "end_reason": None, "upload_bytes": "860000000", "download_bytes": "12400000000", "measured_intervals": 60, "excluded_intervals": 1},
+                {"id": 2, "username": "studio", "source_ip": "198.51.100.20", "assigned_ip": "10.88.0.11", "first_seen_at": NOW-7200, "last_seen_at": NOW-3600, "estimated_started_at": NOW-7205, "router_reported_uptime_seconds": 3605, "ended_observed_at": NOW-3570, "end_reason": "not_observed", "upload_bytes": "320000000", "download_bytes": "5800000000", "measured_intervals": 120, "excluded_intervals": 1},
+                {"id": 1, "username": "travel-phone", "source_ip": "203.0.113.7", "assigned_ip": "10.88.0.12", "first_seen_at": NOW-10800, "last_seen_at": NOW-10500, "estimated_started_at": NOW-10860, "router_reported_uptime_seconds": 360, "ended_observed_at": NOW-10400, "end_reason": "observation_gap", "upload_bytes": "10000000", "download_bytes": "64000000", "measured_intervals": 10, "excluded_intervals": 1},
+            ]
+            wanted = query.get("username", [""])[0].casefold()
+            selected = query.get("state", [""])[0]
+            observations = [row for row in observations if (not wanted or row["username"].casefold() == wanted)
+                            and (not selected or selected == ("observed" if row["end_reason"] is None else "ended" if row["end_reason"] == "not_observed" else "uncertain"))]
+            return self.json({"observations": observations, "next_before": None, "last_sample_at": NOW,
+                              "collection_available": True, "sampling_interval_seconds": 30,
+                              "coverage_note": "Demonstration observations. First/last seen are samples. Collection gaps and counter resets exclude unmeasured traffic; these are not exact connection events or full session totals."})
         if path == "/api/access-policies":
             return self.json({"routeros_available": True, "base_profiles": ["team", "mobile"], "policies": [{"id": "preview-standard", "name": "Standard", "base_profile": "team", "profile_name": "vp-policy-preview", "upload_mbps": 20, "download_mbps": 100, "session_minutes": None, "status": "active"}]})
         if path == "/api/routeros/inventory":
@@ -104,8 +135,8 @@ class Preview(SimpleHTTPRequestHandler):
             length = min(int(self.headers.get("Content-Length", "0")), 16384)
             try: body = json.loads(self.rfile.read(length))
             except (ValueError, UnicodeError): body = {}
-            role = "owner" if "owner" in str(body.get("identity", "")) else "client"
-            return self.json({"authenticated": True, "role": role, "user_id": "owner@example.test" if role == "owner" else "maya", "csrf_token": "preview-only"}, cookie=role)
+            role = next((name for name in ("owner", "operator", "viewer") if name in str(body.get("identity", ""))), "client")
+            return self.json({"authenticated": True, "role": role, "user_id": self.identity(role), "csrf_token": "preview-only"}, cookie=role)
         return self.json({"error": "preview_read_only"}, 405)
 
     def do_DELETE(self):
