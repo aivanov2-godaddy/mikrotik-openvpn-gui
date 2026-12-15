@@ -75,6 +75,15 @@ jobs:
       - name: Build ARM64 candidate without publishing
         run: |
           build_args=()
+          if [[ "$GITHUB_REF_NAME" == v2.10.2 ]]; then
+            baseline=c3365777da4434b1783d6b1ef441677c9f11ab65
+            git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"
+            git diff --exit-code "$baseline" "$GITHUB_SHA" -- src Cargo.toml Cargo.lock migrations docker-entrypoint.sh
+            base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:6523033a1f61129bd3e175594d43c7ba5162d1b2818611858266f061c5e7510a
+            docker pull --platform linux/arm64 "$base"
+            test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:5b92d4ac4c8255d3a2cc90b70d4882b05b720051f31c7ea7bd24882d4c96a293
+            build_args+=(--target motion-static)
+          fi
           if [[ "$GITHUB_REF_NAME" == v2.10.1 ]]; then
             baseline=0c0c3ad905de12d6e272cdb291989748fe40da4f
             git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"
@@ -91,6 +100,20 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' portal-release:candidate)" = "linux/arm64"
+          if [[ "$GITHUB_REF_NAME" == v2.10.2 ]]; then
+            docker image inspect "$base" > "$RUNNER_TEMP/runtime-base.json"
+            docker image inspect portal-release:candidate > "$RUNNER_TEMP/runtime-candidate.json"
+            binary_before="$(docker run --rm --network none --entrypoint sha256sum "$base" /usr/local/bin/vpn-portal | cut -d' ' -f1)"
+            binary_after="$(docker run --rm --network none --entrypoint sha256sum portal-release:candidate /usr/local/bin/vpn-portal | cut -d' ' -f1)"
+            test "$binary_before" = "$binary_after"
+            python3 - "$RUNNER_TEMP/runtime-base.json" "$RUNNER_TEMP/runtime-candidate.json" "$binary_after" <<'PY'
+          import json,sys
+          before=json.load(open(sys.argv[1]))[0]['RootFS']['Layers']
+          after=json.load(open(sys.argv[2]))[0]['RootFS']['Layers']
+          assert after[:len(before)] == before
+          open('security-reports/static-overlay.json','w').write(json.dumps({'base_config':json.load(open(sys.argv[1]))[0]['Id'],'candidate_config':json.load(open(sys.argv[2]))[0]['Id'],'runtime_layers_identical':True,'backend_source_unchanged':True,'binary_sha256':sys.argv[3]},indent=2)+'\n')
+          PY
+          fi
           if [[ "$GITHUB_REF_NAME" == v2.10.1 ]]; then
             docker image inspect "$base" > "$RUNNER_TEMP/runtime-base.json"
             docker image inspect portal-release:candidate > "$RUNNER_TEMP/runtime-candidate.json"
