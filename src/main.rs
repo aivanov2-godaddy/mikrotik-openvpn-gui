@@ -1356,7 +1356,7 @@ async fn build_client_profile_inner(
         }
     }
 
-    let account = current_routeros_client_account(state, session).await?;
+    current_routeros_client_account(state, session).await?;
     let routeros = state
         .routeros
         .as_ref()
@@ -1388,18 +1388,10 @@ async fn build_client_profile_inner(
         .profile_ca_pem(&state.openvpn_public_host)
         .await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?;
-    // Serialize the credential read/export with this instance's account
-    // deletion. Prepare public server/CA material before taking the lock.
-    let _operation = if include_credentials {
-        Some(state.account_lifecycle_lock.lock().await)
-    } else {
-        None
-    };
-    let account = if include_credentials {
-        current_routeros_client_account(state, session).await?
-    } else {
-        account
-    };
+    // Bind both profile variants and their revision headers to one verified
+    // account state. Prepare public server/CA material before taking the lock.
+    let _operation = state.account_lifecycle_lock.lock().await;
+    let account = current_routeros_client_account(state, session).await?;
     let options =
         profile::ProfileOptions {
             remote_address: &state.openvpn_public_host,
@@ -1428,7 +1420,7 @@ async fn build_client_profile_inner(
             })?,
             client_common_name: &account.username,
         };
-    let mut profile_name = None;
+    let profile_name;
     let profile = if include_credentials {
         let credential = routeros
             .read_ppp_credential(&account.routeros_id)
@@ -1479,23 +1471,23 @@ async fn build_client_profile_inner(
             },
         )?
     } else {
+        // This read requests only public PPP fields, never its password.
+        let secrets = routeros
+            .read_ppp_secrets()
+            .await
+            .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "routeros_unavailable"))?;
+        let secret = secrets
+            .iter()
+            .find(|secret| routeros_secret_matches_account(secret, &account))
+            .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, "authentication_required"))?;
+        profile_name = secret.profile.clone();
         profile::assemble_password_profile(&options, &ca_pem)
             .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "profile_unavailable"))?
     };
 
-    let revision = if include_credentials {
-        Some(
-            client_onboarding::revision(
-                state,
-                &account.account_id,
-                profile_name.as_deref(),
-                &server,
-            )
-            .await?,
-        )
-    } else {
-        None
-    };
+    let revision =
+        client_onboarding::revision(state, &account.account_id, profile_name.as_deref(), &server)
+            .await?;
     let response_body = bytes::Bytes::from_owner(profile.into_bytes());
     let mut response = Response::new(Body::from(response_body));
     *response.status_mut() = StatusCode::OK;
@@ -1515,26 +1507,25 @@ async fn build_client_profile_inner(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, private"),
     );
-    if let Some(revision) = revision {
-        response.headers_mut().insert(
-            "x-profile-account-id",
-            HeaderValue::from_str(&account.account_id).map_err(|_| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "profile_metadata_unavailable",
-                )
-            })?,
-        );
-        response.headers_mut().insert(
-            "x-profile-revision",
-            HeaderValue::from_str(&revision).map_err(|_| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "profile_metadata_unavailable",
-                )
-            })?,
-        );
-    }
+    response.headers_mut().insert(
+        "x-profile-account-id",
+        HeaderValue::from_str(&account.account_id).map_err(|_| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "profile_metadata_unavailable",
+            )
+        })?,
+    );
+    response.headers_mut().insert(
+        "x-profile-revision",
+        HeaderValue::from_str(&revision).map_err(|_| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "profile_metadata_unavailable",
+            )
+        })?,
+    );
+
     record_session_audit(
         &state.database,
         session,
@@ -10392,6 +10383,11 @@ mod tests {
             )
             .await
             .unwrap();
+        assert_eq!(response.headers()["x-profile-account-id"], "account-one");
+        assert_eq!(
+            response.headers()["x-profile-revision"].to_str().unwrap(),
+            prepared_revision
+        );
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert!(!std::str::from_utf8(&bytes).unwrap().contains(&password));
         assert!(

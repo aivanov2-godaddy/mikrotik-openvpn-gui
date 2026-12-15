@@ -216,3 +216,38 @@ test("an old client's delayed 401 cannot reinitialize the new view", async () =>
   assert.equal(h.context.portalGeneration, 2);
   assert.equal(h.context.currentRole, "owner");
 });
+
+
+test("manual-login fallback uses guarded GET without CSRF and records the returned revision", async () => {
+  const revision = "a".repeat(64), account = "account-one", requests = [], markers = [];
+  const h = harness(async (path, options) => {
+    requests.push({ path, options });
+    return response({
+      blob: async () => new Blob(["client\nauth-user-pass\n"]),
+      headers: { get(name) { return ({ "x-profile-revision": revision, "x-profile-account-id": account, "content-disposition": 'attachment; filename="manual.ovpn"' })[name] ?? null; } },
+    });
+  });
+  h.context.portalOnboarding = { downloaded(...values) { markers.push(values); } };
+  await h.context.downloadClientProfile(false);
+  assert.equal(requests[0].path, "/api/me/profile");
+  assert.equal(requests[0].options.method, "GET");
+  assert.equal(Object.keys(requests[0].options.headers).length, 0);
+  assert.deepEqual(markers, [[revision, account]]);
+  assert.deepEqual(h.clicks, ["manual.ovpn"]);
+  assert.match(h.context.clientProfileStatus.textContent, /without saved login/u);
+  assert.doesNotMatch(h.context.clientProfileStatus.textContent, /contains your VPN password/u);
+});
+
+test("fallback anchor prevents unguarded navigation and stale fallback blobs cannot download", async () => {
+  const pending = deferred(); let prevented = false, listener;
+  const h = harness(() => pending.promise);
+  h.context.document.querySelector = () => ({ addEventListener(_type, fn) { listener = fn; } });
+  const start = source.indexOf('document.querySelector("#client-profile-download-manual")');
+  vm.runInContext(source.slice(start, source.indexOf('});', start) + 3), h.context);
+  listener({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  h.context.portalGeneration++; h.context.currentRole = "owner";
+  h.context.cancelClientProfileDownload();
+  pending.resolve(response()); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.clicks.length, 0);
+});

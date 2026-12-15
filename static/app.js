@@ -324,6 +324,10 @@ for (const button of viewButtons) {
 }
 
 clientProfileDownloadButton.addEventListener("click", () => void downloadClientProfile());
+document.querySelector("#client-profile-download-manual")?.addEventListener("click", (event) => {
+  event.preventDefault();
+  void downloadClientProfile(false);
+});
 refreshOpenVpnSetupButton.addEventListener("click", () => void refreshOpenVpnSetup());
 
 applyOpenVpnSetupButton.addEventListener("click", () => void applyOpenVpnSetup());
@@ -595,7 +599,7 @@ function cancelClientProfileDownload() {
   profileDownloadController = null;
 }
 
-async function downloadClientProfile() {
+async function downloadClientProfile(savedLogin = true) {
   if (currentRole !== "client" || profileDownloadController) return;
   const generation = portalGeneration;
   const controller = new AbortController();
@@ -607,8 +611,8 @@ async function downloadClientProfile() {
   clientProfileStatus.textContent = "Checking RouterOS and preparing your profile…";
   try {
     const response = await fetch("/api/me/profile", {
-      method: "POST",
-      headers: { "x-csrf-token": csrfToken || "" },
+      method: savedLogin ? "POST" : "GET",
+      headers: savedLogin ? { "x-csrf-token": csrfToken || "" } : {},
       cache: "no-store",
       signal: controller.signal,
     });
@@ -642,7 +646,9 @@ async function downloadClientProfile() {
     globalThis.portalOnboarding?.downloaded(response.headers.get("x-profile-revision"), response.headers.get("x-profile-account-id"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     clientProfileStatus.dataset.state = "success";
-    clientProfileStatus.textContent = "Ready to import. Open the file in OpenVPN Connect, import it, then connect. Keep this file private: it contains your VPN password.";
+    clientProfileStatus.textContent = savedLogin
+      ? "Ready to import. Open the file in OpenVPN Connect, import it, then connect. Keep this file private: it contains your VPN password."
+      : "Profile prepared without saved login. Import it into your OpenVPN client and enter your VPN username and password when requested.";
   } catch (error) {
     if (!isCurrentClientView()) return;
     clientProfileStatus.dataset.state = "error";

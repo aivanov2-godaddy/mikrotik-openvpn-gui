@@ -13,4 +13,5 @@
 .bulk-preview-table th,.bulk-preview-table td { padding:12px; text-align:left; border-bottom:1px solid #ffffff20; overflow-wrap:anywhere; }
 .bulk-dialog .editor-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:12px; }
 #bulk-disconnect-wrap { display:flex; gap:10px; align-items:center; }
+#bulk-disconnect { width:20px; min-width:20px; height:20px; min-height:20px; flex:0 0 20px; padding:0; margin:0; accent-color:#a9ddff; }
 @media(max-width:760px) { .bulk-bar { padding:16px; } .bulk-controls>* { flex:1 1 150px; } .bulk-dialog { padding:20px; } }
