@@ -48,6 +48,7 @@ Optional values:
 - Set `ROUTEROS_WAN_INTERFACE` to the exact, case-sensitive RouterOS interface **name** to show cumulative Tx/Rx totals in the owner footer. Leave it empty to hide unavailable readings.
 - Keep `ROUTEROS_DEVICE_LIFECYCLE_ENABLED=false` for the standard password-based profiles.
 - OpenVPN setup values (`OPENVPN_SETUP_*`) are only needed if you deliberately enable the owner-reviewed setup planner. It does not configure firewall, NAT, routes, certificates, or RouterOS accounts.
+- For optional Telegram alerts, follow the [bot and notification setup](docs/features/telegram-notifications.md). Supply your own bot token through a read-only secret file and ensure the portal has working DNS and outbound HTTPS.
 
 The app's HTTPS listener is on container port 8443 and RouterOS publishes TCP port 2053 on the router. Redis is internal to the app and has no public port. After entering the values, enable the app:
 

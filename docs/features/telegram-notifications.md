@@ -30,6 +30,12 @@ delivery services are not used.
    and add that same `_FILE` variable to the portal's environment list, pointing
    to its read-only mounted location. Do not put the token value in an environment
    entry, terminal transcript, repository or screenshot. No incoming port is needed.
+   The portal container must resolve `api.telegram.org` and reach it over outbound
+   HTTPS on TCP443. Verify the container's DNS setting and your existing outbound
+   routing, firewall and source NAT policy; apply any required NAT only to the
+   portal's address and your WAN interface. Keep Redis private. On RouterOS,
+   verify secret-file permissions inside the container, as SFTP attributes can
+   differ from the native filesystem metadata.
 4. As the portal owner, open **Notifications**, confirm your password if asked,
    and choose **Connect Telegram**. Open the generated link and tap **Start**.
 5. Return to the portal and check the connection. Confirm the detected private
@@ -85,7 +91,7 @@ Telegram response text or request URLs.
 Alerts cannot be delivered while the router hosting the portal has lost power,
 the portal is stopped, or its Internet connection cannot reach Telegram. An
 external monitor is needed for alerts about those complete outages. No incoming
-Telegram port, webhook, firewall rule or separate notification container is needed.
+Telegram port, webhook, inbound firewall rule or separate notification container is needed.
 
 Official references: [bot creation and management](https://core.telegram.org/bots/features#botfather),
 [Telegram Bot API](https://core.telegram.org/bots/api).
