@@ -83,7 +83,7 @@
       card.append(element("p", "Permissions: " + entry.scopes.join(", ")));
       card.append(element("p", "Created " + date(entry.created_at) + " · Expires " + date(entry.expires_at), "api-token-meta"));
       card.append(element("p", "Last used: " + (entry.last_used_at === null ? "Never" : date(entry.last_used_at)) + " · Requests: " + (Number.isSafeInteger(entry.request_count) ? entry.request_count.toLocaleString() : "Unavailable"), "api-token-meta"));
-      if (!revoked && !expired) {
+      if (!revoked) {
         const revoke = element("button", "Revoke token", "delete-button"); revoke.type = "button";
         revoke.addEventListener("click", () => {
           if (!owner() || panel.hidden || busy || !confirm("Revoke this API token? Its integrations will lose access. A replacement token can be generated.")) return;

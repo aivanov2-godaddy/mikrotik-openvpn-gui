@@ -138,3 +138,11 @@ test("successful revocation stays visibly revoked when the following list refres
   assert.match(h.get("api-status").textContent, /token revoked.*refreshed list is unavailable/u);
   assert.equal(h.calls.length, 3);
 });
+
+test("an unrevoked token remains revocable even if the browser clock considers it expired", async () => {
+  const h = harness(); await h.load(settings({ tokens: [entry({ expires_at: 1 })] }));
+  const button = h.get("api-token-list").children[0].querySelectorAll("button")[0];
+  assert.ok(button); button.trigger();
+  assert.equal(h.calls[1].options.method, "DELETE");
+  h.respond(1, null, 204); await flush(); h.respond(2, settings({ tokens: [] })); await flush();
+});
