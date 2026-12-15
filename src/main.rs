@@ -55,7 +55,9 @@ pub mod profile;
 pub mod profile_vault;
 pub mod routeros_device;
 pub mod routeros_setup;
+mod telegram_notifications;
 mod usage;
+mod user_groups;
 
 #[cfg(test)]
 const TEST_OWNER_EMAIL: &str = "owner@example.test";
@@ -85,6 +87,7 @@ struct AppState {
     account_lifecycle_lock: Arc<Mutex<()>>,
     routeros_setup_lock: Arc<Mutex<()>>,
     readiness: Arc<Mutex<Option<(Instant, ReadinessResponse)>>>,
+    telegram: Arc<telegram_notifications::Notifications>,
     dummy_password_hash: String,
 }
 
@@ -959,6 +962,8 @@ where
         .route("/api/vpn-users/{username}/password", put(change_vpn_user_password))
         .merge(owner_security::routes())
         .merge(health_diagnostics::routes())
+        .merge(user_groups::routes())
+        .merge(telegram_notifications::routes())
         .merge(admin_roles::routes())
         .fallback_service(ServeDir::new("static").append_index_html_on_directories(true))
         .layer(axum::middleware::from_fn_with_state(state.clone(), owner_security::gate))
@@ -3255,6 +3260,7 @@ async fn change_vpn_user_password_inner(
         .bind(&username).fetch_optional(&state.database).await
         .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
+    bulk_users::validate_target_header(&headers, &account)?;
     if account.status != "active" {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -3419,6 +3425,7 @@ async fn delete_vpn_user_inner(
     .await
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
     .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
+    bulk_users::validate_target_header(&headers, &account)?;
     if account.status != "active" && account.status != "revoking" {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -4479,6 +4486,7 @@ async fn build_state(
         account_lifecycle_lock: Arc::new(Mutex::new(())),
         routeros_setup_lock: Arc::new(Mutex::new(())),
         readiness: Arc::new(Mutex::new(None)),
+        telegram: Arc::new(telegram_notifications::Notifications::from_env()),
         dummy_password_hash,
     })
 }
@@ -5870,6 +5878,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     drop(config);
     let usage_worker = usage::start(state.clone());
     let expiry_worker = account_expiry::start_worker(state.clone());
+    let telegram_worker = telegram_notifications::spawn(state.clone());
     let session_store = RedisStore::new(
         state
             .redis
@@ -5906,6 +5915,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
     usage_worker.abort();
     expiry_worker.abort();
+    telegram_worker.abort();
     Ok(())
 }
 
@@ -7120,6 +7130,7 @@ mod tests {
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
+            telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
             dummy_password_hash,
         };
         (app(state, MemoryStore::default()), database)
@@ -9157,6 +9168,7 @@ mod tests {
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
+            telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
             dummy_password_hash: test_credential(),
         };
         let app = app(state, MemoryStore::default());
@@ -9246,6 +9258,7 @@ mod tests {
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
+            telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
             dummy_password_hash: hash_password(Zeroizing::new(test_credential()))
                 .await
                 .unwrap(),
@@ -11909,6 +11922,7 @@ mod tests {
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
+            telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
             dummy_password_hash: String::new(),
         }
     }
@@ -12588,22 +12602,36 @@ mod tests {
         let (cookie, csrf) = insert_test_owner(&app, &db).await;
         insert_test_vpn_account(&db, &mock, "same-name", "*77").await;
         let before = mock.secrets.lock().await.clone();
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .method("PATCH")
-                    .uri("/api/vpn-users/same-name/state")
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .header(header::COOKIE, cookie)
-                    .header("x-csrf-token", csrf)
-                    .header("x-vpn-account-id", "retired-account-id")
-                    .body(Body::from(r#"{"enabled":false}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::CONFLICT);
-        assert_eq!(*mock.secrets.lock().await, before);
+        for (method, suffix, body) in [
+            ("PATCH", "/state", r#"{"enabled":false}"#),
+            ("PATCH", "", r#"{"profile":"default"}"#),
+            (
+                "PUT",
+                "/password",
+                r#"{"password":"new-passphrase-123","password_confirmation":"new-passphrase-123"}"#,
+            ),
+            ("PATCH", "/expiry", r#"{"expires_at":null}"#),
+            ("POST", "/disconnect", ""),
+            ("DELETE", "", ""),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(format!("/api/vpn-users/same-name{suffix}"))
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header(header::COOKIE, &cookie)
+                        .header("x-csrf-token", &csrf)
+                        .header("x-vpn-account-id", "retired-account-id")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CONFLICT, "{method} {suffix}");
+            assert_eq!(*mock.secrets.lock().await, before);
+        }
         task.abort();
         db.close().await;
     }

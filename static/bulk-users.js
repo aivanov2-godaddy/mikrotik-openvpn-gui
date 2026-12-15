@@ -31,7 +31,7 @@ function parseBulkCsv(text) {
   "use strict";
   const $ = id => document.getElementById(id);
   if (!$('bulk-action')) return;
-  const selected = new Set(); let available = [], plan = null, serial = 0, controller = null, applying = false;
+  const selected = new Set(), expectedIds = new Map(); let available = [], plan = null, serial = 0, controller = null, applying = false;
   const action = $('bulk-action'), dialog = $('bulk-dialog'), status = $('bulk-status');
   const result = $('bulk-result'), list = $('bulk-rows'), apply = $('bulk-apply');
   const current = (generation, request) => ["owner", "operator"].includes(currentRole) && generation === portalGeneration && request === serial;
@@ -42,14 +42,14 @@ function parseBulkCsv(text) {
   const invalidate = () => { if (!applying) { serial++; controller?.abort(); clearPlan(); } };
   function count() { statusText(selected.size + " user" + (selected.size === 1 ? "" : "s") + " selected. Preview before applying changes."); }
   function reset() {
-    serial++; controller?.abort(); controller = null; selected.clear(); available = []; clearPlan(); applying = false; busyControls(false); $('bulk-disconnect').disabled = false;
+    serial++; controller?.abort(); controller = null; selected.clear(); expectedIds.clear(); available = []; clearPlan(); applying = false; busyControls(false); $('bulk-disconnect').disabled = false;
     $('bulk-file').value = ''; $('bulk-expiry').value = ''; list.replaceChildren(); result.textContent = ''; dialog.close();
     apply.disabled = true; $('bulk-close').disabled = false; $('bulk-preview').disabled = false; count();
   }
   function inventory(users, profiles) {
     if (!["owner", "operator"].includes(currentRole)) return;
     available = users.filter(user => user.managed_by_portal && user.username).map(user => user.username);
-    for (const name of selected) if (!available.includes(name)) selected.delete(name);
+    for (const name of selected) if (!available.includes(name)) { selected.delete(name); expectedIds.delete(name); }
     users.forEach((user, index) => {
       const first = userList.children[index]?.querySelector('td');
       if (!first || !available.includes(user.username)) return;
@@ -58,7 +58,7 @@ function parseBulkCsv(text) {
       input.setAttribute('aria-label', 'Select VPN user ' + user.username);
       input.addEventListener('change', () => {
         if (input.checked && selected.size >= 25) { input.checked = false; statusText('Select up to 25 users per batch.'); return; }
-        if (input.checked) selected.add(user.username); else selected.delete(user.username);
+        if (input.checked) selected.add(user.username); else { selected.delete(user.username); expectedIds.delete(user.username); }
         invalidate(); count();
       });
       label.append(input); first.prepend(label);
@@ -109,6 +109,7 @@ function parseBulkCsv(text) {
       if (!current(generation, request)) return;
       if (!response.ok) throw new Error(explain(body.error));
       if (!Array.isArray(body.rows) || body.rows.length !== rows.length) throw new Error('Preview could not be verified.');
+      if (payload.action !== 'import' && body.rows.some((row, index) => row.username !== rows[index].username || (expectedIds.has(row.username) && row.account_id !== expectedIds.get(row.username)))) throw new Error('A selected account was replaced. Reload Groups and review a new selection.');
       const valid = body.valid === true && body.rows.every(row => row.valid === true && (payload.action === 'import' || typeof row.account_id === 'string'));
       plan = valid ? { payload, rows: body.rows, generation, request } : null;
       showRows(body.rows); $('bulk-title').textContent = payload.action === 'import' ? 'Review user import' : 'Review bulk changes';
@@ -153,15 +154,24 @@ function parseBulkCsv(text) {
     result.textContent = succeeded + ' of ' + work.rows.length + ' changes verified. Review each result; preview again before retrying.';
     await refreshInventory();
   }
-  window.portalBulkUsers = { reset, inventory };
+  async function reviewGroupPolicy(accounts, profile) {
+    if (!["owner", "operator"].includes(currentRole) || applying || !Array.isArray(accounts) || !accounts.length || accounts.length > 25) return;
+    if (new Set(accounts.map(row => row.username)).size !== accounts.length || accounts.some(row => typeof row.username !== 'string' || typeof row.account_id !== 'string' || !row.account_id)) return;
+    if (![...$('bulk-profile').options].some(option => option.value === profile)) { statusText('That profile is no longer available. Refresh before reviewing.'); return; }
+    selected.clear(); expectedIds.clear();
+    for (const row of accounts) { selected.add(row.username); expectedIds.set(row.username, row.account_id); }
+    action.value = 'profile'; $('bulk-profile').value = profile; fields();
+    await preview();
+  }
+  window.portalBulkUsers = { reset, inventory, reviewGroupPolicy };
   action.addEventListener('change', fields);
   for (const id of ['bulk-file', 'bulk-profile', 'bulk-expiry']) $(id).addEventListener('change', invalidate);
   $('bulk-preview').addEventListener('click', () => void preview());
   apply.addEventListener('click', () => void execute());
   $('bulk-close').addEventListener('click', () => { clearPlan(); list.replaceChildren(); $('bulk-file').value = ''; dialog.close(); });
   dialog.addEventListener('cancel', event => { if (applying) event.preventDefault(); else { clearPlan(); $('bulk-file').value = ''; } });
-  $('bulk-clear').addEventListener('click', () => { selected.clear(); invalidate(); void refreshInventory(); });
-  $('bulk-select-visible').addEventListener('click', () => { selected.clear(); for (const name of available.slice(0, 25)) selected.add(name); invalidate(); void refreshInventory(); });
+  $('bulk-clear').addEventListener('click', () => { selected.clear(); expectedIds.clear(); invalidate(); void refreshInventory(); });
+  $('bulk-select-visible').addEventListener('click', () => { selected.clear(); expectedIds.clear(); for (const name of available.slice(0, 25)) selected.add(name); invalidate(); void refreshInventory(); });
   $('bulk-template').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob(['username,email,password\r\nexample.user,person@example.test,\r\n'], { type: 'text/csv' }));
     const a = document.createElement('a'); a.href = url; a.download = 'vpn-users-template.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);

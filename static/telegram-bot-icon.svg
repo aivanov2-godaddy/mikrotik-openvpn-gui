@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Mikrotik OpenVPN GUI notification bot">
+  <defs>
+    <radialGradient id="bg" cx="30%" cy="15%" r="100%"><stop stop-color="#26345b"/><stop offset="1" stop-color="#080d1b"/></radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a9eaff"/><stop offset="1" stop-color="#6973fa"/></linearGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffb34e"/><stop offset="1" stop-color="#ee742a"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <circle cx="512" cy="512" r="362" fill="none" stroke="#7c8ecb" stroke-opacity=".12" stroke-width="2"/>
+  <ellipse cx="512" cy="512" rx="395" ry="174" transform="rotate(-28 512 512)" fill="none" stroke="url(#orbit)" stroke-width="29"/>
+  <path d="M512 212 738 301v196c0 151-88 258-226 321-138-63-226-170-226-321V301z" fill="#101b33" stroke="url(#rim)" stroke-width="23" stroke-linejoin="round"/>
+  <path d="M512 271 681 338v159c0 115-62 198-169 254-107-56-169-139-169-254V338z" fill="#5268a5" fill-opacity=".1"/>
+  <path d="m414 548 98-132 98 132M414 548h196M512 416v220" fill="none" stroke="#abc9ff" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="512" cy="416" r="34" fill="#a9eaff"/><circle cx="414" cy="548" r="30" fill="#8da6ff"/><circle cx="610" cy="548" r="30" fill="#8da6ff"/><circle cx="512" cy="636" r="30" fill="#a9eaff"/>
+  <path d="M173 643c38 30 128 23 234-9" fill="none" stroke="url(#orbit)" stroke-width="29" stroke-linecap="round"/>
+  <circle cx="818" cy="315" r="29" fill="#ffb34e" stroke="#1c2847" stroke-width="10"/>
+</svg>

@@ -114,6 +114,26 @@ The owner can create **Viewer** accounts for operational read access and **Opera
 
 See [permissions, observation limits and upgrade guidance](docs/features/diagnostics-connections-roles.md).
 
+### Telegram notifications
+
+The owner **Notifications** menu connects a dedicated Telegram bot to a verified
+private chat. Choose RouterOS reachability/recovery, low storage, portal TLS
+certificate expiry and approaching account-expiry warnings. Preferences start
+disabled; persistent cooldowns and bounded retries limit repeated alerts. No
+email delivery is used. A stopped/offline hosting router cannot send alerts.
+See [Telegram setup and delivery limits](docs/features/telegram-notifications.md)
+for the private token mount, BotFather naming and downloadable bot artwork.
+
+### Groups and notes
+
+Open **Groups & notes** to search managed accounts by username, email, group or
+private note. The owner manages group names; Owners and Operators save a user's
+group and notes inside the existing **Edit** dialog. Viewers can read them.
+Notes are never shown to VPN clients or copied into audit events. Each user has
+one optional group; grouping alone does not change VPN access. Assign an existing
+policy to explicitly selected group members through the normal reviewed bulk
+flow, up to 25 accounts per batch. See [groups and notes](docs/features/user-groups.md).
+
 ### Account expiry
 
 Set a future expiry in the Edit dialog (shown in your browser’s local time, stored in UTC). Expired users immediately lose portal sign-in and profile access. A background worker checks every 30 seconds, disables the verified portal-managed RouterOS account and disconnects its VPN tunnels. Router outages delay enforcement on the router; the portal retries automatically. Clearing or extending expiry does not activate a disabled account: use Activate explicitly. The portal must be running to enforce expiry on RouterOS.

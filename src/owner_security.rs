@@ -941,6 +941,7 @@ mod tests {
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
+            telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
             dummy_password_hash: hash,
         };
         let app = app(state, MemoryStore::default());
@@ -1323,6 +1324,7 @@ mod tests {
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
+            telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
             dummy_password_hash: String::new(),
         };
         let session = Session::new(None, Arc::new(MemoryStore::default()), None);

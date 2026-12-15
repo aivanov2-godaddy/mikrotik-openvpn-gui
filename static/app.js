@@ -113,6 +113,8 @@ let profileEditingUsername = null;
 let passwordEditingUsername = null;
 let editorEnabled = null;
 let editorSerial = 0;
+let editorAccountId = null;
+let editorIdentityVerified = true;
 let historyCursor = null;
 let historyRequestId = 0;
 let historyHasMore = false;
@@ -283,7 +285,8 @@ function renderSessionTraffic(sessions) {
 }
 
 function setActiveView(view) {
-  if (!isAdminRole() || !["overview", "users", "stats", "history", "policies", "health", "connections"].includes(view)) return;
+  if (!isAdminRole() || !["overview", "users", "groups", "stats", "history", "policies", "health", "connections", "notifications"].includes(view)) return;
+  if (view === "notifications" && currentRole !== "owner") return;
   activeView = view;
   for (const panel of viewPanels) panel.hidden = panel.dataset.viewPanel !== view;
   for (const button of viewButtons) {
@@ -293,8 +296,8 @@ function setActiveView(view) {
     else button.removeAttribute("aria-current");
   }
   const isUsers = view === "users";
-  viewTitle.textContent = { overview: "Overview", users: "VPN users", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics", connections: "Connections" }[view];
-  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks", connections: "Observed VPN sessions" }[view];
+  viewTitle.textContent = { overview: "Overview", users: "VPN users", groups: "Groups & notes", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics", connections: "Connections", notifications: "Telegram notifications" }[view];
+  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", groups: "Private user organization", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks", connections: "Observed VPN sessions", notifications: "Private Telegram alerts" }[view];
   addUserButton.hidden = !isUsers || !canManageUsers();
   addUserButton.disabled = !canManageUsers() || (isUsers && !ovpnServerReady);
   if (view === "history") void loadHistory(true);
@@ -302,6 +305,8 @@ function setActiveView(view) {
   if (view === "policies") void globalThis.portalPolicies?.open();
   if (view === "health") void globalThis.portalHealth?.open();
   if (view === "connections") void globalThis.portalConnections?.open();
+  if (view === "groups") void globalThis.portalGroups?.open();
+  if (view === "notifications") void globalThis.portalTelegram?.open();
 }
 
 function setServerReadiness(ready, label, state, message) {
@@ -410,6 +415,8 @@ function renderRouterFooter(router) {
 }
 
 function clearOwnerFeatureState() {
+  globalThis.portalGroups?.reset();
+  globalThis.portalTelegram?.reset();
   globalThis.portalHealth?.reset();
   globalThis.portalConnections?.reset();
   resetCreateUserForm();
@@ -553,6 +560,7 @@ function showPortal(session) {
   currentRole = session.role;
   document.querySelector("#open-owner-security").hidden = currentRole !== "owner";
   document.querySelector("#open-administrators").hidden = currentRole !== "owner";
+  for (const button of document.querySelectorAll('[data-view="notifications"]')) button.hidden = currentRole !== "owner";
   document.querySelector(".bulk-bar").hidden = !canManageUsers();
   openVpnSetupPanel.hidden = currentRole !== "owner";
   document.body.classList.toggle("owner-mode", isOwner);
@@ -1188,6 +1196,7 @@ async function refreshInventory() {
       }
     }
     globalThis.portalBulkUsers?.inventory(users, inventory.available_profiles || []);
+    globalThis.portalGroups?.inventory(users, inventory.available_profiles || []);
     sessionCount.textContent = sessions.length === 1
       ? "1 active VPN connection"
       : sessions.length + " active VPN connections";
@@ -1413,6 +1422,9 @@ userForm.addEventListener("submit", async (event) => {
 });
 
 function resetVpnUserEditor() {
+  globalThis.portalGroups?.resetEditor();
+  editorAccountId = null;
+  editorIdentityVerified = true;
   editorSerial++;
   profileEditingUsername = null;
   passwordEditingUsername = null;
@@ -1434,25 +1446,37 @@ function resetVpnUserEditor() {
 }
 
 function setVpnUserEditorBusy(busy) {
+  globalThis.portalGroups?.editorBusy(busy);
   if (busy) userProfileDialog.dataset.busy = "true";
   else delete userProfileDialog.dataset.busy;
-  setFormEnabled(userProfileForm, !busy);
-  setFormEnabled(userPasswordForm, !busy);
-  setFormEnabled(userExpiryForm, !busy);
-  disconnectOnSuspend.disabled = busy;
-  for (const button of [editUserPasswordButton, toggleUserStateButton, disconnectUserButton, deleteEditorUserButton, closeUserEditorButton]) button.disabled = busy;
+  const actionsBlocked = busy || !editorIdentityVerified;
+  setFormEnabled(userProfileForm, !actionsBlocked);
+  setFormEnabled(userPasswordForm, !actionsBlocked);
+  setFormEnabled(userExpiryForm, !actionsBlocked);
+  disconnectOnSuspend.disabled = actionsBlocked;
+  for (const button of [editUserPasswordButton, toggleUserStateButton, disconnectUserButton, deleteEditorUserButton]) button.disabled = actionsBlocked;
+  closeUserEditorButton.disabled = busy;
   const profilesAvailable = userProfileForm.dataset.profilesAvailable === "true";
-  userProfileSelect.disabled = busy || !profilesAvailable;
-  saveUserProfileButton.disabled = busy || !profilesAvailable;
-  toggleUserStateButton.disabled = busy || typeof editorEnabled !== "boolean";
+  userProfileSelect.disabled = actionsBlocked || !profilesAvailable;
+  saveUserProfileButton.disabled = actionsBlocked || !profilesAvailable;
+  toggleUserStateButton.disabled = actionsBlocked || typeof editorEnabled !== "boolean";
   toggleUserStateButton.textContent = editorEnabled === false ? "Activate" : "Suspend";
   toggleUserStateButton.title = typeof editorEnabled === "boolean" ? "" : "Refresh the user list to verify the current state.";
 }
 
-function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, expiresAt = null) {
+function confirmVpnUserEditorIdentity(username, accountId) {
+  if (!canManageUsers() || !userProfileDialog.open || profileEditingUsername !== username || typeof accountId !== "string" || !accountId || (editorAccountId && editorAccountId !== accountId)) return;
+  editorAccountId = accountId;
+  editorIdentityVerified = true;
+  setVpnUserEditorBusy(!!userProfileDialog.dataset.busy);
+}
+
+function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, expiresAt = null, expectedAccountId = null) {
   if (!canManageUsers() || userProfileDialog.dataset.busy) return;
   resetVpnUserEditor();
   profileEditingUsername = username;
+  editorAccountId = expectedAccountId;
+  editorIdentityVerified = !expectedAccountId;
   if (Number.isSafeInteger(expiresAt)) {
     const date = new Date(expiresAt * 1000);
     userExpiryInput.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -1472,6 +1496,7 @@ function openVpnUserProfileEditor(username, currentProfile, profiles, enabled, e
   if (!available) userProfileStatus.textContent = "RouterOS profiles are unavailable. Other user actions remain available.";
   setVpnUserEditorBusy(false);
   userProfileDialog.showModal();
+  void globalThis.portalGroups?.openEditor(username, expectedAccountId);
   closeUserEditorButton.focus();
 }
 
@@ -1480,13 +1505,14 @@ async function runVpnUserEditorAction(username, method, suffix, payload, message
   const serial = editorSerial;
   const isCurrentOwner = () => canManageUsers() && generation === portalGeneration
     && serial === editorSerial && profileEditingUsername === username;
-  if (!isCurrentOwner() || userProfileDialog.dataset.busy) return;
+  if (!isCurrentOwner() || !editorIdentityVerified || userProfileDialog.dataset.busy) return;
   const status = options.password ? userPasswordStatus : userProfileStatus;
   setVpnUserEditorBusy(true);
   status.textContent = "Saving and verifying RouterOS…";
   status.dataset.state = "info";
   try {
     const headers = { "x-csrf-token": csrfToken || "" };
+    if (editorAccountId) headers["x-vpn-account-id"] = editorAccountId;
     if (payload) headers["content-type"] = "application/json";
     const response = await fetch("/api/vpn-users/" + encodeURIComponent(username) + suffix, {
       method, headers, ...(payload ? { body: JSON.stringify(payload) } : {}),

@@ -178,6 +178,38 @@ pub(super) async fn report(
     Ok(Json(report))
 }
 
+/// Internal observations for the notification worker. Reuses the bounded probes
+/// and keeps certificate/storage worker permits alive through blocking syscalls.
+pub(super) async fn notification_observations(
+    state: &AppState,
+    diagnostics: &Diagnostics,
+) -> (Option<bool>, Option<u64>, Option<i64>) {
+    let (router, storage, certificate) = tokio::join!(
+        bounded("routeros", routeros_check(state)),
+        bounded(
+            "storage",
+            storage_check(&state.database, diagnostics.storage_worker.clone())
+        ),
+        bounded(
+            "certificate",
+            certificate_check(
+                diagnostics.certificate_path.as_deref(),
+                diagnostics.certificate_worker.clone()
+            )
+        ),
+    );
+    let connected = if state.routeros.is_some() {
+        Some(router.status == "ok")
+    } else {
+        None
+    };
+    (
+        connected,
+        storage.free_bytes.and_then(|value| value.parse().ok()),
+        certificate.certificate_expires_at,
+    )
+}
+
 async fn routeros_check(state: &AppState) -> Check {
     let Some(routeros) = &state.routeros else {
         return Check::new(
@@ -659,6 +691,7 @@ mod tests {
             account_lifecycle_lock: Arc::new(Mutex::new(())),
             routeros_setup_lock: Arc::new(Mutex::new(())),
             readiness: Arc::new(Mutex::new(None)),
+            telegram: Arc::new(crate::telegram_notifications::Notifications::disabled()),
             dummy_password_hash: String::new(),
         }
     }
