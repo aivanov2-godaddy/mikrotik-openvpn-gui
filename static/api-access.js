@@ -55,6 +55,7 @@
     try { await work(valid, controller.signal); if (valid() && success) say(success); }
     catch (error) {
       if (valid()) {
+        if (["authentication_required", "owner_access_required"].includes(error.message)) reset();
         say(errorCopy(error.message), true);
         if (error.message === "owner_reauthentication_required") {
           $("api-owner-password").disabled = false; $("api-owner-password").focus();

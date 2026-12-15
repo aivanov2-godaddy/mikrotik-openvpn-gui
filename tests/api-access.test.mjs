@@ -146,3 +146,14 @@ test("an unrevoked token remains revocable even if the browser clock considers i
   assert.equal(h.calls[1].options.method, "DELETE");
   h.respond(1, null, 204); await flush(); h.respond(2, settings({ tokens: [] })); await flush();
 });
+
+test("server-side loss of owner access clears already rendered private token metadata immediately", async () => {
+  const h = harness(); await h.load(); await h.create();
+  const index = h.calls.length, pending = h.hook.open();
+  h.respond(index, { error: "authentication_required" }, 401); await pending;
+  assert.equal(h.get("api-token-list").children.length, 0);
+  assert.equal(h.get("api-scopes").children.length, 0);
+  assert.equal(h.get("api-new-token").value, "");
+  assert.equal(h.get("api-generate").disabled, true);
+  assert.match(h.get("api-status").textContent, /session ended/u);
+});
