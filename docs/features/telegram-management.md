@@ -55,7 +55,7 @@ Read and write permissions remain independent.
 | Telegram alerts | Read rules, change rules for an already paired recipient, or send an explicit test when the token grants the corresponding permissions |
 
 Complex operations use prompted JSON matching the API schema. Follow the bot's
-field instructions; `/cancel` abandons the current form. Unsupported device or
+field instructions; the **Cancel** button abandons the current form. Unsupported device or
 server operations return the same capability/configuration errors as the portal.
 The bot cannot bypass RouterOS lifecycle checks or mint credentials with broader
 permissions.
