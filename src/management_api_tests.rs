@@ -135,6 +135,9 @@ async fn call(
         .unwrap()
 }
 async fn issue(f: &Fixture, scopes: &[&str]) -> (String, String) {
+    issue_days(f, scopes, 30).await
+}
+async fn issue_days(f: &Fixture, scopes: &[&str], days: i64) -> (String, String) {
     let result = call(
         &f.app,
         "POST",
@@ -142,11 +145,14 @@ async fn issue(f: &Fixture, scopes: &[&str]) -> (String, String) {
         &f.cookie,
         &f.csrf,
         None,
-        Some(serde_json::json!({"name":"Automation fixture","scopes":scopes,"expires_in_days":30})),
+        Some(
+            serde_json::json!({"name":"Automation fixture","scopes":scopes,"expires_in_days":days}),
+        ),
     )
     .await;
     assert_eq!(result.status(), StatusCode::CREATED);
     let result = json(result).await;
+    assert_eq!(result["entry"]["expires_at"].is_null(), days == 0);
     (
         result["token"].as_str().unwrap().into(),
         result["entry"]["id"].as_str().unwrap().into(),
@@ -442,7 +448,7 @@ async fn real_group_business_handlers_use_ids_no_cookie_and_api_audit_role() {
 #[tokio::test]
 async fn token_revocation_expiry_and_queued_requests_check_durable_state() {
     let f = fixture().await;
-    let (token, id) = issue(&f, &["groups:read"]).await;
+    let (token, id) = issue_days(&f, &["groups:read"], 0).await;
     let guard = f.access.operation.lock().await;
     let app = f.app.clone();
     let key = token.clone();
@@ -651,10 +657,167 @@ async fn expired_reauthentication_and_nonowner_browser_roles_cannot_administer_t
 }
 
 #[tokio::test]
+async fn non_expiring_tokens_report_null_enforce_rates_and_remain_revocable() {
+    let f = fixture().await;
+    let (token, id) = issue_days(&f, &["groups:read"], 0).await;
+    let stored: i64 = sqlx::query_scalar("SELECT expires_at FROM management_api_token WHERE id=?")
+        .bind(&id)
+        .fetch_one(&f.db)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+    let listing = json(
+        call(
+            &f.app,
+            "GET",
+            "/api/owner/api-tokens",
+            &f.cookie,
+            "",
+            None,
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert!(listing["tokens"][0]["expires_at"].is_null());
+    let info = call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None).await;
+    assert_eq!(info.status(), StatusCode::OK);
+    assert!(json(info).await["token"]["expires_at"].is_null());
+    let count: i64 =
+        sqlx::query_scalar("SELECT request_count FROM management_api_token WHERE id=?")
+            .bind(&id)
+            .fetch_one(&f.db)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
+    sqlx::query("UPDATE management_api_token SET rate_window_count=? WHERE id=?")
+        .bind(TOKEN_RATE)
+        .bind(&id)
+        .execute(&f.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None)
+            .await
+            .status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        call(
+            &f.app,
+            "DELETE",
+            &format!("/api/owner/api-tokens/{id}"),
+            &f.cookie,
+            &f.csrf,
+            None,
+            None
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn retention_pruning_preserves_oldest_active_non_expiring_token() {
+    let f = fixture().await;
+    let (token, id) = issue_days(&f, &["groups:read"], 0).await;
+    sqlx::query("UPDATE management_api_token SET created_at=0 WHERE id=?")
+        .bind(&id)
+        .execute(&f.db)
+        .await
+        .unwrap();
+    for index in 1..RETAINED_LIMIT {
+        let inactive_id = format!("{index:032x}");
+        // Include both timed expired and revoked non-expiring records.
+        let (expires, revoked) = if index % 2 == 0 {
+            (0, Some(2_i64))
+        } else {
+            (2, None)
+        };
+        sqlx::query("INSERT INTO management_api_token(id,name,prefix,token_hash,scopes_json,created_at,expires_at,revoked_at) VALUES(?,'Inactive','public',?,'[\"groups:read\"]',1,?,?)")
+            .bind(&inactive_id).bind(hash(&inactive_id)).bind(expires).bind(revoked).execute(&f.db).await.unwrap();
+    }
+    issue(&f, &["groups:read"]).await;
+    issue(&f, &["groups:read"]).await;
+    for index in 1..=2 {
+        let removed: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM management_api_token WHERE id=?")
+                .bind(format!("{index:032x}"))
+                .fetch_one(&f.db)
+                .await
+                .unwrap();
+        assert_eq!(removed, 0);
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM management_api_token")
+        .fetch_one(&f.db)
+        .await
+        .unwrap();
+    assert_eq!(count, RETAINED_LIMIT);
+    assert_eq!(
+        call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn no_expire_requires_an_explicit_zero_and_negative_storage_fails_closed() {
+    let f = fixture().await;
+    for days in [
+        None,
+        Some(serde_json::Value::Null),
+        Some(serde_json::json!(-1)),
+        Some(serde_json::json!(366)),
+    ] {
+        let mut body = serde_json::json!({"name":"Invalid expiry","scopes":["groups:read"]});
+        if let Some(days) = days {
+            body["expires_in_days"] = days;
+        }
+        let status = call(
+            &f.app,
+            "POST",
+            "/api/owner/api-tokens",
+            &f.cookie,
+            &f.csrf,
+            None,
+            Some(body),
+        )
+        .await
+        .status();
+        assert!(status.is_client_error());
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM management_api_token")
+        .fetch_one(&f.db)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    let (token, id) = issue_days(&f, &["groups:read"], 0).await;
+    sqlx::query("UPDATE management_api_token SET expires_at=-1 WHERE id=?")
+        .bind(&id)
+        .execute(&f.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
 async fn active_token_limit_and_inactive_retention_are_enforced() {
     let f = fixture().await;
     for _ in 0..TOKEN_LIMIT {
-        issue(&f, &["groups:read"]).await;
+        issue_days(&f, &["groups:read"], 0).await;
     }
     let response = call(
         &f.app,

@@ -3,7 +3,7 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "MikroTik OpenVPN Portal Management API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Owner-issued scoped bearer automation. This public schema contains no operator configuration. Versioned routes are bearer-only and do not mint browser sessions. See docs/features/management-api.md for lifecycle and observation limits. Operational requests have a 60-second deadline covering queueing, body reading and execution. A 504 api_operation_timed_out result can leave a RouterOS write uncertain; read current state before retrying."
   },
   "servers": [
@@ -2777,7 +2777,7 @@
       },
       "post": {
         "operationId": "post_api_owner_api-tokens",
-        "summary": "Create a scoped, expiring credential once",
+        "summary": "Create a scoped credential once",
         "tags": [
           "Owner token management"
         ],
@@ -2823,7 +2823,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "description": "Owner browser session, recent password confirmation and CSRF required. Maximum 20 active credentials and 100 retained records; expires_in_days is 1–365. No wildcard/default scopes.",
+        "description": "Owner browser session, recent password confirmation and CSRF required. Maximum 20 active credentials and 100 retained records; expires_in_days is 0 for No Expire or 1–365 days; non-expiring tokens count toward the active limit. No wildcard/default scopes.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Csrf"
@@ -3041,9 +3041,12 @@
             "description": "UTC Unix seconds."
           },
           "expires_at": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "UTC Unix seconds."
+            "description": "UTC Unix seconds, or null for No Expire (valid until revoked)."
           },
           "last_used_at": {
             "anyOf": [
@@ -3105,8 +3108,9 @@
           },
           "expires_in_days": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 365
+            "minimum": 0,
+            "maximum": 365,
+            "description": "Required explicit choice: 0 means No Expire; 1–365 means expiry after that many days. Browser default is 30 days."
           }
         },
         "required": [
@@ -3215,9 +3219,12 @@
                 }
               },
               "expires_at": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "format": "int64",
-                "description": "UTC Unix seconds."
+                "description": "UTC Unix seconds, or null for No Expire (valid until revoked)."
               }
             },
             "required": [

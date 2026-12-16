@@ -12,7 +12,7 @@ hostname, router address, credentials or runtime configuration.
 ## Credentials and permissions
 
 Create a separate token for each integration, choose only its required scopes,
-and set an expiry. Creation returns the secret once; the durable database stores
+and choose an expiry or **No Expire**. Creation returns the secret once; the durable database stores
 its hash. Save that secret privately before leaving the creation result. Listing
 tokens does not reveal it again. Expired and revoked credentials cannot start
 new authorized operations. Tokens cannot create or manage other API tokens.
@@ -82,8 +82,11 @@ The owner browser uses these separate routes:
 | `DELETE` | `/api/owner/api-tokens/{id}` | `204` revokes an existing token; repeating for the same retained ID is harmless. |
 
 A token name is trimmed, contains 1–64 Unicode characters and no control
-characters. Expiry is an integer from 1 to 365 days. There are at most 20 active
-tokens and 100 retained token records; old expired/revoked records can be pruned
+characters. `expires_in_days` is required: use an integer from 1 to 365 for timed
+expiry, or `0` for **No Expire**. The browser defaults to 30 days. Non-expiring
+tokens remain valid until revoked and count toward the same active-token limit.
+Their `expires_at` is `null` in creation, list and `/api/v1/info` responses.
+There are at most 20 active tokens and 100 retained token records; old expired/revoked records can be pruned
 when another token is created. A public prefix identifies a credential in the
 list without exposing its secret. API actions are attributed to the immutable
 `api:<token ID>` actor in History.
