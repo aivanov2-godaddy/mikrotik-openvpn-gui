@@ -91,7 +91,7 @@ when another token is created. A public prefix identifies a credential in the
 list without exposing its secret. API actions are attributed to the immutable
 `api:<token ID>` actor in History.
 
-Each valid token is limited to 120 requests per minute. All versioned requests
+Each valid token is limited to 300 requests per minute. All versioned requests
 share an additional 600-per-minute admission limit and four in-flight slots.
 `429` responses include `Retry-After` seconds; `api_busy` uses one second.
 Requests have a 60-second deadline covering queueing, body reading and execution.

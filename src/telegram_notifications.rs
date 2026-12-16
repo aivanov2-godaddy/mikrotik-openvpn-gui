@@ -2,6 +2,9 @@
 //! requests/errors/updates are never logged or returned to the browser.
 use super::*;
 
+#[path = "telegram_management.rs"]
+mod management;
+
 type ApiResult<T> = Result<T, (StatusCode, Json<ApiError>)>;
 const MAX_REPLY_BYTES: usize = 256 * 1024;
 const PAIR_SECONDS: i64 = 600;
@@ -12,9 +15,22 @@ pub(super) struct Notifications {
     token: Option<Zeroizing<String>>,
     client: Option<reqwest::Client>,
     bot_username: Mutex<Option<String>>,
+    bot_id: Mutex<Option<i64>>,
+    manager: Option<management::Manager>,
     operation: Mutex<()>,
     pairing: Mutex<Option<PairChallenge>>,
     diagnostics: health_diagnostics::Diagnostics,
+    #[cfg(test)]
+    test_io: Mutex<Option<TestIo>>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct TestIo {
+    updates: std::collections::VecDeque<serde_json::Value>,
+    calls: Vec<(&'static str, serde_json::Value)>,
+    next_message: i64,
+    fail_send: bool,
 }
 
 struct PairChallenge {
@@ -52,9 +68,13 @@ impl Notifications {
             token,
             client,
             bot_username: Mutex::new(None),
+            bot_id: Mutex::new(None),
+            manager: management::Manager::from_env(),
             operation: Mutex::new(()),
             pairing: Mutex::new(None),
             diagnostics: health_diagnostics::Diagnostics::from_env(),
+            #[cfg(test)]
+            test_io: Mutex::new(None),
         }
     }
 
@@ -64,9 +84,12 @@ impl Notifications {
             token: None,
             client: None,
             bot_username: Mutex::new(None),
+            bot_id: Mutex::new(None),
+            manager: None,
             operation: Mutex::new(()),
             pairing: Mutex::new(None),
             diagnostics: health_diagnostics::Diagnostics::from_env(),
+            test_io: Mutex::new(None),
         }
     }
 
@@ -82,6 +105,32 @@ impl Notifications {
         method: &'static str,
         body: serde_json::Value,
     ) -> Result<serde_json::Value, DeliveryError> {
+        #[cfg(test)]
+        if let Some(io) = self.test_io.lock().await.as_mut() {
+            io.calls.push((method, body.clone()));
+            return match method {
+                "getUpdates" => Ok(io
+                    .updates
+                    .pop_front()
+                    .unwrap_or_else(|| serde_json::json!([]))),
+                "getMe" => {
+                    Ok(serde_json::json!({"id":9001,"is_bot":true,"username":"FixturePortalBot"}))
+                }
+                "getWebhookInfo" => Ok(serde_json::json!({"url":""})),
+                "sendMessage" => {
+                    if io.fail_send {
+                        Err(DeliveryError::retry())
+                    } else {
+                        io.next_message += 1;
+                        Ok(
+                            serde_json::json!({"message_id":io.next_message,"chat":{"id":101,"type":"private"},"from":{"id":9001,"is_bot":true}}),
+                        )
+                    }
+                }
+                "deleteMessage" | "answerCallbackQuery" => Ok(serde_json::json!(true)),
+                _ => Err(DeliveryError::permanent("unexpected_test_method")),
+            };
+        }
         let (Some(token), Some(client)) = (&self.token, &self.client) else {
             return Err(DeliveryError::permanent("telegram_token_not_configured"));
         };
@@ -140,6 +189,13 @@ impl Notifications {
             .filter(|_| identity.get("is_bot").and_then(|v| v.as_bool()) == Some(true))
             .ok_or_else(|| DeliveryError::permanent("telegram_bot_identity_invalid"))?;
         *self.bot_username.lock().await = Some(username.to_owned());
+        *self.bot_id.lock().await = Some(
+            identity
+                .get("id")
+                .and_then(|v| v.as_i64())
+                .filter(|id| *id > 0)
+                .ok_or_else(|| DeliveryError::permanent("telegram_bot_identity_invalid"))?,
+        );
         Ok(username.to_owned())
     }
 
@@ -167,6 +223,73 @@ impl Notifications {
         }
         self.call(database,"sendMessage", serde_json::json!({"chat_id":chat_id,"text":format!("{BRAND}\n\n{body}"),"protect_content":true,"link_preview_options":{"is_disabled":true}})).await?;
         Ok(())
+    }
+
+    async fn document(
+        &self,
+        database: &SqlitePool,
+        chat_id: i64,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(), DeliveryError> {
+        if chat_id <= 0
+            || bytes.len() > 1024 * 1024
+            || !matches!(name, "portal-history.csv" | "portal-result.json")
+        {
+            return Err(DeliveryError::permanent("telegram_document_invalid"));
+        }
+        let (Some(token), Some(client)) = (&self.token, &self.client) else {
+            return Err(DeliveryError::permanent("telegram_token_not_configured"));
+        };
+        let blocked: i64 = sqlx::query_scalar(
+            "SELECT delivery_not_before FROM telegram_notification_settings WHERE id=1",
+        )
+        .fetch_one(database)
+        .await
+        .map_err(|_| DeliveryError::retry())?;
+        if blocked > now() {
+            return Err(DeliveryError::retry());
+        }
+        let boundary = uuid::Uuid::new_v4().simple().to_string();
+        let mut body = Zeroizing::new(Vec::new());
+        for (key, value) in [
+            ("chat_id", chat_id.to_string()),
+            ("protect_content", "true".to_owned()),
+        ] {
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n").as_bytes());
+        }
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let url = Zeroizing::new(format!(
+            "https://api.telegram.org/bot{}/sendDocument",
+            token.as_str()
+        ));
+        let mut response = client
+            .post(url.as_str())
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body.to_vec())
+            .send()
+            .await
+            .map_err(|_| DeliveryError::retry())?;
+        let status = response.status();
+        let mut reply = Zeroizing::new(Vec::new());
+        while let Some(chunk) = response.chunk().await.map_err(|_| DeliveryError::retry())? {
+            if reply.len().saturating_add(chunk.len()) > MAX_REPLY_BYTES {
+                return Err(DeliveryError::retry());
+            };
+            reply.extend_from_slice(&chunk);
+        }
+        let result = parse_reply(status, &reply);
+        if let Err(error) = &result
+            && error.code == "telegram_rate_limited"
+        {
+            sqlx::query("UPDATE telegram_notification_settings SET delivery_not_before=max(delivery_not_before,?) WHERE id=1").bind(now().saturating_add(error.retry_after)).execute(database).await.map_err(|_|DeliveryError::retry())?;
+        }
+        result.map(|_| ())
     }
 }
 
@@ -573,24 +696,16 @@ async fn pair(
     {
         return Err(api_error(StatusCode::CONFLICT, "telegram_webhook_in_use"));
     }
-    // Dedicated notification bot only. Negative offset discards old backlog;
-    // no webhook is removed and no other incoming messages are acted upon.
-    let previous = state
-        .telegram
-        .call(
-            &state.database,
-            "getUpdates",
-            serde_json::json!({"offset":-1,"limit":1,"timeout":0,"allowed_updates":["message"]}),
-        )
+    // The central consumer initializes once; pairing must never drain or race
+    // the management stream. A current challenge is matched by the worker.
+    initialize_cursor(&state)
         .await
         .map_err(DeliveryError::api)?;
-    let offset = previous
-        .as_array()
-        .and_then(|rows| rows.last())
-        .and_then(|row| row.get("update_id"))
-        .and_then(|v| v.as_i64())
-        .unwrap_or(-1)
-        .saturating_add(1);
+    let offset: i64 =
+        sqlx::query_scalar("SELECT next_offset FROM telegram_update_cursor WHERE id=1")
+            .fetch_one(&state.database)
+            .await
+            .map_err(|_| unavailable())?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let code = uuid::Uuid::new_v4().simple().to_string();
     let expires_at = now() + PAIR_SECONDS;
@@ -628,6 +743,7 @@ fn match_recipient(
     let id = chat.get("id")?.as_i64()?;
     let date = message.get("date")?.as_i64()?;
     if id <= 0
+        || !management::plain_message(message, id)
         || chat.get("type")?.as_str()? != "private"
         || from.get("id")?.as_i64()? != id
         || from.get("is_bot").and_then(|v| v.as_bool()) != Some(false)
@@ -684,28 +800,8 @@ async fn pair_check(
                 && p.generation == generation
         })
         .ok_or_else(|| api_error(StatusCode::CONFLICT, "telegram_pairing_expired"))?;
-    if challenge.recipient.is_none() {
-        if challenge.next_check_at > now() {
-            return Err(api_error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "telegram_pairing_rate_limited",
-            ));
-        }
-        challenge.next_check_at = now() + 3;
-        let updates=state.telegram.call(&state.database,"getUpdates",serde_json::json!({"offset":challenge.offset,"limit":20,"timeout":0,"allowed_updates":["message"]})).await.map_err(DeliveryError::api)?;
-        let rows = updates
-            .as_array()
-            .ok_or_else(|| DeliveryError::retry().api())?;
-        for update in rows {
-            if let Some(id) = update.get("update_id").and_then(|v| v.as_i64()) {
-                challenge.offset = challenge.offset.max(id.saturating_add(1));
-            }
-            if let Some(recipient) = match_recipient(update, challenge, now()) {
-                challenge.recipient = Some(recipient);
-                break;
-            }
-        }
-    }
+    // No getUpdates here: the sole background poller updates this RAM state.
+    challenge.next_check_at = now() + 2;
     Ok(Json(PairCheckResponse {
         status: if challenge.recipient.is_some() {
             "matched"
@@ -942,32 +1038,149 @@ async fn record_delivery(
 
 pub(super) fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        let mut interval = tokio::time::interval(Duration::from_secs(2));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut next_notifications = Instant::now();
         loop {
             interval.tick().await;
             if !state.telegram.configured() {
                 continue;
             }
-            let _operation = state.telegram.operation.lock().await;
-            let Ok(settings) = load(&state.database).await else {
-                continue;
+            let updates = {
+                let _operation = state.telegram.operation.lock().await;
+                let wants_updates = state.telegram.manager.is_some()
+                    || state
+                        .telegram
+                        .pairing
+                        .lock()
+                        .await
+                        .as_ref()
+                        .is_some_and(|p| p.expires_at >= now() && p.recipient.is_none());
+                if wants_updates {
+                    poll_updates(&state).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
             };
-            if !settings.enabled || settings.chat_id.is_none() {
-                continue;
+            // Management may call the Telegram settings API, which takes the
+            // operation lock. Never retain the poll lock across API dispatch.
+            if let Some(manager) = &state.telegram.manager {
+                manager.expire().await;
+                let bot_id = *state.telegram.bot_id.lock().await;
+                if let Some(bot_id) = bot_id {
+                    for update in &updates {
+                        manager.handle(&state, update, bot_id).await;
+                    }
+                }
             }
-            let Ok(conditions) = observe(&state, &settings).await else {
-                continue;
-            };
-            if queue_conditions(&state.database, &settings, &conditions, now())
-                .await
-                .is_err()
-            {
-                continue;
+            if Instant::now() >= next_notifications {
+                next_notifications = Instant::now() + Duration::from_secs(60);
+                let _operation = state.telegram.operation.lock().await;
+                if let Ok(settings) = load(&state.database).await
+                    && settings.enabled
+                    && settings.chat_id.is_some()
+                    && let Ok(conditions) = observe(&state, &settings).await
+                    && queue_conditions(&state.database, &settings, &conditions, now())
+                        .await
+                        .is_ok()
+                {
+                    let _ = deliver_one(&state, &settings, now()).await;
+                }
             }
-            let _ = deliver_one(&state, &settings, now()).await;
         }
     })
+}
+
+#[derive(FromRow)]
+struct UpdateCursor {
+    next_offset: i64,
+    initialized: bool,
+    bot_id: i64,
+    last_update_at: i64,
+}
+async fn initialize_cursor(state: &AppState) -> Result<(), DeliveryError> {
+    if state.telegram.bot_id.lock().await.is_none() {
+        state.telegram.identity(&state.database).await?;
+    }
+    let bot_id = state
+        .telegram
+        .bot_id
+        .lock()
+        .await
+        .ok_or_else(DeliveryError::retry)?;
+    let cursor:UpdateCursor=sqlx::query_as("SELECT next_offset,initialized,bot_id,last_update_at FROM telegram_update_cursor WHERE id=1").fetch_one(&state.database).await.map_err(|_|DeliveryError::retry())?;
+    if cursor.initialized && cursor.bot_id == bot_id && cursor.last_update_at > now() - 7 * 86400 {
+        return Ok(());
+    }
+    // On first enable, bot replacement, or a week without updates, discard the
+    // old backlog and establish a fresh high-water mark. No command is run.
+    let updates=state.telegram.call(&state.database,"getUpdates",serde_json::json!({"offset":-1,"limit":1,"timeout":0,"allowed_updates":["message","callback_query"]})).await?;
+    let rows = updates
+        .as_array()
+        .filter(|r| r.len() <= 1)
+        .ok_or_else(DeliveryError::retry)?;
+    let offset = if let Some(row) = rows.last() {
+        row.get("update_id")
+            .and_then(|v| v.as_i64())
+            .filter(|id| *id >= 0 && *id < i64::MAX)
+            .ok_or_else(DeliveryError::retry)?
+            + 1
+    } else {
+        0
+    };
+    sqlx::query("UPDATE telegram_update_cursor SET next_offset=?,initialized=1,bot_id=?,last_update_at=? WHERE id=1").bind(offset).bind(bot_id).bind(now()).execute(&state.database).await.map_err(|_|DeliveryError::retry())?;
+    Ok(())
+}
+async fn checkpoint_update(
+    database: &SqlitePool,
+    bot_id: i64,
+    id: i64,
+    at: i64,
+) -> Result<bool, sqlx::Error> {
+    if !(0..i64::MAX).contains(&id) {
+        return Ok(false);
+    }
+    Ok(sqlx::query("UPDATE telegram_update_cursor SET next_offset=?,last_update_at=? WHERE id=1 AND initialized=1 AND bot_id=? AND next_offset<=?").bind(id+1).bind(at).bind(bot_id).bind(id).execute(database).await?.rows_affected()==1)
+}
+async fn poll_updates(state: &AppState) -> Result<Vec<serde_json::Value>, DeliveryError> {
+    initialize_cursor(state).await?;
+    let bot_id = state
+        .telegram
+        .bot_id
+        .lock()
+        .await
+        .ok_or_else(DeliveryError::retry)?;
+    let cursor:UpdateCursor=sqlx::query_as("SELECT next_offset,initialized,bot_id,last_update_at FROM telegram_update_cursor WHERE id=1").fetch_one(&state.database).await.map_err(|_|DeliveryError::retry())?;
+    let updates=state.telegram.call(&state.database,"getUpdates",serde_json::json!({"offset":cursor.next_offset,"limit":20,"timeout":0,"allowed_updates":["message","callback_query"]})).await?;
+    let rows = updates
+        .as_array()
+        .filter(|r| r.len() <= 20)
+        .ok_or_else(DeliveryError::retry)?;
+    let mut accepted = Vec::new();
+    for update in rows {
+        let id = update
+            .get("update_id")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(DeliveryError::retry)?;
+        if !checkpoint_update(&state.database, bot_id, id, now())
+            .await
+            .map_err(|_| DeliveryError::retry())?
+        {
+            continue;
+        }
+        // Checkpoint precedes pairing, API operations, replies and callback ACKs.
+        let mut pairing = state.telegram.pairing.lock().await;
+        if let Some(challenge) = pairing.as_mut()
+            && challenge.recipient.is_none()
+            && challenge.expires_at >= now()
+            && id >= challenge.offset
+            && let Some(recipient) = match_recipient(update, challenge, now())
+        {
+            challenge.recipient = Some(recipient);
+        }
+        accepted.push(update.clone());
+    }
+    Ok(accepted)
 }
 
 #[cfg(test)]

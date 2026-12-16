@@ -6,7 +6,7 @@ import vm from "node:vm";
 const source = readFileSync(new URL("../static/api-access.js", import.meta.url), "utf8");
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const entry = overrides => ({ id: "fixed-token-id", name: "Monitoring", prefix: "mtapi_public-id", scopes: ["router:read"], created_at: 1700000000, expires_at: 4102444800, last_used_at: null, revoked_at: null, request_count: 0, ...overrides });
-const settings = overrides => ({ tokens: [entry()], scopes: [{ id: "router:read", label: "Read router", description: "Read router inventory." }], base_path: "/api/v1", rate_limit_per_minute: 120, max_active_tokens: 20, max_expires_in_days: 365, ...overrides });
+const settings = overrides => ({ tokens: [entry()], scopes: [{ id: "router:read", label: "Read router", description: "Read router inventory." }], base_path: "/api/v1", rate_limit_per_minute: 300, max_active_tokens: 20, max_expires_in_days: 365, ...overrides });
 const secret = "mtapi_0123456789abcdef0123456789abcdef_" + "b".repeat(64);
 function node(tag = "div") {
   return { tagName: tag.toUpperCase(), textContent: "", dataset: {}, hidden: false, disabled: false, value: "", checked: false, children: [], listeners: new Map(),

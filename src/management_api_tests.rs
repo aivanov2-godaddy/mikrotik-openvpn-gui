@@ -657,6 +657,20 @@ async fn expired_reauthentication_and_nonowner_browser_roles_cannot_administer_t
 }
 
 #[tokio::test]
+async fn token_allows_300_requests_then_rate_limits_the_next_request() {
+    let f = fixture().await;
+    let (token, _) = issue(&f, &["groups:read"]).await;
+    for request in 0..300 {
+        let response = call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None).await;
+        assert_eq!(response.status(), StatusCode::OK, "request {}", request + 1);
+        assert_eq!(json(response).await["rate_limit_per_minute"], 300);
+    }
+    let blocked = call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None).await;
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(blocked.headers().contains_key(header::RETRY_AFTER));
+}
+
+#[tokio::test]
 async fn non_expiring_tokens_report_null_enforce_rates_and_remain_revocable() {
     let f = fixture().await;
     let (token, id) = issue_days(&f, &["groups:read"], 0).await;

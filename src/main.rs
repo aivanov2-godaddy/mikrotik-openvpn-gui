@@ -1719,6 +1719,7 @@ async fn create_vpn_device(
     .await
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
     .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
+    bulk_users::validate_target_header(&headers, &account)?;
     if account.status != "active" {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -2278,6 +2279,7 @@ async fn revoke_vpn_device(
     .await
     .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "vpn_user_unavailable"))?
     .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "vpn_user_not_found"))?;
+    bulk_users::validate_target_header(&headers, &account)?;
     if account.status != "active" {
         return Err(api_error(
             StatusCode::CONFLICT,

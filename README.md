@@ -116,6 +116,9 @@ See [permissions, observation limits and upgrade guidance](docs/features/diagnos
 
 ### Management API
 
+Optional [private Telegram management](docs/features/telegram-management.md)
+provides a menu for one verified numeric Telegram user, using a scoped API token.
+
 Automate supported VPN operations with scoped, expiring owner-issued bearer tokens.
 See the [management API guide](docs/features/management-api.md) and
 [OpenAPI 3.1 schema](static/openapi.json) for endpoints, examples and limits.
