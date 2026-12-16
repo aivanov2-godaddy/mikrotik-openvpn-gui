@@ -1,5 +1,471 @@
 use super::*;
 
+#[test]
+fn read_report_defaults_and_typed_filters_cannot_select_a_write_or_unsupported_period() {
+    for (index, op) in OPERATIONS.iter().enumerate() {
+        let report = ReadReport::new(index);
+        assert_eq!(
+            report.is_ok(),
+            op.method == "GET" && !op.path.contains('{'),
+            "{index}"
+        );
+        if let Ok(report) = report {
+            let form = report.form().unwrap();
+            assert!(form.as_object().unwrap().keys().all(|key| key == "query"));
+            assert!(report.older(0).is_err());
+        }
+    }
+    assert_eq!(
+        ReadReport::new(24).unwrap().form().unwrap(),
+        serde_json::json!({"query":{"days":30}})
+    );
+    assert_eq!(
+        ReadReport::new(25).unwrap().form().unwrap(),
+        serde_json::json!({"query":{"days":7,"limit":25}})
+    );
+    assert_eq!(
+        ReadReport::new(26).unwrap().form().unwrap(),
+        serde_json::json!({"query":{"limit":25}})
+    );
+    assert_eq!(
+        ReadReport::new(21).unwrap().form().unwrap(),
+        serde_json::json!({"query":{"q":"","limit":25}})
+    );
+    assert_eq!(
+        ReadReport::new(27).unwrap().form().unwrap(),
+        serde_json::json!({"query":{}})
+    );
+    assert!(ReadReport::new(24).unwrap().period(1).is_err());
+    assert_eq!(
+        ReadReport::new(25).unwrap().period(1).unwrap().days,
+        Some(1)
+    );
+    let older = ReadReport::new(25)
+        .unwrap()
+        .period(30)
+        .unwrap()
+        .older(88)
+        .unwrap();
+    assert_eq!(
+        older.form().unwrap(),
+        serde_json::json!({"query":{"days":30,"limit":25,"before":88}})
+    );
+    assert_eq!(older.period(7).unwrap().before, None);
+    for bad in [
+        ReadReport {
+            operation: 2,
+            days: None,
+            before: None,
+        },
+        ReadReport {
+            operation: 24,
+            days: Some(1),
+            before: None,
+        },
+        ReadReport {
+            operation: 25,
+            days: Some(7),
+            before: Some(-1),
+        },
+        ReadReport {
+            operation: usize::MAX,
+            days: None,
+            before: None,
+        },
+    ] {
+        assert!(bad.validate().is_err());
+    }
+}
+#[test]
+fn report_buttons_only_keep_real_positive_cursors_and_supported_periods() {
+    let report = ReadReport::new(25).unwrap().period(30).unwrap();
+    let buttons = report_buttons(report, &serde_json::json!({"next_before":88})).unwrap();
+    let older = buttons
+        .iter()
+        .find_map(|(_, a)| {
+            if let Action::ReadReport(r) = a {
+                r.before.map(|_| *r)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    assert_eq!(older.days, Some(30));
+    assert_eq!(older.before, Some(88));
+    for (_, action) in &buttons {
+        if let Action::ReadReport(r) = action {
+            if r.before.is_none() {
+                assert!(matches!(r.days, Some(1 | 7 | 30)))
+            }
+        } else {
+            panic!("non-read report button")
+        }
+    }
+    for invalid in [
+        Value::Null,
+        serde_json::json!({"next_before":0}),
+        serde_json::json!({"next_before":-1}),
+        serde_json::json!({"next_before":"88"}),
+    ] {
+        assert!(
+            report_buttons(report, &invalid)
+                .unwrap()
+                .iter()
+                .all(|(_, a)| matches!(a,Action::ReadReport(r) if r.before.is_none()))
+        );
+    }
+    let usage = report_buttons(ReadReport::new(24).unwrap(), &Value::Null).unwrap();
+    assert_eq!(usage.len(), 2);
+    assert!(
+        usage
+            .iter()
+            .all(|(_, a)| matches!(a,Action::ReadReport(r) if matches!(r.days,Some(7|30))))
+    );
+}
+#[test]
+fn account_picker_parses_real_user_wrappers_filters_accounts_and_pages_without_large_state() {
+    let mut users: Vec<_> = (0..12)
+        .map(|i| serde_json::json!({"username":format!("user{i:02}"),"managed_by_portal":true}))
+        .collect();
+    users.extend([
+        serde_json::json!({"username":"external","managed_by_portal":false}),
+        serde_json::json!({"username":"../bad","managed_by_portal":true}),
+        serde_json::json!({"username":".","managed_by_portal":true}),
+        serde_json::json!({"username":"..","managed_by_portal":true}),
+        serde_json::json!({"username":"user00","managed_by_portal":true}),
+    ]);
+    let value = serde_json::json!({"users":users});
+    let (page, next) = account_page(10, None, &value).unwrap();
+    assert_eq!(page.len(), 8);
+    assert_eq!(page[0], "user00");
+    assert_eq!(next.as_deref(), Some("user07"));
+    let (page, next) = account_page(10, next.as_deref(), &value).unwrap();
+    assert_eq!(page, vec!["user08", "user09", "user10", "user11"]);
+    assert!(next.is_none());
+    assert!(account_page(10, None, &serde_json::json!([])).is_err());
+    let notes =
+        serde_json::json!({"users":[{"username":"Bob","account_id":"bound"}],"next_after":"Bob"});
+    let (page, next) = account_page(22, Some("alice"), &notes).unwrap();
+    assert_eq!(page, vec!["Bob"]);
+    assert_eq!(next.as_deref(), Some("Bob"));
+    for index in [2, 5, 12, 23, usize::MAX] {
+        assert!(validate_account_read(index, Some("alice")).is_err());
+    }
+    for name in [".", "..", "a/b", "a?x=1", ""] {
+        assert!(validate_account_read(10, Some(name)).is_err());
+    }
+}
+async fn seed_read_account(state: &AppState, index: usize, name: &str) {
+    sqlx::query("INSERT INTO vpn_account(username,email,password_hash,routeros_id,account_id) VALUES(?,?,'hash',?,?)").bind(name).bind(format!("read{index}@example.test")).bind(format!("*{}",index+100)).bind(format!("read-account-{index}")).execute(&state.database).await.unwrap();
+}
+#[tokio::test]
+async fn all_information_operations_open_without_reply_forms_and_csv_exports_directly() {
+    let permissions = [
+        "users:read",
+        "devices:read",
+        "policies:read",
+        "groups:read",
+        "stats:read",
+        "history:read",
+        "history:export",
+        "health:read",
+        "router:setup:read",
+        "telegram:read",
+    ];
+    let state = fixture(&permissions).await;
+    let manager = manager();
+    let scopes = permissions
+        .iter()
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>();
+    for (index, op) in OPERATIONS
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| op.method == "GET")
+    {
+        manager.clear_flow().await;
+        manager
+            .begin_operation(&state, index, &scopes)
+            .await
+            .unwrap();
+        assert!(
+            manager.prompt.lock().await.is_none(),
+            "{} unexpectedly asked for input",
+            op.label
+        );
+        assert!(manager.create_flow.lock().await.is_none());
+        assert!(
+            manager
+                .controls
+                .lock()
+                .await
+                .values()
+                .all(|control| !matches!(control.action, Action::Confirm(_)))
+        );
+    }
+    let observed = calls(&state).await;
+    for (_, body) in observed
+        .iter()
+        .filter(|(method, _)| *method == "sendMessage")
+    {
+        let text = body["text"].as_str().unwrap();
+        assert!(!text.contains("Reply to this message"));
+        assert!(!text.contains("JSON envelope"));
+    }
+    assert!(
+        observed
+            .iter()
+            .any(|(method, body)| *method == "sendDocument"
+                && body["name"] == "portal-history.csv"
+                && body["protect_content"] == true)
+    );
+    let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM vpn_account")
+        .fetch_one(&state.database)
+        .await
+        .unwrap();
+    assert_eq!(accounts, 0);
+}
+#[tokio::test]
+async fn direct_usage_and_connection_callbacks_read_fresh_data_with_periods_and_single_use() {
+    let state = fixture(&["stats:read"]).await;
+    let manager = manager();
+    let scopes = vec!["stats:read".into()];
+    manager.begin_operation(&state, 24, &scopes).await.unwrap();
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        let (n, c) = controls
+            .iter()
+            .find(|(_, c)| matches!(c.action,Action::ReadReport(r) if r.days==Some(7)))
+            .unwrap();
+        (n.clone(), c.message_id)
+    };
+    let count = request_count(&state).await;
+    let mut foreign = callback(&nonce, id);
+    foreign["callback_query"]["from"]["id"] = serde_json::json!(OWNER + 1);
+    manager.handle(&state, &foreign, BOT).await;
+    assert_eq!(request_count(&state).await, count);
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert_eq!(request_count(&state).await, count + 2);
+    assert!(
+        calls(&state).await.last().unwrap().1["text"]
+            .as_str()
+            .unwrap()
+            .contains("Requested period: 7 days")
+    );
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert_eq!(request_count(&state).await, count + 2);
+    let report = ReadReport::new(25)
+        .unwrap()
+        .period(30)
+        .unwrap()
+        .older(100)
+        .unwrap();
+    let prepared = manager
+        .prepare(&state, 25, report.form().unwrap(), &scopes)
+        .await
+        .unwrap();
+    assert!(prepared.path.contains("before=100"));
+    assert!(prepared.path.contains("days=30"));
+    assert!(prepared.path.contains("limit=25"));
+    manager
+        .present_read(
+            &state,
+            prepared,
+            api_reply(serde_json::json!({"observations":[],"next_before":88})),
+            Some(report),
+        )
+        .await
+        .unwrap();
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        let (n, c) = controls
+            .iter()
+            .find(|(_, c)| matches!(c.action,Action::ReadReport(r) if r.before==Some(88)))
+            .unwrap();
+        (n.clone(), c.message_id)
+    };
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert!(
+        calls(&state).await.last().unwrap().1["text"]
+            .as_str()
+            .unwrap()
+            .contains("Requested period: 30 days. Older returned page.")
+    );
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        let (n, c) = controls
+            .iter()
+            .find(|(_, c)| matches!(c.action,Action::ReadReport(r) if r.days==Some(1)))
+            .unwrap();
+        (n.clone(), c.message_id)
+    };
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert!(
+        calls(&state).await.last().unwrap().1["text"]
+            .as_str()
+            .unwrap()
+            .contains("Requested period: 1 day. Latest returned page.")
+    );
+}
+#[tokio::test]
+async fn read_controls_reject_revocation_expiry_bad_indices_and_scope_loss_without_business_writes()
+{
+    let state = fixture(&["stats:read"]).await;
+    let manager = manager();
+    let scopes = vec!["stats:read".into()];
+    for bad in [
+        ReadReport {
+            operation: 2,
+            days: None,
+            before: None,
+        },
+        ReadReport {
+            operation: 25,
+            days: Some(7),
+            before: Some(0),
+        },
+    ] {
+        assert!(manager.read_report(&state, bad, &scopes).await.is_err());
+    }
+    assert!(
+        manager
+            .read_account(&state, 5, "alice", &scopes)
+            .await
+            .is_err()
+    );
+    assert_eq!(request_count(&state).await, 0);
+    manager.begin_operation(&state, 24, &scopes).await.unwrap();
+    let (nonce, id) = {
+        let mut controls = manager.controls.lock().await;
+        let (n, c) = controls
+            .iter_mut()
+            .find(|(_, c)| matches!(c.action, Action::ReadReport(_)))
+            .unwrap();
+        c.expires = now() - 1;
+        (n.clone(), c.message_id)
+    };
+    let before = request_count(&state).await;
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert_eq!(request_count(&state).await, before);
+    manager.clear_flow().await;
+    manager.begin_operation(&state, 24, &scopes).await.unwrap();
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        let (n, c) = controls
+            .iter()
+            .find(|(_, c)| matches!(c.action, Action::ReadReport(_)))
+            .unwrap();
+        (n.clone(), c.message_id)
+    };
+    sqlx::query("UPDATE management_api_token SET revoked_at=1")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    let before = request_count(&state).await;
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert_eq!(request_count(&state).await, before);
+    assert!(
+        manager
+            .controls
+            .lock()
+            .await
+            .values()
+            .all(|c| matches!(c.action, Action::Home))
+    );
+}
+#[tokio::test]
+async fn notes_account_picker_uses_real_nocase_pages_and_never_chooses_the_first_account() {
+    let state = fixture(&["groups:read"]).await;
+    let manager = manager();
+    let scopes = vec!["groups:read".into()];
+    for (index, name) in [
+        "a00", "a01", "a02", "a03", "a04", "a05", "a06", "alice", "Bob", "carol",
+    ]
+    .iter()
+    .enumerate()
+    {
+        seed_read_account(&state, index, name).await;
+    }
+    manager.begin_operation(&state, 22, &scopes).await.unwrap();
+    assert!(manager.prompt.lock().await.is_none());
+    assert_eq!(request_count(&state).await, 1);
+    let output = calls(&state).await.last().unwrap().1.to_string();
+    assert!(output.contains("Nothing is selected automatically"));
+    assert!(!output.contains("Notes:"));
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        assert!(controls.len() <= 12);
+        let(n,c)=controls.iter().find(|(_,c)|matches!(&c.action,Action::PickAccount{operation:22,after:Some(a)} if a=="alice")).unwrap();
+        (n.clone(), c.message_id)
+    };
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        let(n,c)=controls.iter().find(|(_,c)|matches!(&c.action,Action::ReadAccount{operation:22,username} if username=="Bob")).unwrap();
+        (n.clone(), c.message_id)
+    };
+    assert!(
+        !calls(&state)
+            .await
+            .last()
+            .unwrap()
+            .1
+            .to_string()
+            .contains("Notes:")
+    );
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    let text = calls(&state).await.last().unwrap().1["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(text.contains("User: Bob"));
+    assert!(text.contains("Notes: No notes"));
+    assert!(manager.prompt.lock().await.is_none());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM vpn_account")
+        .fetch_one(&state.database)
+        .await
+        .unwrap();
+    assert_eq!(count, 10);
+}
+#[tokio::test]
+async fn device_picker_explains_dependent_permission_and_empty_notes_remain_button_only() {
+    let state = fixture(&["devices:read"]).await;
+    let manager = manager();
+    manager
+        .begin_operation(&state, 10, &["devices:read".into()])
+        .await
+        .unwrap();
+    assert_eq!(request_count(&state).await, 0);
+    assert!(manager.prompt.lock().await.is_none());
+    let output = calls(&state).await.last().unwrap().1.to_string();
+    assert!(output.contains("also needs users:read"));
+    assert!(output.contains("No account was selected"));
+    let state = fixture(&["groups:read"]).await;
+    let manager = self::manager();
+    manager
+        .begin_operation(&state, 22, &["groups:read".into()])
+        .await
+        .unwrap();
+    assert!(manager.prompt.lock().await.is_none());
+    assert!(
+        calls(&state)
+            .await
+            .last()
+            .unwrap()
+            .1
+            .to_string()
+            .contains("No eligible accounts")
+    );
+    assert!(
+        manager
+            .controls
+            .lock()
+            .await
+            .values()
+            .all(|c| !matches!(c.action, Action::ReadAccount { .. }))
+    );
+}
+
 async fn field_reply(manager: &Manager, text: &str) -> Value {
     let id = manager.prompt.lock().await.as_ref().unwrap().message_id;
     let mut update = message(text);
@@ -326,7 +792,7 @@ async fn large_compact_exports_keep_readable_summary_and_malformed_replies_never
         .present(
             &state,
             prepared(17, "/user-groups", None),
-            api_reply(serde_json::json!({"groups":rows})),
+            api_reply(serde_json::json!({"groups":rows.clone()})),
         )
         .await
         .unwrap();
@@ -346,6 +812,31 @@ async fn large_compact_exports_keep_readable_summary_and_malformed_replies_never
             .count()
             < 4096
     );
+    assert!(!observed.iter().any(|(method, _)| *method == "sendDocument"));
+    assert!(
+        observed[0].1["text"]
+            .as_str()
+            .unwrap()
+            .contains("Open the portal or narrow the report")
+    );
+    assert!(
+        manager
+            .controls
+            .lock()
+            .await
+            .values()
+            .all(|c| !matches!(c.action, Action::FullData { .. }))
+    );
+    // Existing large non-GET result exports remain explicit operation results.
+    manager
+        .present(
+            &state,
+            prepared(18, "/user-groups", None),
+            api_reply(serde_json::json!({"groups":rows})),
+        )
+        .await
+        .unwrap();
+    let observed = calls(&state).await;
     let document = &observed
         .iter()
         .find(|(m, _)| *m == "sendDocument")

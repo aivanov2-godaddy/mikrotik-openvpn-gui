@@ -495,7 +495,14 @@ pub(super) fn result(op: &Operation, value: &Value) -> String {
         });
         return out;
     }
-    if let Some(items) = value.as_array() {
+    let users = if op.method == "GET" && op.path == "/vpn-users" {
+        value
+            .as_array()
+            .or_else(|| value.get("users").and_then(Value::as_array))
+    } else {
+        None
+    };
+    if let Some(items) = users {
         out = format!("👥 VPN users · {} returned", items.len());
         let mut shown = 0;
         for item in items.iter().take(MAX_ROWS) {
@@ -522,6 +529,12 @@ pub(super) fn result(op: &Operation, value: &Value) -> String {
         out.push_str("\n\nDetails unavailable. Open Full data to inspect the returned result.");
         return out;
     };
+    if op.method == "GET"
+        && op.path == "/vpn-users/{username}/devices"
+        && let Some(username) = map.get("username").and_then(Value::as_str)
+    {
+        out.push_str(&format!("\n\nAccount: {}", clean(username, 100)))
+    }
     for key in [
         "days",
         "last_sample_at",

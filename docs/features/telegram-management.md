@@ -56,6 +56,24 @@ observations; it does not claim that sampled history is a live connection list.
 This is a deterministic portal-specific help and navigation feature. It uses no
 external AI service, and ambiguous or negated requests do not start a change.
 
+Information opens directly as a report; it never requires replying with JSON.
+Usage starts with **30 days** and offers **7 / 30 days**, matching the existing
+usage API. Connection history starts with **7 days**, up to **25 observations**
+per page, and offers **1 / 7 / 30 days**. **Older observations** retains the chosen
+period; choosing another period starts at its latest page. Audit history starts
+with up to **25 events** and offers **Older events** when another page exists.
+CSV export opens directly and retains its separate filtered-history export cap.
+The account-metadata report starts with an empty search and up to 25 accounts.
+
+Device information and individual notes open an account picker, not a username
+reply form. Each picker page has at most eight account buttons and does not
+select the first account automatically. Notes uses the metadata API's actual
+pagination. Device selection additionally requires `users:read` to list eligible
+portal-managed accounts; the bot explains this permission if it is missing.
+Names are refreshed on each page. Every selection and report button remains
+one-time, short-lived, bound to its bot message, and checked against the token's
+current permissions. Reading information never invokes a change or confirmation.
+
 **Add user** asks for username, email and password one field at a time using
 Telegram's reply prompt. Reply to that exact prompt. The three input steps expire
 five minutes after starting, and the final one-time review has a separate
@@ -72,8 +90,10 @@ number returned in that response, not an invented global total.
 **Full data** exports the recursively redacted result of the earlier request;
 it does not fetch again. Small exports stay in bounded temporary zeroized memory
 for a one-time, message-bound button with a five-minute expiry and a fresh API
-permission check. Larger results are sent as protected documents within the
-1 MiB export limit; narrow your filters when the limit is exceeded. CSV history
+permission check. Larger information results keep their readable summary and
+direct you to the portal or narrower filters; JSON documents are not sent
+automatically for reads. Larger change results retain the protected document
+path within the 1 MiB export limit. CSV history
 exports preserve the API's filtering, retained-history cap and formula protection.
 Exports may contain private operational metadata. Free-text notes should never
 be used to store passwords or secrets.
@@ -95,7 +115,7 @@ limits. A rejected or uncertain business change is never automatically retried.
 | VPN server setup | Read the configured plan, preview changes, and explicitly confirm an eligible plan before applying it |
 | Telegram alerts | Read rules, change rules for an already paired recipient, or send an explicit test when the token grants the corresponding permissions |
 
-Other complex operations use prompted JSON matching the API schema. Follow the bot's
+Advanced changes use prompted JSON matching the API schema. Follow the bot's
 field instructions; the **Cancel** button abandons the current form. Unsupported device or
 server operations return the same capability/configuration errors as the portal.
 The bot cannot bypass RouterOS lifecycle checks or mint credentials with broader

@@ -12,7 +12,11 @@
   let serial = 0, cursor = null, controller = null, filterKey = "";
   const allowed = () => ["owner", "operator", "viewer"].includes(currentRole);
   const current = (generation, request) => allowed() && portalGeneration === generation && serial === request;
-  const date = value => Number.isSafeInteger(value) ? new Date(value * 1000).toLocaleString() : "Unavailable";
+  const date = value => {
+    if (!Number.isSafeInteger(value) || value <= 0) return "Unavailable";
+    const time = new Date(value * 1000);
+    return Number.isNaN(time.getTime()) ? "Unavailable" : time.toLocaleString();
+  };
   function duration(value) {
     if (!Number.isSafeInteger(value) || value < 0) return "Unavailable";
     const hours = Math.floor(value / 3600), minutes = Math.floor((value % 3600) / 60);
@@ -20,6 +24,7 @@
   }
   function bytes(value) {
     try {
+      if (!(typeof value === "string" && /^[0-9]+$/.test(value)) && !(Number.isSafeInteger(value) && value >= 0)) return "Unavailable";
       const count = BigInt(value);
       if (count < 0n) return "Unavailable";
       const unit = count >= 1000000000000n ? 1000000000000n : 1000000000n;
@@ -31,25 +36,41 @@
     collector_restart: "Collector restarted — end unknown", session_changed: "Session changed — end unknown",
     router_restarted: "Router uptime changed — end unknown", account_unbound: "Account binding changed — end unknown"
   };
-  function field(row, label, value) {
-    const item = document.createElement("p"), title = document.createElement("strong");
-    title.textContent = `${label}: `; item.append(title, document.createTextNode(String(value))); row.append(item);
+  function field(row, label, value, wide = false) {
+    const item = document.createElement("div"), title = document.createElement("dt"), content = document.createElement("dd");
+    item.className = wide ? "connection-fact connection-fact-wide" : "connection-fact";
+    title.textContent = label; content.textContent = String(value); item.append(title, content); row.append(item);
   }
   function render(row, available) {
-    const item = document.createElement("li"), heading = document.createElement("h3");
-    heading.textContent = row.username || "Unknown account"; item.append(heading);
-    const label = row.end_reason ? (reasons[row.end_reason] || "End uncertain") : (available ? "Recently observed" : "Collection stale — current state unknown");
-    field(item, "State", label);
-    field(item, "Source IP", row.source_ip || "Not reported");
-    field(item, "Assigned IP", row.assigned_ip || "Not reported");
-    field(item, "First seen", date(row.first_seen_at));
-    field(item, "Last seen", date(row.last_seen_at));
-    if (row.ended_observed_at != null) field(item, "End observation", date(row.ended_observed_at));
-    field(item, "Estimated connection start", date(row.estimated_started_at));
-    field(item, "VPN session uptime at last observation", duration(row.router_reported_uptime_seconds));
-    field(item, "Observed span", duration(row.last_seen_at - row.first_seen_at));
-    field(item, "Observed upload / download", row.measured_intervals > 0 ? `${bytes(row.upload_bytes)} / ${bytes(row.download_bytes)}` : "No measured intervals");
-    field(item, "Traffic coverage", `${row.measured_intervals || 0} measured intervals; ${row.excluded_intervals || 0} excluded or baseline intervals. Not full session totals.`);
+    row = row && typeof row === "object" && !Array.isArray(row) ? row : {};
+    const item = document.createElement("li"), header = document.createElement("div"), heading = document.createElement("h3"), badge = document.createElement("span");
+    item.className = "connection-card"; header.className = "connection-card-heading";
+    heading.className = "connection-account"; heading.textContent = typeof row.username === "string" && row.username ? row.username : "Unknown account";
+    const label = row.end_reason ? (typeof row.end_reason === "string" && Object.hasOwn(reasons, row.end_reason) ? reasons[row.end_reason] : "End uncertain") : (row.ended_observed_at != null ? "End observed — reason unavailable" : (available ? "Recently observed" : "Collection stale — current state unknown"));
+    badge.className = "connection-state-badge"; badge.textContent = label;
+    badge.dataset.state = row.end_reason === "not_observed" ? "ended" : (row.end_reason || row.ended_observed_at != null || !available ? "uncertain" : "observed");
+    header.append(heading, badge); item.append(header);
+    const facts = document.createElement("dl"); facts.className = "connection-facts";
+    const reported = value => typeof value === "string" && value ? value : "Not reported";
+    field(facts, "Source IP", reported(row.source_ip));
+    field(facts, "Assigned IP", reported(row.assigned_ip));
+    field(facts, "Last seen", date(row.last_seen_at));
+    field(facts, "Uptime at last observation (router estimate)", duration(row.router_reported_uptime_seconds));
+    const measured = Number.isSafeInteger(row.measured_intervals) && row.measured_intervals >= 0;
+    field(facts, "Observed upload / download", measured ? (row.measured_intervals > 0 ? `${bytes(row.upload_bytes)} / ${bytes(row.download_bytes)}` : "No measured intervals") : "Measurement unavailable", true);
+    item.append(facts);
+    const detail = document.createElement("details"), summary = document.createElement("summary"), timing = document.createElement("dl"), note = document.createElement("p");
+    detail.className = "connection-details"; summary.textContent = "Timing and traffic details"; timing.className = "connection-facts connection-timing";
+    field(timing, "First seen", date(row.first_seen_at));
+    field(timing, "Estimated connection start", date(row.estimated_started_at));
+    if (row.ended_observed_at != null) field(timing, "End observation", date(row.ended_observed_at));
+    const span = Number.isSafeInteger(row.first_seen_at) && row.first_seen_at > 0 && Number.isSafeInteger(row.last_seen_at) && row.last_seen_at >= row.first_seen_at ? row.last_seen_at - row.first_seen_at : null;
+    field(timing, "Observed span", duration(span));
+    const count = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : "Unavailable";
+    field(timing, "Measured intervals", count(row.measured_intervals));
+    field(timing, "Excluded or baseline intervals", count(row.excluded_intervals));
+    note.className = "connection-detail-note"; note.textContent = "Not full session totals. First / last seen and an end observation are sampled observations, not exact connect / disconnect times. Gaps and ambiguous counters are excluded. Times use your device's local time.";
+    detail.append(summary, timing, note); item.append(detail);
     return item;
   }
   function queryKey() { return JSON.stringify([days.value, username.value.trim(), state.value]); }
@@ -72,11 +93,12 @@
       if (!current(generation, request) || key !== queryKey()) return;
       if (!response.ok) throw new Error(body.error || "connection_history_unavailable");
       const rows = Array.isArray(body.observations) ? body.observations : [];
-      for (const row of rows.slice(0, Math.max(0, 500 - list.children.length))) list.append(render(row, body.collection_available === true));
+      const available = body.collection_available === true;
+      for (const row of rows.slice(0, Math.max(0, 500 - list.children.length))) list.append(render(row, available));
       cursor = Number.isSafeInteger(body.next_before) && body.next_before > 0 ? body.next_before : null;
-      more.hidden = !cursor || list.children.length >= 500; coverage.textContent = body.coverage_note || "";
-      status.textContent = `${list.children.length ? "Connection observations loaded." : "No matching connection observations yet."} Last successful sample: ${date(body.last_sample_at)}.${body.collection_available ? "" : " Collection unavailable or stale; current connection state is unknown."}${list.children.length >= 500 ? " Showing at most 500 observations; narrow the filters to see a smaller set." : ""}`;
-      status.dataset.state = body.collection_available ? "info" : "warning";
+      more.hidden = !cursor || list.children.length >= 500; coverage.textContent = typeof body.coverage_note === "string" && body.coverage_note ? body.coverage_note : "Coverage details are unavailable.";
+      status.textContent = `${list.children.length ? "Connection observations loaded." : "No matching connection observations yet."} Last successful sample: ${date(body.last_sample_at)}.${available ? "" : " Collection unavailable or stale; current connection state is unknown."}${list.children.length >= 500 ? " Showing at most 500 observations; narrow the filters to see a smaller set." : ""}`;
+      status.dataset.state = available ? "info" : "warning";
     } catch (error) {
       if (!current(generation, request) || error.name === "AbortError") return;
       cursor = null; more.hidden = true;
