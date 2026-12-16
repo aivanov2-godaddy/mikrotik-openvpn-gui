@@ -5,6 +5,9 @@ const BOT: i64 = 9001;
 fn token() -> String {
     format!("mtapi_{}_{}", "a".repeat(32), "b".repeat(64))
 }
+fn fresh_nonce() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
 fn manager() -> Manager {
     Manager::new(OWNER, Zeroizing::new(token()))
 }
@@ -135,7 +138,8 @@ fn numeric_identity_private_sender_and_message_context_are_strict() {
 
 #[test]
 fn callback_requires_accessible_original_bot_message_private_owner_and_fresh_date() {
-    let good = callback("nonce", 75);
+    let callback_nonce = fresh_nonce();
+    let good = callback(&callback_nonce, 75);
     assert!(authorized_input(&good, OWNER, BOT, now()).is_some());
     for (pointer, value) in [
         ("/callback_query/from/id", serde_json::json!(102)),
@@ -165,9 +169,10 @@ fn callback_requires_accessible_original_bot_message_private_owner_and_fresh_dat
 
 #[tokio::test]
 async fn unauthorized_updates_only_ack_callbacks_and_never_authenticate_api_or_send_menus() {
+    let callback_nonce = fresh_nonce();
     let state = fixture(&["groups:read"]).await;
     let manager = manager();
-    let mut bad = callback("nonce", 75);
+    let mut bad = callback(&callback_nonce, 75);
     bad["callback_query"]["from"]["id"] = serde_json::json!(999);
     manager.handle(&state, &bad, BOT).await;
     let mut bad = message("/menu");
@@ -229,11 +234,12 @@ async fn menu_filters_current_api_scopes_and_real_api_rejects_revocation_expiry_
 
 #[tokio::test]
 async fn nonce_is_bound_single_use_and_consumed_before_write_or_send_failure() {
+    let callback_nonce = fresh_nonce();
     let state = fixture(&["groups:write"]).await;
     let manager = manager();
     control(
         &manager,
-        "nonce",
+        &callback_nonce,
         Action::Confirm(prepared(
             18,
             "/user-groups",
@@ -241,8 +247,10 @@ async fn nonce_is_bound_single_use_and_consumed_before_write_or_send_failure() {
         )),
     )
     .await;
-    manager.handle(&state, &callback("nonce", 76), BOT).await;
-    assert!(manager.controls.lock().await.contains_key("nonce"));
+    manager
+        .handle(&state, &callback(&callback_nonce, 76), BOT)
+        .await;
+    assert!(manager.controls.lock().await.contains_key(&callback_nonce));
     assert_eq!(request_count(&state).await, 0);
     state
         .telegram
@@ -252,9 +260,13 @@ async fn nonce_is_bound_single_use_and_consumed_before_write_or_send_failure() {
         .as_mut()
         .unwrap()
         .fail_send = true;
-    manager.handle(&state, &callback("nonce", 75), BOT).await;
-    assert!(!manager.controls.lock().await.contains_key("nonce"));
-    manager.handle(&state, &callback("nonce", 75), BOT).await;
+    manager
+        .handle(&state, &callback(&callback_nonce, 75), BOT)
+        .await;
+    assert!(!manager.controls.lock().await.contains_key(&callback_nonce));
+    manager
+        .handle(&state, &callback(&callback_nonce, 75), BOT)
+        .await;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM vpn_user_group")
         .fetch_one(&state.database)
         .await
@@ -266,14 +278,17 @@ async fn nonce_is_bound_single_use_and_consumed_before_write_or_send_failure() {
 
 #[tokio::test]
 async fn expired_restart_and_cancelled_controls_cannot_dispatch() {
+    let callback_nonce_1 = fresh_nonce();
+    let callback_nonce_2 = fresh_nonce();
+    let callback_nonce_3 = fresh_nonce();
     let state = fixture(&["groups:write"]).await;
     let manager = manager();
-    control(&manager, "expired", Action::Operation(18)).await;
+    control(&manager, &callback_nonce_1, Action::Operation(18)).await;
     manager
         .controls
         .lock()
         .await
-        .get_mut("expired")
+        .get_mut(&callback_nonce_1)
         .unwrap()
         .expires = now() - 1;
     manager.prompt.lock().await.replace(Prompt {
@@ -284,14 +299,16 @@ async fn expired_restart_and_cancelled_controls_cannot_dispatch() {
     manager.expire().await;
     assert!(manager.prompt.lock().await.is_none());
     assert!(manager.controls.lock().await.is_empty());
-    manager.handle(&state, &callback("expired", 75), BOT).await;
+    manager
+        .handle(&state, &callback(&callback_nonce_1, 75), BOT)
+        .await;
     Manager::new(OWNER, Zeroizing::new(token()))
-        .handle(&state, &callback("expired", 75), BOT)
+        .handle(&state, &callback(&callback_nonce_1, 75), BOT)
         .await;
     assert_eq!(request_count(&state).await, 0);
     control(
         &manager,
-        "pending",
+        &callback_nonce_3,
         Action::Confirm(prepared(
             18,
             "/user-groups",
@@ -299,28 +316,42 @@ async fn expired_restart_and_cancelled_controls_cannot_dispatch() {
         )),
     )
     .await;
-    control(&manager, "cancel", Action::Cancel).await;
-    manager.handle(&state, &callback("cancel", 75), BOT).await;
-    assert!(!manager.controls.lock().await.contains_key("pending"));
+    control(&manager, &callback_nonce_2, Action::Cancel).await;
+    manager
+        .handle(&state, &callback(&callback_nonce_2, 75), BOT)
+        .await;
+    assert!(
+        !manager
+            .controls
+            .lock()
+            .await
+            .contains_key(&callback_nonce_3)
+    );
 }
 
 #[tokio::test]
 async fn failed_or_revoked_mutations_are_not_retried_or_resurrected() {
+    let callback_nonce_1 = fresh_nonce();
+    let callback_nonce_2 = fresh_nonce();
     let state = fixture(&["users:write"]).await;
     let manager = manager();
     control(
         &manager,
-        "nonce",
+        &callback_nonce_1,
         Action::Confirm(prepared(5, "/vpn-users/missing", None)),
     )
     .await;
-    manager.handle(&state, &callback("nonce", 75), BOT).await;
-    manager.handle(&state, &callback("nonce", 75), BOT).await;
+    manager
+        .handle(&state, &callback(&callback_nonce_1, 75), BOT)
+        .await;
+    manager
+        .handle(&state, &callback(&callback_nonce_1, 75), BOT)
+        .await;
     let writes:i64=sqlx::query_scalar("SELECT count(*) FROM portal_audit_event WHERE action='api_request' AND metadata='DELETE /vpn-users/{username}'").fetch_one(&state.database).await.unwrap();
     assert_eq!(writes, 1);
     control(
         &manager,
-        "revoke",
+        &callback_nonce_2,
         Action::Confirm(prepared(5, "/vpn-users/missing", None)),
     )
     .await;
@@ -328,8 +359,16 @@ async fn failed_or_revoked_mutations_are_not_retried_or_resurrected() {
         .execute(&state.database)
         .await
         .unwrap();
-    manager.handle(&state, &callback("revoke", 75), BOT).await;
-    assert!(!manager.controls.lock().await.contains_key("revoke"));
+    manager
+        .handle(&state, &callback(&callback_nonce_2, 75), BOT)
+        .await;
+    assert!(
+        !manager
+            .controls
+            .lock()
+            .await
+            .contains_key(&callback_nonce_2)
+    );
     assert!(
         calls(&state)
             .await
@@ -379,6 +418,7 @@ async fn forms_bind_immutable_account_and_revision_and_password_preview_never_ec
 
 #[tokio::test]
 async fn password_input_is_deleted_before_preview_and_wrong_reply_target_cannot_supply_it() {
+    let callback_nonce = fresh_nonce();
     let state = fixture(&["users:password", "groups:read"]).await;
     let manager = manager();
     sqlx::query("INSERT INTO vpn_account(username,email,password_hash,routeros_id,account_id) VALUES('fixture','user@example.test','hash','*1','immutable-account')").execute(&state.database).await.unwrap();
@@ -388,7 +428,8 @@ async fn password_input_is_deleted_before_preview_and_wrong_reply_target_cannot_
         operation: 9,
     });
     let mut form = message("fixture\nprivate-password-not-echoed");
-    form["message"]["reply_to_message"] = callback("x", 76)["callback_query"]["message"].clone();
+    form["message"]["reply_to_message"] =
+        callback(&callback_nonce, 76)["callback_query"]["message"].clone();
     manager.handle(&state, &form, BOT).await;
     assert_eq!(request_count(&state).await, 0);
     form["message"]["reply_to_message"]["message_id"] = serde_json::json!(75);
@@ -405,6 +446,7 @@ async fn password_input_is_deleted_before_preview_and_wrong_reply_target_cannot_
 
 #[tokio::test]
 async fn durable_checkpoint_rejects_replay_and_survives_restart_without_commands_in_database() {
+    let callback_nonce = fresh_nonce();
     let state = fixture(&["groups:read"]).await;
     let initial: (i64, i64, i64, i64, i64) = sqlx::query_as("SELECT * FROM telegram_update_cursor")
         .fetch_one(&state.database)
@@ -439,7 +481,7 @@ async fn durable_checkpoint_rejects_replay_and_survives_restart_without_commands
     assert_eq!(persisted, 11);
     let fresh_manager = manager();
     fresh_manager
-        .handle(&state, &callback("prior-process-nonce", 75), BOT)
+        .handle(&state, &callback(&callback_nonce, 75), BOT)
         .await;
     assert_eq!(request_count(&state).await, 0);
 }
@@ -658,12 +700,15 @@ async fn menus_hide_writes_without_immutable_target_or_revision_read_permissions
 
 #[tokio::test]
 async fn backpressure_cancels_pending_actions_and_still_attempts_private_form_deletion() {
+    let callback_nonce_1 = fresh_nonce();
+    let callback_nonce_2 = fresh_nonce();
+    let callback_nonce_3 = fresh_nonce();
     let state = fixture(&["users:password", "groups:read"]).await;
     let manager = manager();
     *manager.admission.lock().await = (now(), 30);
     control(
         &manager,
-        "pending",
+        &callback_nonce_3,
         Action::Confirm(prepared(
             9,
             "/vpn-users/fixture/password",
@@ -677,7 +722,8 @@ async fn backpressure_cancels_pending_actions_and_still_attempts_private_form_de
         operation: 9,
     });
     let mut form = message("fixture\nprivate-form-secret");
-    form["message"]["reply_to_message"] = callback("x", 75)["callback_query"]["message"].clone();
+    form["message"]["reply_to_message"] =
+        callback(&callback_nonce_1, 75)["callback_query"]["message"].clone();
     manager.handle(&state, &form, BOT).await;
     assert!(manager.controls.lock().await.is_empty());
     assert!(manager.prompt.lock().await.is_none());
@@ -686,8 +732,10 @@ async fn backpressure_cancels_pending_actions_and_still_attempts_private_form_de
     assert_eq!(observed.len(), 1);
     assert_eq!(observed[0].0, "deleteMessage");
     assert!(!serde_json::to_string(&observed).unwrap().contains("secret"));
-    control(&manager, "cancel", Action::Cancel).await;
-    manager.handle(&state, &callback("cancel", 75), BOT).await;
+    control(&manager, &callback_nonce_2, Action::Cancel).await;
+    manager
+        .handle(&state, &callback(&callback_nonce_2, 75), BOT)
+        .await;
     assert!(manager.controls.lock().await.is_empty());
     assert_eq!(request_count(&state).await, 0);
 }
