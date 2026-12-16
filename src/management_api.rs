@@ -140,7 +140,7 @@ struct TokenEntry {
     #[sqlx(skip)]
     scopes: Vec<String>,
     created_at: i64,
-    expires_at: i64,
+    expires_at: Option<i64>,
     last_used_at: Option<i64>,
     revoked_at: Option<i64>,
     request_count: i64,
@@ -222,12 +222,12 @@ pub(super) fn owner_routes() -> Router<AppState> {
         .route("/api/owner/api-tokens/{id}", delete(revoke_token))
 }
 async fn entries(database: &SqlitePool) -> ApiResult<Vec<TokenEntry>> {
-    sqlx::query_as::<_,TokenEntry>("SELECT id,name,prefix,scopes_json,created_at,expires_at,last_used_at,revoked_at,request_count FROM management_api_token ORDER BY created_at DESC,id DESC LIMIT 100")
+    sqlx::query_as::<_,TokenEntry>("SELECT id,name,prefix,scopes_json,created_at,NULLIF(expires_at,0) AS expires_at,last_used_at,revoked_at,request_count FROM management_api_token ORDER BY created_at DESC,id DESC LIMIT 100")
   .fetch_all(database).await.map_err(|_|unavailable())?.into_iter().map(|row|row.decode().map_err(|_|unavailable())).collect()
 }
 async fn entry(database: &SqlitePool, id: &str) -> ApiResult<TokenEntry> {
     sqlx::query_as::<_, TokenEntry>(
-        "SELECT id,name,prefix,scopes_json,created_at,expires_at,last_used_at,revoked_at,request_count FROM management_api_token WHERE id=?"
+        "SELECT id,name,prefix,scopes_json,created_at,NULLIF(expires_at,0) AS expires_at,last_used_at,revoked_at,request_count FROM management_api_token WHERE id=?"
     )
     .bind(id)
     .fetch_optional(database)
@@ -283,7 +283,7 @@ async fn create_token(
     }
     validate_scopes(&request.scopes)
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, "api_token_scopes_invalid"))?;
-    if !(1..=MAX_DAYS).contains(&request.expires_in_days) {
+    if !(0..=MAX_DAYS).contains(&request.expires_in_days) {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
             "api_token_expiry_invalid",
@@ -292,6 +292,9 @@ async fn create_token(
     let _operation = state.api_access.operation.lock().await;
     owner_mutation(&state, &session, &headers).await?;
     let at = now();
+    // Zero is the explicit non-expiring sentinel in the existing NOT NULL
+    // column. Public metadata uses null; finite timestamps remain unchanged.
+    let expires_at = (request.expires_in_days != 0).then_some(at + request.expires_in_days * 86400);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let prefix = format!("mtapi_{}", &id[..12]);
     let mut random = Zeroizing::new([0u8; 32]);
@@ -304,7 +307,7 @@ async fn create_token(
     }
     let mut tx = state.database.begin().await.map_err(|_| unavailable())?;
     let active: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM management_api_token WHERE revoked_at IS NULL AND expires_at>?",
+        "SELECT count(*) FROM management_api_token WHERE revoked_at IS NULL AND (expires_at=0 OR expires_at>?)",
     )
     .bind(at)
     .fetch_one(&mut *tx)
@@ -318,9 +321,9 @@ async fn create_token(
         .await
         .map_err(|_| unavailable())?;
     let remove = (count - (RETAINED_LIMIT - 1)).max(0);
-    sqlx::query("DELETE FROM management_api_token WHERE id IN (SELECT id FROM management_api_token WHERE revoked_at IS NOT NULL OR expires_at<=? ORDER BY created_at,id LIMIT ?)").bind(at).bind(remove).execute(&mut *tx).await.map_err(|_|unavailable())?;
+    sqlx::query("DELETE FROM management_api_token WHERE id IN (SELECT id FROM management_api_token WHERE revoked_at IS NOT NULL OR (expires_at!=0 AND expires_at<=?) ORDER BY created_at,id LIMIT ?)").bind(at).bind(remove).execute(&mut *tx).await.map_err(|_|unavailable())?;
     sqlx::query("INSERT INTO management_api_token(id,name,prefix,token_hash,scopes_json,created_at,expires_at) VALUES(?,?,?,?,?,?,?)")
-  .bind(&id).bind(name).bind(&prefix).bind(hash(&token)).bind(serde_json::to_string(&request.scopes).map_err(|_|unavailable())?).bind(at).bind(at+request.expires_in_days*86400).execute(&mut *tx).await.map_err(|_|unavailable())?;
+  .bind(&id).bind(name).bind(&prefix).bind(hash(&token)).bind(serde_json::to_string(&request.scopes).map_err(|_|unavailable())?).bind(at).bind(expires_at.unwrap_or(0)).execute(&mut *tx).await.map_err(|_|unavailable())?;
     token_audit(&mut tx, &session, "create_api_token", &id).await?;
     tx.commit().await.map_err(|_| unavailable())?;
     Ok((
@@ -336,7 +339,7 @@ async fn create_token(
                 raw_scopes: String::new(),
                 scopes: request.scopes,
                 created_at: at,
-                expires_at: at + request.expires_in_days * 86400,
+                expires_at,
                 last_used_at: None,
                 revoked_at: None,
                 request_count: 0,
@@ -656,13 +659,15 @@ async fn authenticate(state: &AppState, id: &str, token: &str) -> ApiResult<Toke
         return Err(invalid());
     }
     let credential = credential.ok_or_else(invalid)?;
-    if credential.revoked_at.is_some() || credential.expires_at <= at {
+    if credential.revoked_at.is_some()
+        || (credential.expires_at != 0 && credential.expires_at <= at)
+    {
         return Err(invalid());
     }
     if credential.rate_window_started_at > at - 60 && credential.rate_window_count >= TOKEN_RATE {
         return Err(api_error(StatusCode::TOO_MANY_REQUESTS, "api_rate_limited"));
     }
-    let changed=sqlx::query("UPDATE management_api_token SET last_used_at=?,request_count=CASE WHEN request_count<9223372036854775807 THEN request_count+1 ELSE request_count END,rate_window_count=CASE WHEN rate_window_started_at<=?-60 THEN 1 ELSE rate_window_count+1 END,rate_window_started_at=CASE WHEN rate_window_started_at<=?-60 THEN ? ELSE rate_window_started_at END WHERE id=? AND revoked_at IS NULL AND expires_at>? AND (rate_window_started_at<=?-60 OR rate_window_count<?)")
+    let changed=sqlx::query("UPDATE management_api_token SET last_used_at=?,request_count=CASE WHEN request_count<9223372036854775807 THEN request_count+1 ELSE request_count END,rate_window_count=CASE WHEN rate_window_started_at<=?-60 THEN 1 ELSE rate_window_count+1 END,rate_window_started_at=CASE WHEN rate_window_started_at<=?-60 THEN ? ELSE rate_window_started_at END WHERE id=? AND revoked_at IS NULL AND (expires_at=0 OR expires_at>?) AND (rate_window_started_at<=?-60 OR rate_window_count<?)")
   .bind(at).bind(at).bind(at).bind(at).bind(id).bind(at).bind(at).bind(TOKEN_RATE).execute(&state.database).await.map_err(|_|unavailable())?.rows_affected();
     if changed != 1 {
         return Err(invalid());

@@ -12,7 +12,7 @@
     credentials_invalid: "The owner password was not accepted.",
     api_token_invalid: "Check the token name, expiry and selected permissions.",
     api_token_name_invalid: "Enter a token name between 1 and 64 characters without control characters.",
-    api_token_expiry_invalid: "Choose an expiry between 1 and 365 days.",
+    api_token_expiry_invalid: "Choose No Expire or an expiry between 1 and 365 days.",
     api_token_scopes_invalid: "Choose at least one of the available permissions.",
     api_token_limit: "The token limit was reached. Revoke an unused token before creating another.",
     api_token_limit_reached: "The token limit was reached. Revoke an unused token before creating another.",
@@ -79,11 +79,11 @@
     for (const entry of settings.tokens) {
       const card = element("article", undefined, "api-token-card"), heading = element("div", undefined, "api-token-heading");
       heading.append(element("h4", entry.name));
-      const revoked = entry.revoked_at != null, expired = entry.expires_at <= Date.now() / 1000;
+      const revoked = entry.revoked_at != null, expired = entry.expires_at !== null && entry.expires_at <= Date.now() / 1000;
       heading.append(element("span", revoked ? "Revoked" : expired ? "Expired" : "Active", "group-badge")); card.append(heading);
       card.append(element("p", "Prefix: " + entry.prefix, "api-token-meta"));
       card.append(element("p", "Permissions: " + entry.scopes.join(", ")));
-      card.append(element("p", "Created " + date(entry.created_at) + " · Expires " + date(entry.expires_at), "api-token-meta"));
+      card.append(element("p", "Created " + date(entry.created_at) + " · " + (entry.expires_at === null ? "No Expire" : "Expires " + date(entry.expires_at)), "api-token-meta"));
       card.append(element("p", "Last used: " + (entry.last_used_at === null ? "Never" : date(entry.last_used_at)) + " · Requests: " + (Number.isSafeInteger(entry.request_count) ? entry.request_count.toLocaleString() : "Unavailable"), "api-token-meta"));
       if (!revoked) {
         const revoke = element("button", "Revoke token", "delete-button"); revoke.type = "button";
@@ -120,7 +120,7 @@
       checkbox.type = "checkbox"; checkbox.value = scope.id;
       copy.append(element("strong", scope.label), element("small", scope.description)); label.append(checkbox, copy); scopes.append(label);
     }
-    $("api-rate-copy").textContent = "Each token is limited to " + data.rate_limit_per_minute + " requests per minute. Tokens expire within " + data.max_expires_in_days + " days; up to " + data.max_active_tokens + " active tokens can be issued.";
+    $("api-rate-copy").textContent = "Each token is limited to " + data.rate_limit_per_minute + " requests per minute. Choose an expiry up to " + data.max_expires_in_days + " days or No Expire. Up to " + data.max_active_tokens + " active tokens can be issued, including tokens without expiry.";
     renderTokens();
   }
   async function open() {

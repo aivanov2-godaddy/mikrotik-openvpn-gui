@@ -75,6 +75,25 @@ test("generation requires explicit permissions and sends CSRF, name and expiry w
   h.get("api-clear-token").trigger(); assert.equal(h.get("api-new-token").value, ""); assert.equal(h.get("api-token-disclosure").hidden, true);
 });
 
+test("No Expire sends an explicit zero and renders active, identifiable and revocable after reload", async () => {
+  const h = harness(); await h.load(); h.draft(); h.get("api-token-days").value = "0";
+  h.get("api-create").trigger("submit");
+  assert.equal(JSON.parse(h.calls[1].options.body).expires_in_days, 0);
+  h.respond(1, { token: secret, entry: entry({ expires_at: null }) }, 201); await flush();
+  const checkCard = () => {
+    const card = h.get("api-token-list").children[0];
+    assert.equal(card.children[0].children[1].textContent, "Active");
+    assert.ok(card.children.some(child => /No Expire/u.test(child.textContent)));
+    assert.equal(card.querySelectorAll("button")[0].textContent, "Revoke token");
+  };
+  checkCard(); await h.load(settings({ tokens: [entry({ expires_at: null })] })); checkCard();
+  assert.match(h.get("api-rate-copy").textContent, /including tokens without expiry/u);
+  await h.load(settings({ tokens: [entry({ expires_at: null, revoked_at: 1700000001 })] }));
+  const card = h.get("api-token-list").children[0];
+  assert.equal(card.children[0].children[1].textContent, "Revoked");
+  assert.equal(card.querySelectorAll("button").length, 0);
+});
+
 test("late token responses cannot disclose a new secret after logout, another role or reopening", async () => {
   for (const operation of ["settings", "create"]) {
     const h = harness(); if (operation === "create") { await h.load(); h.draft(); }
