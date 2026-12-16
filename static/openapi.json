@@ -3173,7 +3173,7 @@
           },
           "rate_limit_per_minute": {
             "type": "integer",
-            "const": 120
+            "const": 300
           },
           "max_active_tokens": {
             "type": "integer",
@@ -3237,7 +3237,7 @@
           },
           "rate_limit_per_minute": {
             "type": "integer",
-            "const": 120
+            "const": 300
           }
         },
         "required": [
@@ -5140,7 +5140,7 @@
         }
       },
       "RateLimited": {
-        "description": "Per-token 120/minute, global 600/minute or four in-flight admission limit. api_rate_limited/api_busy. Back off; do not loop.",
+        "description": "Per-token 300/minute, global 600/minute or four in-flight admission limit. api_rate_limited/api_busy. Back off; do not loop.",
         "headers": {
           "Retry-After": {
             "description": "Seconds before retry; api_busy uses 1.",

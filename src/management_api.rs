@@ -9,7 +9,7 @@ use tower::ServiceExt;
 type ApiResult<T> = Result<T, (StatusCode, Json<ApiError>)>;
 const TOKEN_LIMIT: i64 = 20;
 const RETAINED_LIMIT: i64 = 100;
-const TOKEN_RATE: i64 = 120;
+const TOKEN_RATE: i64 = 300;
 const GLOBAL_RATE: u32 = 600;
 const MAX_DAYS: i64 = 365;
 

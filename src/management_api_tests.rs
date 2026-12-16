@@ -187,7 +187,7 @@ async fn owner_token_creation_is_once_only_hash_stored_and_catalog_bounded() {
     )
     .await;
     assert_eq!(listing["scopes"].as_array().unwrap().len(), 18);
-    assert_eq!(listing["rate_limit_per_minute"], 120);
+    assert_eq!(listing["rate_limit_per_minute"], 300);
     assert!(!listing.to_string().contains(&token));
     assert!(!listing.to_string().contains(&stored.0));
     assert_eq!(listing["tokens"][0]["id"], id);
@@ -503,7 +503,7 @@ async fn token_revocation_expiry_and_queued_requests_check_durable_state() {
 async fn per_token_rate_count_saturation_and_bounded_global_admission() {
     let f = fixture().await;
     let (token, id) = issue(&f, &["groups:read"]).await;
-    sqlx::query("UPDATE management_api_token SET rate_window_started_at=unixepoch(),rate_window_count=120 WHERE id=?").bind(&id).execute(&f.db).await.unwrap();
+    sqlx::query("UPDATE management_api_token SET rate_window_started_at=unixepoch(),rate_window_count=? WHERE id=?").bind(TOKEN_RATE).bind(&id).execute(&f.db).await.unwrap();
     let limited = call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None).await;
     assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(limited.headers().contains_key(header::RETRY_AFTER));
@@ -654,6 +654,20 @@ async fn expired_reauthentication_and_nonowner_browser_roles_cannot_administer_t
             .await
             .unwrap();
     assert_eq!(row, (1, None));
+}
+
+#[tokio::test]
+async fn token_allows_300_requests_then_rate_limits_the_next_request() {
+    let f = fixture().await;
+    let (token, _) = issue(&f, &["groups:read"]).await;
+    for request in 0..300 {
+        let response = call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None).await;
+        assert_eq!(response.status(), StatusCode::OK, "request {}", request + 1);
+        assert_eq!(json(response).await["rate_limit_per_minute"], 300);
+    }
+    let blocked = call(&f.app, "GET", "/api/v1/info", "", "", Some(&token), None).await;
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(blocked.headers().contains_key(header::RETRY_AFTER));
 }
 
 #[tokio::test]

@@ -4,6 +4,10 @@ Notifications use an operator-owned, dedicated Telegram bot. There is no shared
 project bot or built-in operator domain, chat ID or credential. Email and other
 delivery services are not used.
 
+Optional [private Telegram management](telegram-management.md) adds an operator-only
+menu using a scoped portal API token and a verified numeric Telegram user ID.
+Notification recipient pairing does not grant management access.
+
 ## Set up the bot
 
 1. In Telegram, open the verified [@BotFather](https://t.me/BotFather), send
