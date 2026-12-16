@@ -1,5 +1,395 @@
 use super::*;
 
+async fn field_reply(manager: &Manager, text: &str) -> Value {
+    let id = manager.prompt.lock().await.as_ref().unwrap().message_id;
+    let mut update = message(text);
+    update["message"]["reply_to_message"] =
+        callback(&fresh_nonce(), id)["callback_query"]["message"].clone();
+    update
+}
+fn api_reply(value: Value) -> ApiReply {
+    ApiReply {
+        status: StatusCode::OK,
+        bytes: Zeroizing::new(serde_json::to_vec(&value).unwrap()),
+    }
+}
+
+#[test]
+fn project_intents_are_exact_and_never_guess_ambiguous_or_negated_mutations() {
+    for text in [
+        "can you add me new vpn user",
+        "Can you add me a new VPN user?",
+        "add user",
+    ] {
+        assert_eq!(intent(text), Intent::Operation(2));
+    }
+    assert_eq!(intent("show users"), Intent::Operation(1));
+    assert_eq!(intent("show connected users"), Intent::Category(4));
+    assert_eq!(intent("router status"), Intent::Operation(0));
+    assert_eq!(
+        intent("how do I download my profile?"),
+        Intent::Help(Help::Profile)
+    );
+    assert_eq!(intent("suspend user alice"), Intent::Operation(7));
+    assert_eq!(intent("❓ Help"), Intent::Help(Help::Overview));
+    for text in [
+        "don't add user",
+        "do not add user",
+        "delete or add user",
+        "show me how to delete user alice",
+        "add user and delete user",
+        "suspend user alice and bob",
+        "run shell command",
+        "add user for someone else please",
+    ] {
+        assert_eq!(intent(text), Intent::Help(Help::Unknown), "{text}");
+    }
+    assert_eq!(intent(&"a".repeat(401)), Intent::Help(Help::Unknown));
+}
+#[tokio::test]
+async fn bottom_keyboard_is_persistent_navigation_only_and_inline_actions_are_two_columns() {
+    let state = fixture(&["users:read", "users:write", "groups:read"]).await;
+    let manager = manager();
+    manager.handle(&state, &message("/menu"), BOT).await;
+    let observed = calls(&state).await;
+    let body = &observed
+        .iter()
+        .find(|(method, _)| *method == "sendMessage")
+        .unwrap()
+        .1;
+    assert_eq!(body["reply_markup"]["is_persistent"], true);
+    assert_eq!(body["reply_markup"]["resize_keyboard"], true);
+    let rows = body["reply_markup"]["keyboard"].as_array().unwrap();
+    assert!(rows.iter().all(|row| row.as_array().unwrap().len() <= 2));
+    let serialized = body.to_string();
+    assert!(serialized.contains("👥 VPN users"));
+    assert!(!serialized.contains("Diagnostics"));
+    assert!(manager.controls.lock().await.is_empty());
+    assert_eq!(request_count(&state).await, 1);
+    manager.handle(&state, &message(CATEGORIES[0]), BOT).await;
+    let observed = calls(&state).await;
+    let body = &observed.last().unwrap().1;
+    let rows = body["reply_markup"]["inline_keyboard"].as_array().unwrap();
+    assert!(rows.iter().all(|row| row.as_array().unwrap().len() <= 2));
+    assert_eq!(rows[0][0]["text"], "👥 View users");
+    assert_eq!(rows[0][1]["text"], "➕ Add user");
+    assert!(!body.to_string().contains("Delete user"));
+    assert!(body.to_string().contains("Manage users"));
+    assert!(body.get("parse_mode").is_none());
+}
+#[tokio::test]
+async fn guided_add_asks_bound_fields_and_only_prepares_one_confirmed_api_create() {
+    let state = fixture(&["users:write"]).await;
+    let manager = manager();
+    manager
+        .handle(&state, &message("can you add me new vpn user"), BOT)
+        .await;
+    assert!(matches!(
+        manager.create_flow.lock().await.as_ref().unwrap().step,
+        CreateStep::Username
+    ));
+    assert_eq!(
+        calls(&state).await.last().unwrap().1["reply_markup"]["force_reply"],
+        true
+    );
+    let username = field_reply(&manager, "new-user").await;
+    manager.handle(&state, &username, BOT).await;
+    assert!(matches!(
+        manager.create_flow.lock().await.as_ref().unwrap().step,
+        CreateStep::Email
+    ));
+    let email = field_reply(&manager, "new@example.test").await;
+    manager.handle(&state, &email, BOT).await;
+    assert!(matches!(
+        manager.create_flow.lock().await.as_ref().unwrap().step,
+        CreateStep::Password
+    ));
+    // This looks like a FAQ but is a field value because the reply binding wins.
+    let password = "how do I connect";
+    let input = field_reply(&manager, password).await;
+    manager.handle(&state, &input, BOT).await;
+    assert!(manager.create_flow.lock().await.is_none());
+    assert!(manager.prompt.lock().await.is_none());
+    let controls = manager.controls.lock().await;
+    let prepared = controls
+        .values()
+        .find_map(|c| {
+            if let Action::Confirm(p) = &c.action {
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    assert_eq!(prepared.path, "/vpn-users");
+    assert_eq!(prepared.operation, 2);
+    let body: Value = serde_json::from_str(prepared.body.as_ref().unwrap()).unwrap();
+    assert_eq!(body["password"], password);
+    assert_eq!(body["username"], "new-user");
+    assert_eq!(body.as_object().unwrap().len(), 4);
+    assert!(body.get("profile").is_none());
+    assert!(body.get("expires_at").is_none());
+    drop(controls);
+    assert_eq!(request_count(&state).await, 4); // /info only, once for each authorized step.
+    let output = serde_json::to_string(&calls(&state).await).unwrap();
+    assert!(!output.contains(password));
+    assert!(output.contains("Password: [hidden]"));
+    assert!(output.contains("Initial expiry: No expiry"));
+    assert_eq!(output.matches("Password: [hidden]").count(), 1);
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM vpn_account")
+        .fetch_one(&state.database)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+#[tokio::test]
+async fn wizard_cancel_expiry_wrong_reply_scope_loss_and_menu_drop_pending_state_without_writes() {
+    let state = fixture(&["users:write"]).await;
+    let manager = manager();
+    manager.handle(&state, &message("add user"), BOT).await;
+    let mut wrong = field_reply(&manager, "sensitive-value-not-echoed").await;
+    wrong["message"]["reply_to_message"]["message_id"] = serde_json::json!(999999);
+    manager.handle(&state, &wrong, BOT).await;
+    assert!(matches!(
+        manager.create_flow.lock().await.as_ref().unwrap().step,
+        CreateStep::Username
+    ));
+    assert_eq!(request_count(&state).await, 1);
+    let output = serde_json::to_string(&calls(&state).await).unwrap();
+    assert!(!output.contains("sensitive-value-not-echoed"));
+    assert!(output.contains("does not match the current prompt"));
+    manager.handle(&state, &message("/cancel"), BOT).await;
+    assert!(manager.create_flow.lock().await.is_none());
+    assert!(manager.prompt.lock().await.is_none());
+    manager.handle(&state, &message("add user"), BOT).await;
+    manager.prompt.lock().await.as_mut().unwrap().expires = now() - 1;
+    manager.create_flow.lock().await.as_mut().unwrap().expires = now() - 1;
+    let expired = field_reply(&manager, "expired-private-input").await;
+    manager.handle(&state, &expired, BOT).await;
+    assert!(manager.create_flow.lock().await.is_none());
+    assert!(manager.prompt.lock().await.is_none());
+    manager.handle(&state, &message("add user"), BOT).await;
+    sqlx::query("UPDATE management_api_token SET revoked_at=1")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    let input = field_reply(&manager, "new-user").await;
+    manager.handle(&state, &input, BOT).await;
+    assert!(manager.create_flow.lock().await.is_none());
+    assert!(manager.prompt.lock().await.is_none());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM vpn_account")
+        .fetch_one(&state.database)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+#[tokio::test]
+async fn bound_password_start_deep_link_is_a_deleted_hidden_field_not_pairing_navigation() {
+    for password in ["/start private-generated-value", CATEGORIES[1]] {
+        let state = fixture(&["users:write"]).await;
+        let manager = manager();
+        manager.handle(&state, &message("add user"), BOT).await;
+        let input = field_reply(&manager, "new-user").await;
+        manager.handle(&state, &input, BOT).await;
+        let input = field_reply(&manager, "new@example.test").await;
+        manager.handle(&state, &input, BOT).await;
+        let input = field_reply(&manager, password).await;
+        let previous = calls(&state).await.len();
+        manager.handle(&state, &input, BOT).await;
+        let observed = calls(&state).await;
+        assert_eq!(observed[previous].0, "deleteMessage");
+        assert!(!serde_json::to_string(&observed).unwrap().contains(password));
+        let controls = manager.controls.lock().await;
+        let prepared = controls
+            .values()
+            .find_map(|c| {
+                if let Action::Confirm(p) = &c.action {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        let body: Value = serde_json::from_str(prepared.body.as_ref().unwrap()).unwrap();
+        assert_eq!(body["password"], password);
+    }
+}
+#[tokio::test]
+async fn faq_unknown_and_navigation_require_owner_and_never_create_business_writes() {
+    let state = fixture(&["users:write"]).await;
+    let manager = manager();
+    for text in [
+        "don't add user",
+        "how do I download my profile?",
+        "what can you do",
+        "some unknown question",
+    ] {
+        manager.handle(&state, &message(text), BOT).await;
+    }
+    assert_eq!(request_count(&state).await, 4);
+    assert!(manager.create_flow.lock().await.is_none());
+    let mut foreign = message("add user");
+    foreign["message"]["from"]["id"] = serde_json::json!(OWNER + 1);
+    manager.handle(&state, &foreign, BOT).await;
+    assert_eq!(request_count(&state).await, 4);
+    assert!(manager.prompt.lock().await.is_none());
+    let output = serde_json::to_string(&calls(&state).await).unwrap();
+    assert!(output.contains("Download a VPN profile"));
+    assert!(output.contains("could not match"));
+}
+#[tokio::test]
+async fn cached_full_data_is_redacted_bounded_message_bound_single_use_and_reauthorized() {
+    let state = fixture(&["groups:read"]).await;
+    let manager = manager();
+    manager.present(&state,prepared(17,"/user-groups",None),api_reply(serde_json::json!({"groups":[],"nested":{"privateKey":"must-not-escape","cookie":"must-not-escape"}}))).await.unwrap();
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        let (n, c) = controls
+            .iter()
+            .find(|(_, c)| matches!(c.action, Action::FullData { .. }))
+            .unwrap();
+        (n.clone(), c.message_id)
+    };
+    manager.handle(&state, &callback(&nonce, id + 1), BOT).await;
+    assert_eq!(request_count(&state).await, 0);
+    assert!(
+        !calls(&state)
+            .await
+            .iter()
+            .any(|(m, _)| *m == "sendDocument")
+    );
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    let docs: Vec<_> = calls(&state)
+        .await
+        .into_iter()
+        .filter(|(m, _)| *m == "sendDocument")
+        .collect();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].1["protect_content"], true);
+    assert!(!docs[0].1.to_string().contains("must-not-escape"));
+    assert!(docs[0].1.to_string().contains("[hidden]"));
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert_eq!(
+        calls(&state)
+            .await
+            .iter()
+            .filter(|(m, _)| *m == "sendDocument")
+            .count(),
+        1
+    );
+    manager
+        .present(
+            &state,
+            prepared(17, "/user-groups", None),
+            api_reply(serde_json::json!({"groups":[]})),
+        )
+        .await
+        .unwrap();
+    let (nonce, id) = {
+        let controls = manager.controls.lock().await;
+        let (n, c) = controls
+            .iter()
+            .find(|(_, c)| matches!(c.action, Action::FullData { .. }))
+            .unwrap();
+        (n.clone(), c.message_id)
+    };
+    sqlx::query("UPDATE management_api_token SET scopes_json='[]'")
+        .execute(&state.database)
+        .await
+        .unwrap();
+    manager.handle(&state, &callback(&nonce, id), BOT).await;
+    assert_eq!(
+        calls(&state)
+            .await
+            .iter()
+            .filter(|(m, _)| *m == "sendDocument")
+            .count(),
+        1
+    );
+    assert!(
+        manager
+            .controls
+            .lock()
+            .await
+            .values()
+            .all(|c| !matches!(c.action, Action::FullData { .. }))
+    );
+}
+#[tokio::test]
+async fn large_compact_exports_keep_readable_summary_and_malformed_replies_never_echo_raw_data() {
+    let state = fixture(&["groups:read"]).await;
+    let manager = manager();
+    let rows: Vec<_> = (0..100)
+        .map(|i| serde_json::json!({"id":i,"name":"long name".repeat(50),"member_count":0}))
+        .collect();
+    manager
+        .present(
+            &state,
+            prepared(17, "/user-groups", None),
+            api_reply(serde_json::json!({"groups":rows})),
+        )
+        .await
+        .unwrap();
+    let observed = calls(&state).await;
+    assert_eq!(observed[0].0, "sendMessage");
+    assert!(
+        observed[0].1["text"]
+            .as_str()
+            .unwrap()
+            .contains("100 returned")
+    );
+    assert!(
+        observed[0].1["text"]
+            .as_str()
+            .unwrap()
+            .encode_utf16()
+            .count()
+            < 4096
+    );
+    let document = &observed
+        .iter()
+        .find(|(m, _)| *m == "sendDocument")
+        .unwrap()
+        .1;
+    assert!(document["content"].as_str().unwrap().len() <= MAX_API_REPLY);
+    let exported: Value = serde_json::from_str(document["content"].as_str().unwrap()).unwrap();
+    assert_eq!(exported["groups"].as_array().unwrap().len(), 100);
+    manager
+        .present(
+            &state,
+            prepared(17, "/user-groups", None),
+            ApiReply {
+                status: StatusCode::OK,
+                bytes: Zeroizing::new(b"password=never-show-this-malformed-body".to_vec()),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        !serde_json::to_string(&calls(&state).await)
+            .unwrap()
+            .contains("never-show-this-malformed-body")
+    );
+    let csv = b"UTC time,Actor,Role,Action,Target,Outcome,Details\n";
+    manager
+        .present(
+            &state,
+            prepared(27, "/audit-history/export.csv", None),
+            ApiReply {
+                status: StatusCode::OK,
+                bytes: Zeroizing::new(csv.to_vec()),
+            },
+        )
+        .await
+        .unwrap();
+    let observed = calls(&state).await;
+    let csvdoc = observed
+        .iter()
+        .find(|(m, b)| *m == "sendDocument" && b["name"] == "portal-history.csv")
+        .unwrap();
+    assert_eq!(csvdoc.1["content"], std::str::from_utf8(csv).unwrap());
+}
+
 const OWNER: i64 = 101;
 const BOT: i64 = 9001;
 fn token() -> String {
@@ -729,8 +1119,15 @@ async fn backpressure_cancels_pending_actions_and_still_attempts_private_form_de
     assert!(manager.prompt.lock().await.is_none());
     assert_eq!(request_count(&state).await, 0);
     let observed = calls(&state).await;
-    assert_eq!(observed.len(), 1);
+    assert_eq!(observed.len(), 2);
     assert_eq!(observed[0].0, "deleteMessage");
+    assert_eq!(observed[1].0, "sendMessage");
+    assert!(
+        observed[1].1["text"]
+            .as_str()
+            .unwrap()
+            .contains("Too many management requests")
+    );
     assert!(!serde_json::to_string(&observed).unwrap().contains("secret"));
     control(&manager, &callback_nonce_2, Action::Cancel).await;
     manager

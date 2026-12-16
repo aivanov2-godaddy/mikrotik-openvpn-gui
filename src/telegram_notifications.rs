@@ -238,6 +238,11 @@ impl Notifications {
         {
             return Err(DeliveryError::permanent("telegram_document_invalid"));
         }
+        #[cfg(test)]
+        if let Some(io) = self.test_io.lock().await.as_mut() {
+            io.calls.push(("sendDocument",serde_json::json!({"chat_id":chat_id,"name":name,"protect_content":true,"content":String::from_utf8_lossy(bytes)})));
+            return Ok(());
+        }
         let (Some(token), Some(client)) = (&self.token, &self.client) else {
             return Err(DeliveryError::permanent("telegram_token_not_configured"));
         };

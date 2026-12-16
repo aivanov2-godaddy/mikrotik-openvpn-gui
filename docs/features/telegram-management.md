@@ -42,6 +42,47 @@ a new boundary too.
 The menu is derived from the configured API token's current permissions.
 Read and write permissions remain independent.
 
+The bot shows a persistent, compact two-column category keyboard at the bottom
+of the chat. Contextual actions use one-time inline buttons with **Back**,
+**Menu**, **Cancel** and **Confirm** where applicable. Users starts with
+**View users** and **Add user**; account changes and advanced tools have their
+own smaller menus. Keyboard text only navigates: it cannot authorize a change.
+
+Use `/menu` to start over, `/help` for examples and `/cancel` to discard pending
+input or a confirmation. Supported requests include “Show users”, “Can you add
+me a new VPN user?”, “Router status” and “How do I download my profile?”.
+“Show connected users” opens Usage & sessions so you can choose the relevant
+observations; it does not claim that sampled history is a live connection list.
+This is a deterministic portal-specific help and navigation feature. It uses no
+external AI service, and ambiguous or negated requests do not start a change.
+
+**Add user** asks for username, email and password one field at a time using
+Telegram's reply prompt. Reply to that exact prompt. The three input steps expire
+five minutes after starting, and the final one-time review has a separate
+five-minute expiry. The create API uses the router's default profile and starts
+with no portal expiry. Profile and expiry changes remain separate explicitly
+confirmed operations; creation does not silently chain extra writes.
+
+Replies use bounded plain-text cards with labels, statuses and UTC dates.
+Connection status and access state are shown independently. Missing or unavailable
+data stays unknown. Traffic uses decimal GB, changing to TB at 1,000 GB; sampled
+usage and connection history retain their coverage limitations. Lists show the
+number returned in that response, not an invented global total.
+
+**Full data** exports the recursively redacted result of the earlier request;
+it does not fetch again. Small exports stay in bounded temporary zeroized memory
+for a one-time, message-bound button with a five-minute expiry and a fresh API
+permission check. Larger results are sent as protected documents within the
+1 MiB export limit; narrow your filters when the limit is exceeded. CSV history
+exports preserve the API's filtering, retained-history cap and formula protection.
+Exports may contain private operational metadata. Free-text notes should never
+be used to store passwords or secrets.
+
+Management messages and documents are spaced at least one second apart.
+Notification alerts share Telegram's persistent 429 pause but can still collide
+with management traffic; this spacing is not a guarantee against Telegram rate
+limits. A rejected or uncertain business change is never automatically retried.
+
 | Category | Operations |
 | --- | --- |
 | VPN users | List users/inventory; create, edit, suspend/activate, expire, disconnect, delete and change passwords |
@@ -54,7 +95,7 @@ Read and write permissions remain independent.
 | VPN server setup | Read the configured plan, preview changes, and explicitly confirm an eligible plan before applying it |
 | Telegram alerts | Read rules, change rules for an already paired recipient, or send an explicit test when the token grants the corresponding permissions |
 
-Complex operations use prompted JSON matching the API schema. Follow the bot's
+Other complex operations use prompted JSON matching the API schema. Follow the bot's
 field instructions; the **Cancel** button abandons the current form. Unsupported device or
 server operations return the same capability/configuration errors as the portal.
 The bot cannot bypass RouterOS lifecycle checks or mint credentials with broader
@@ -84,3 +125,9 @@ blocks later operations. Per-token limits are **300 requests per minute**, with
 the shared admission limits documented in the API guide. History attributes API
 actions to the token ID. Replacing the token or allowlisted numeric ID requires
 updating the private deployment configuration and restarting the portal.
+
+The interaction follows Telegram's documented
+[custom keyboard and command guidance](https://core.telegram.org/bots/features)
+and [reply prompts and callback acknowledgements](https://core.telegram.org/bots/api).
+Keyboard visibility and command scope are conveniences; the backend still checks
+the numeric identity, private chat, current API scopes and one-time confirmations.
