@@ -7,6 +7,10 @@ use tower::ServiceExt;
 const FLOW_SECONDS: i64 = 300;
 const MAX_CONTROLS: usize = 96;
 const MAX_API_REPLY: usize = 1024 * 1024;
+const MAX_CACHED_EXPORT: usize = 12 * 1024;
+
+#[path = "telegram_management_format.rs"]
+mod display;
 type Value = serde_json::Value;
 
 pub(super) struct Manager {
@@ -15,6 +19,9 @@ pub(super) struct Manager {
     controls: Mutex<HashMap<String, Control>>,
     prompt: Mutex<Option<Prompt>>,
     admission: Mutex<(i64, u32)>,
+    create_flow: Mutex<Option<CreateFlow>>,
+    outgoing: Mutex<Option<Instant>>,
+    last_limit_notice: Mutex<i64>,
 }
 struct Control {
     message_id: i64,
@@ -24,9 +31,25 @@ struct Control {
 enum Action {
     Home,
     Category(usize),
+    UserTools(bool),
     Operation(usize),
     Confirm(Prepared),
+    FullData {
+        operation: usize,
+        material: Zeroizing<Vec<u8>>,
+    },
     Cancel,
+}
+enum CreateStep {
+    Username,
+    Email,
+    Password,
+}
+struct CreateFlow {
+    step: CreateStep,
+    expires: i64,
+    username: Option<String>,
+    email: Option<String>,
 }
 struct Prompt {
     message_id: i64,
@@ -53,22 +76,22 @@ struct Operation {
     example: &'static str,
 }
 const CATEGORIES: &[&str] = &[
-    "Users",
-    "Devices",
-    "Policies",
-    "Groups & notes",
-    "Usage & sessions",
-    "History & export",
-    "Diagnostics",
-    "Server setup",
-    "Telegram rules",
+    "👥 VPN users",
+    "💻 Devices",
+    "🛡 Access policies",
+    "🗂 Groups & notes",
+    "📊 Usage & sessions",
+    "🕒 History & export",
+    "🩺 Diagnostics",
+    "⚙️ Server setup",
+    "🔔 Telegram alerts",
 ];
 // Form envelopes accept only args, query and body. Routes and methods are
 // selected by this catalog, never by Telegram callback data or a submitted URL.
 const OPERATIONS: &[Operation] = &[
     Operation {
         category: 0,
-        label: "Inventory",
+        label: "🖥 Router overview",
         method: "GET",
         path: "/routeros/inventory",
         scope: "users:read",
@@ -76,7 +99,7 @@ const OPERATIONS: &[Operation] = &[
     },
     Operation {
         category: 0,
-        label: "VPN users",
+        label: "👥 View users",
         method: "GET",
         path: "/vpn-users",
         scope: "users:read",
@@ -84,7 +107,7 @@ const OPERATIONS: &[Operation] = &[
     },
     Operation {
         category: 0,
-        label: "Add user",
+        label: "➕ Add user",
         method: "POST",
         path: "/vpn-users",
         scope: "users:write",
@@ -362,6 +385,9 @@ impl Manager {
             controls: Mutex::new(HashMap::new()),
             prompt: Mutex::new(None),
             admission: Mutex::new((0, 0)),
+            create_flow: Mutex::new(None),
+            outgoing: Mutex::new(None),
+            last_limit_notice: Mutex::new(0),
         }
     }
     pub(super) async fn expire(&self) {
@@ -372,7 +398,47 @@ impl Manager {
         let mut prompt = self.prompt.lock().await;
         if prompt.as_ref().is_some_and(|p| p.expires < now()) {
             *prompt = None;
+            *self.create_flow.lock().await = None;
         }
+    }
+    async fn clear_flow(&self) {
+        self.controls.lock().await.clear();
+        *self.prompt.lock().await = None;
+        *self.create_flow.lock().await = None;
+    }
+    async fn pace(&self) {
+        let mut last = self.outgoing.lock().await;
+        #[cfg(not(test))]
+        if let Some(at) = *last {
+            tokio::time::sleep_until((at + Duration::from_secs(1)).into()).await;
+        }
+        *last = Some(Instant::now());
+    }
+    async fn plain(&self, state: &AppState, text: &str, markup: Value) -> Result<i64, ()> {
+        self.pace().await;
+        let reply=state.telegram.call(&state.database,"sendMessage",serde_json::json!({"chat_id":self.owner,"text":format!("{BRAND}\n\n{text}"),"protect_content":true,"link_preview_options":{"is_disabled":true},"reply_markup":markup})).await.map_err(|_|())?;
+        reply
+            .get("message_id")
+            .and_then(Value::as_i64)
+            .filter(|id| *id > 0)
+            .ok_or(())
+    }
+    async fn document(&self, state: &AppState, material: &[u8], csv: bool) -> Result<(), ()> {
+        self.pace().await;
+        state
+            .telegram
+            .document(
+                &state.database,
+                self.owner,
+                if csv {
+                    "portal-history.csv"
+                } else {
+                    "portal-result.json"
+                },
+                material,
+            )
+            .await
+            .map_err(|_| ())
     }
     async fn api(
         &self,
@@ -444,13 +510,10 @@ impl Manager {
             .into_iter()
             .map(|(label, action)| (label, uuid::Uuid::new_v4().simple().to_string(), action))
             .collect();
-        let keyboard:Vec<_>=items.iter().map(|(label,nonce,_)|serde_json::json!([{"text":label,"callback_data":format!("m:{nonce}")}])).collect();
-        let reply=state.telegram.call(&state.database,"sendMessage",serde_json::json!({"chat_id":self.owner,"text":format!("{BRAND}\n\n{text}"),"protect_content":true,"link_preview_options":{"is_disabled":true},"reply_markup":{"inline_keyboard":keyboard}})).await.map_err(|_|())?;
-        let id = reply
-            .get("message_id")
-            .and_then(Value::as_i64)
-            .filter(|id| *id > 0)
-            .ok_or(())?;
+        let keyboard:Vec<_>=items.chunks(2).map(|row|row.iter().map(|(label,nonce,_)|serde_json::json!({"text":label,"callback_data":format!("m:{nonce}")})).collect::<Vec<_>>()).collect();
+        let id = self
+            .plain(state, text, serde_json::json!({"inline_keyboard":keyboard}))
+            .await?;
         for (_, nonce, action) in items {
             controls.insert(
                 nonce,
@@ -471,32 +534,232 @@ impl Manager {
     ) -> Result<(), ()> {
         let mut buttons = Vec::new();
         if let Some(category) = category {
-            for (index, operation) in OPERATIONS.iter().enumerate() {
-                if operation.category == category && permitted(operation, scopes) {
-                    buttons.push((operation.label, Action::Operation(index)));
+            if category == 0 {
+                for index in [1, 2] {
+                    if permitted(&OPERATIONS[index], scopes) {
+                        buttons.push((OPERATIONS[index].label, Action::Operation(index)))
+                    }
                 }
-            }
-            buttons.push(("Back", Action::Home));
-        } else {
-            for (index, label) in CATEGORIES.iter().enumerate() {
-                if OPERATIONS
+                if [4, 5, 6, 7, 8, 9]
                     .iter()
-                    .any(|o| o.category == index && permitted(o, scopes))
+                    .any(|i| permitted(&OPERATIONS[*i], scopes))
                 {
-                    buttons.push((*label, Action::Category(index)));
+                    buttons.push(("✏️ Manage users", Action::UserTools(false)))
+                }
+                if [0, 3].iter().any(|i| permitted(&OPERATIONS[*i], scopes)) {
+                    buttons.push(("🧰 Advanced", Action::UserTools(true)))
+                }
+            } else {
+                for (index, operation) in OPERATIONS.iter().enumerate() {
+                    if operation.category == category && permitted(operation, scopes) {
+                        buttons.push((operation.label, Action::Operation(index)));
+                    }
                 }
             }
+            buttons.push(("🏠 Menu", Action::Home));
+        } else {
+            let labels = category_labels(scopes);
+            let mut rows: Vec<Vec<Value>> = labels
+                .chunks(2)
+                .map(|row| {
+                    row.iter()
+                        .map(|label| serde_json::json!({"text":label}))
+                        .collect()
+                })
+                .collect();
+            rows.push(vec![
+                serde_json::json!({"text":"🏠 Menu"}),
+                serde_json::json!({"text":"❓ Help"}),
+            ]);
+            self.plain(state,"🛰 Your VPN control center\n\nChoose a category below, or ask:\n• Show users\n• Can you add me a new VPN user?\n• How do I download a profile?\n\nOnly your current API permissions are available. Changes always need Confirm.",serde_json::json!({"keyboard":rows,"resize_keyboard":true,"is_persistent":true,"input_field_placeholder":"Choose a category or ask about the portal"})).await?;
+            return Ok(());
         }
         self.say(
             state,
-            category.map_or(
-                "Choose a category. Only this token's permitted operations are available.",
-                |c| CATEGORIES[c],
+            &format!(
+                "{}\n\n{}",
+                CATEGORIES[category.ok_or(())?],
+                category_description(category.ok_or(())?)
             ),
             buttons,
         )
         .await?;
         Ok(())
+    }
+    async fn user_tools(
+        &self,
+        state: &AppState,
+        advanced: bool,
+        scopes: &[String],
+    ) -> Result<(), ()> {
+        let indices: &[usize] = if advanced {
+            &[0, 3]
+        } else {
+            &[7, 9, 4, 8, 6, 5]
+        };
+        let mut buttons: Vec<_> = indices
+            .iter()
+            .filter(|i| permitted(&OPERATIONS[**i], scopes))
+            .map(|i| (OPERATIONS[*i].label, Action::Operation(*i)))
+            .collect();
+        buttons.extend([("‹ Back", Action::Category(0)), ("🏠 Menu", Action::Home)]);
+        self.say(state,if advanced {"🧰 Advanced user tools\n\nRouter overview is read only. Bulk preview validates rows and does not apply them."} else {"✏️ Manage a VPN user\n\nChoose a change, then supply the username. You will review it before anything is sent."},buttons).await?;
+        Ok(())
+    }
+    async fn begin_operation(
+        &self,
+        state: &AppState,
+        index: usize,
+        scopes: &[String],
+    ) -> Result<(), ()> {
+        let op = &OPERATIONS[index];
+        if !permitted(op, scopes) {
+            return Err(());
+        }
+        if index == 2 {
+            let flow = CreateFlow {
+                step: CreateStep::Username,
+                expires: now() + FLOW_SECONDS,
+                username: None,
+                email: None,
+            };
+            return self.create_prompt(state, flow).await;
+        }
+        if op.example.is_empty() {
+            let p = self
+                .prepare(state, index, serde_json::json!({}), scopes)
+                .await?;
+            return self.review_or_run(state, p).await;
+        }
+        let instructions = guide(index).unwrap_or(op.example);
+        let id=self.say(state,&format!("✍️ {}\n\nReply to this message within five minutes.\n{}\n\n{}\n\n/cancel discards this form.",op.label,if index==9 {"Passwords travel through Telegram. Input deletion is best effort; the password is never echoed. Use a generated password."} else {"Follow these fields, or use the API JSON envelope shown for advanced forms."},instructions),vec![("✖ Cancel",Action::Cancel),("🏠 Menu",Action::Home)]).await?;
+        *self.prompt.lock().await = Some(Prompt {
+            message_id: id,
+            expires: now() + FLOW_SECONDS,
+            operation: index,
+        });
+        Ok(())
+    }
+    async fn create_prompt(&self, state: &AppState, flow: CreateFlow) -> Result<(), ()> {
+        if flow.expires < now() {
+            return Err(());
+        }
+        let instruction = match flow.step {
+            CreateStep::Username => {
+                "1 of 3 • Username\nChoose 1–27 letters, numbers, dots, underscores or hyphens."
+            }
+            CreateStep::Email => {
+                "2 of 3 • Email\nEnter the new user's email address. It must be unique and cannot be the owner email."
+            }
+            CreateStep::Password => {
+                "3 of 3 • Password\nSend a generated password: 12–127 printable ASCII characters is recommended for profile compatibility. It travels through Telegram; deletion is best effort. I will not echo it."
+            }
+        };
+        let id=self.plain(state,&format!("➕ Add VPN user\n\n{instruction}\n\nReply to this message. The three input steps expire five minutes after starting; the review has its own five-minute window. /cancel exits.\nThe router's default profile and no initial expiry apply; change those separately after creation."),serde_json::json!({"force_reply":true,"selective":true,"input_field_placeholder":match flow.step {CreateStep::Username=>"VPN username",CreateStep::Email=>"Email address",CreateStep::Password=>"New password (hidden in preview)"}})).await?;
+        *self.prompt.lock().await = Some(Prompt {
+            message_id: id,
+            expires: flow.expires,
+            operation: 2,
+        });
+        *self.create_flow.lock().await = Some(flow);
+        Ok(())
+    }
+    async fn create_input(
+        &self,
+        state: &AppState,
+        mut flow: CreateFlow,
+        text: &str,
+        scopes: &[String],
+    ) -> Result<(), ()> {
+        if flow.expires < now() || !permitted(&OPERATIONS[2], scopes) {
+            return Err(());
+        }
+        match flow.step {
+            CreateStep::Username => {
+                if !valid_vpn_username(text.trim()) {
+                    return Err(());
+                }
+                flow.username = Some(text.trim().to_owned());
+                flow.step = CreateStep::Email;
+                self.create_prompt(state, flow).await
+            }
+            CreateStep::Email => {
+                if !valid_email(text.trim()) || text.trim().eq_ignore_ascii_case(&state.owner_email)
+                {
+                    return Err(());
+                }
+                flow.email = Some(text.trim().to_owned());
+                flow.step = CreateStep::Password;
+                self.create_prompt(state, flow).await
+            }
+            CreateStep::Password => {
+                if !(12..=128).contains(&text.len()) || text.chars().any(char::is_control) {
+                    return Err(());
+                }
+                let value = serde_json::json!({"body":{"username":flow.username.ok_or(())?,"email":flow.email.ok_or(())?,"password":text,"password_confirmation":text}});
+                let p = self.prepare(state, 2, value, scopes).await?;
+                self.review_or_run(state, p).await
+            }
+        }
+    }
+    async fn help(&self, state: &AppState, topic: Help) -> Result<(), ()> {
+        let text = match topic {
+            Help::Overview => {
+                "❓ Portal help\n\nAsk about users, connections, profiles and router status. Use the bottom menu or try:\n• Show users\n• Can you add me a new VPN user?\n• Show connected users\n• Router status\n• How do I download a profile?\n\nChanges open a form and always need Confirm. Reply to the exact field prompt; /cancel discards it. /menu starts over."
+            }
+            Help::Profile => {
+                "📥 Download a VPN profile\n\nSign in to your portal with the VPN account, then choose Download profile. Import that file into OpenVPN Connect and connect. A ready-to-import profile includes the current credentials when supported by the configured server. A later password change needs a fresh download/import. Keep the file private. This bot does not send passwords or profiles."
+            }
+            Help::Connection => {
+                "🔌 Trouble connecting?\n\nDownload a fresh profile from the portal, import it into your VPN app, and check that the account is enabled and not expired. A profile downloaded before a password change may be outdated. Use Diagnostics for portal/router availability and Usage & sessions for recent observations. These checks do not prove an external device can connect."
+            }
+            Help::Password => {
+                "🔑 Change a VPN password\n\nOpen VPN users → Manage users → Change password. You will review the username before Confirm. The portal's next ready-to-import download uses the new password. Previously imported profiles need replacement. Never send existing passwords as a general chat question."
+            }
+            Help::Unknown => {
+                "🤔 I could not match that to a portal action.\n\nTry “Show users”, “Add user”, “Router status” or choose a category below. I do not guess changes from ambiguous or negated requests. /help lists examples; /cancel discards a pending form."
+            }
+        };
+        self.say(state, text, vec![("🏠 Menu", Action::Home)])
+            .await?;
+        Ok(())
+    }
+    async fn navigate_text(&self, state: &AppState, text: &str) -> Result<(), ()> {
+        let intent = intent(text);
+        if self.prompt.lock().await.is_some()
+            && !matches!(
+                intent,
+                Intent::Home | Intent::Category(_) | Intent::Cancel | Intent::Help(_)
+            )
+        {
+            self.say(state,"✍️ A form is already open\n\nReply to its latest field prompt, or use /cancel before starting another action.",vec![("✖ Cancel",Action::Cancel),("🏠 Menu",Action::Home)]).await?;
+            return Ok(());
+        }
+        self.clear_flow().await;
+        let scopes = self.scopes(state).await?;
+        match intent {
+            Intent::Home => self.menu(state, None, &scopes).await,
+            Intent::Category(c) => {
+                if !OPERATIONS
+                    .iter()
+                    .any(|op| op.category == c && permitted(op, &scopes))
+                {
+                    return Err(());
+                }
+                self.menu(state, Some(c), &scopes).await
+            }
+            Intent::Operation(index) => self.begin_operation(state, index, &scopes).await,
+            Intent::Cancel => {
+                self.say(
+                    state,
+                    "✖ Cancelled\n\nPending forms and confirmations were discarded.",
+                    vec![("🏠 Menu", Action::Home)],
+                )
+                .await?;
+                Ok(())
+            }
+            Intent::Help(topic) => self.help(state, topic).await,
+        }
     }
     pub(super) async fn handle(&self, state: &AppState, update: &Value, bot_id: i64) {
         let Some(input) = authorized_input(update, self.owner, bot_id, now()) else {
@@ -557,15 +820,25 @@ impl Manager {
                 }
                 _ => {}
             }
-            self.controls.lock().await.clear();
-            *self.prompt.lock().await = None;
+            self.clear_flow().await;
+            let notify = {
+                let mut last = self.last_limit_notice.lock().await;
+                if *last <= now() - 60 {
+                    *last = now();
+                    true
+                } else {
+                    false
+                }
+            };
+            if notify {
+                let _=self.plain(state,"⏳ Please wait a moment\n\nToo many management requests arrived. Pending forms and confirmations were cancelled. Try /menu shortly; no automatic retry was made.",serde_json::json!({})).await;
+            }
             return;
         }
         let result = self.handle_input(state, input).await;
         if result.is_err() {
-            *self.prompt.lock().await = None;
-            self.controls.lock().await.clear();
-            let _=self.say(state,"Request unavailable or rejected. No automatic retry was made. For an uncertain write, check current state in the portal before trying again.",vec![("Menu",Action::Home)]).await;
+            self.clear_flow().await;
+            let _=self.say(state,"⚠️ Request unavailable or details not accepted.\n\nCheck the field instructions and current API permissions. No automatic retry was made. If a change was uncertain, inspect current state before trying again.",vec![("🏠 Menu",Action::Home)]).await;
         }
     }
     async fn handle_input(&self, state: &AppState, input: Input<'_>) -> Result<(), ()> {
@@ -578,6 +851,15 @@ impl Manager {
                 let control = {
                     let mut controls = self.controls.lock().await;
                     let Some(nonce) = data.strip_prefix("m:") else {
+                        drop(controls);
+                        let _ = state
+                            .telegram
+                            .call(
+                                &state.database,
+                                "answerCallbackQuery",
+                                serde_json::json!({"callback_query_id":id,"text":"Unavailable"}),
+                            )
+                            .await;
                         return Ok(());
                     };
                     if !controls
@@ -606,41 +888,47 @@ impl Manager {
                     )
                     .await;
                 if matches!(control.action, Action::Cancel) {
-                    self.controls.lock().await.clear();
-                    *self.prompt.lock().await = None;
-                    self.say(state, "Cancelled.", vec![("Menu", Action::Home)])
-                        .await?;
+                    self.clear_flow().await;
+                    self.say(
+                        state,
+                        "✖ Cancelled\n\nThe pending form or confirmation was discarded.",
+                        vec![("🏠 Menu", Action::Home)],
+                    )
+                    .await?;
                     return Ok(());
                 }
                 // Fresh token DB authentication also occurs again in every actual operation.
                 let scopes = self.scopes(state).await?;
                 match control.action {
-                    Action::Home => self.menu(state, None, &scopes).await?,
-                    Action::Category(c) => self.menu(state, Some(c), &scopes).await?,
+                    Action::Home => {
+                        self.clear_flow().await;
+                        self.menu(state, None, &scopes).await?
+                    }
+                    Action::Category(c) => {
+                        self.clear_flow().await;
+                        self.menu(state, Some(c), &scopes).await?
+                    }
+                    Action::UserTools(advanced) => {
+                        self.clear_flow().await;
+                        self.user_tools(state, advanced, &scopes).await?
+                    }
                     Action::Operation(index) => {
-                        let op = &OPERATIONS[index];
-                        if !permitted(op, &scopes) {
-                            return Err(());
-                        };
-                        if op.example.is_empty() {
-                            let p = self
-                                .prepare(state, index, serde_json::json!({}), &scopes)
-                                .await?;
-                            self.review_or_run(state, p).await?;
-                        } else {
-                            let instructions = guide(index).unwrap_or(op.example);
-                            let id=self.say(state,&format!("{}\nReply to THIS message. This prompt expires in five minutes. {}\n\n{}",op.label,if index==2||index==9{"Passwords travel through Telegram. The input is deleted best effort and never echoed; use a generated password."}else{"Advanced: a JSON envelope is also accepted."},instructions),vec![("Cancel",Action::Cancel)]).await?;
-                            *self.prompt.lock().await = Some(Prompt {
-                                message_id: id,
-                                expires: now() + FLOW_SECONDS,
-                                operation: index,
-                            });
-                        }
+                        self.clear_flow().await;
+                        self.begin_operation(state, index, &scopes).await?;
                     }
                     Action::Confirm(prepared) => {
-                        self.controls.lock().await.clear();
-                        *self.prompt.lock().await = None;
+                        self.clear_flow().await;
                         self.execute(state, prepared).await?;
+                    }
+                    Action::FullData {
+                        operation,
+                        material,
+                    } => {
+                        if !permitted(&OPERATIONS[operation], &scopes) {
+                            return Err(());
+                        }
+                        self.document(state, &material, false).await?;
+                        self.say(state,"📎 Full redacted data delivered\n\nThis protected document contains the cached result from the earlier request; it is not a new live read. It can contain private operational metadata.",vec![("‹ Back",Action::Category(OPERATIONS[operation].category)),("🏠 Menu",Action::Home)]).await?;
                     }
                     Action::Cancel => {}
                 }
@@ -650,11 +938,30 @@ impl Manager {
                 message_id,
                 reply_to,
             } => {
-                if matches!(text, "/start" | "/menu" | "/help") {
-                    self.controls.lock().await.clear();
-                    *self.prompt.lock().await = None;
+                // Pairing deep links belong only to the shared pairing consumer.
+                if reply_to.is_none() && text.starts_with("/start ") {
+                    return Ok(());
+                }
+                if reply_to.is_none()
+                    && (matches!(text, "🏠 Menu" | "❓ Help") || CATEGORIES.contains(&text))
+                {
+                    return self.navigate_text(state, text).await;
+                }
+                if matches!(text, "/start" | "/menu" | "/help" | "/cancel") {
+                    self.clear_flow().await;
                     let scopes = self.scopes(state).await?;
-                    self.menu(state, None, &scopes).await?;
+                    if text == "/help" {
+                        self.help(state, Help::Overview).await?
+                    } else if text == "/cancel" {
+                        self.say(
+                            state,
+                            "✖ Cancelled\n\nPending forms and confirmations were discarded.",
+                            vec![("🏠 Menu", Action::Home)],
+                        )
+                        .await?;
+                    } else {
+                        self.menu(state, None, &scopes).await?;
+                    }
                 } else {
                     let prompt = {
                         let mut slot = self.prompt.lock().await;
@@ -662,7 +969,18 @@ impl Manager {
                             .as_ref()
                             .is_some_and(|p| p.expires >= now() && Some(p.message_id) == reply_to)
                         {
-                            return Ok(());
+                            let expired = slot.as_ref().is_some_and(|p| p.expires < now());
+                            drop(slot);
+                            if expired {
+                                self.clear_flow().await;
+                            }
+                            // An old/wrong reply never becomes a new intent or password.
+                            if reply_to.is_some() {
+                                let _=state.telegram.call(&state.database,"deleteMessage",serde_json::json!({"chat_id":self.owner,"message_id":message_id})).await;
+                                self.say(state,"⌛ That reply does not match the current prompt\n\nIt may have expired or been replaced. Nothing from this reply was applied. Reply to the latest field prompt, or use /menu to start again.",vec![("✖ Cancel",Action::Cancel),("🏠 Menu",Action::Home)]).await?;
+                                return Ok(());
+                            }
+                            return self.navigate_text(state, text).await;
                         };
                         slot.take().ok_or(())?
                     };
@@ -679,12 +997,16 @@ impl Manager {
                     if text.len() > 12 * 1024 {
                         return Err(());
                     };
+                    let scopes = self.scopes(state).await?;
+                    let flow = self.create_flow.lock().await.take();
+                    if let Some(flow) = flow {
+                        return self.create_input(state, flow, text, &scopes).await;
+                    }
                     let value = if text.trim_start().starts_with('{') {
                         serde_json::from_str(text).map_err(|_| ())?
                     } else {
                         guided_form(prompt.operation, text)?
                     };
-                    let scopes = self.scopes(state).await?;
                     let prepared = self
                         .prepare(state, prompt.operation, value, &scopes)
                         .await?;
@@ -869,25 +1191,13 @@ impl Manager {
             .and_then(|s| serde_json::from_str::<Value>(s).ok())
             .unwrap_or(Value::Null);
         redact(&mut preview);
-        let preview = serde_json::to_string_pretty(&preview).map_err(|_| ())?;
-        let summary = format!(
-            "Confirm {}\n{} {}\nImmutable account: {}\n{}\n\nSingle attempt only. A timeout may leave a change uncertain; inspect current state before retrying. Password values are hidden.",
-            op.label,
-            op.method,
-            prepared.path,
-            prepared.account_id.as_deref().unwrap_or("not applicable"),
-            if preview.len() <= 2200 {
-                preview.as_str()
-            } else {
-                "Large request: review the original JSON privately; values omitted."
-            }
-        );
+        let summary = display::preview(op, &prepared, &preview);
         self.say(
             state,
             &summary,
             vec![
-                ("Confirm", Action::Confirm(prepared)),
-                ("Cancel", Action::Cancel),
+                ("✅ Confirm", Action::Confirm(prepared)),
+                ("✖ Cancel", Action::Cancel),
             ],
         )
         .await?;
@@ -905,47 +1215,71 @@ impl Manager {
                 prepared.idempotency.as_deref(),
             )
             .await?;
+        self.present(state, prepared, reply).await
+    }
+    async fn present(
+        &self,
+        state: &AppState,
+        prepared: Prepared,
+        reply: ApiReply,
+    ) -> Result<(), ()> {
+        let op = &OPERATIONS[prepared.operation];
         if !reply.status.is_success() {
-            self.say(state,&format!("{}: HTTP {}. Request rejected or incomplete. No automatic retry was made. Check current state before another write.",op.label,reply.status.as_u16()),vec![("Menu",Action::Home)]).await?;
+            self.say(
+                state,
+                &display::error(op, reply.status),
+                vec![
+                    ("‹ Back", Action::Category(op.category)),
+                    ("🏠 Menu", Action::Home),
+                ],
+            )
+            .await?;
             return Ok(());
         }
         if reply.bytes.is_empty() {
             self.say(
                 state,
-                &format!("{} completed.", op.label),
-                vec![("Menu", Action::Home)],
+                &if op.path=="/notifications/telegram/test" {"✅ Test notification accepted by Telegram\n\nThis does not confirm that a phone displayed or read it.".into()} else {display::result(op,&Value::Null)},
+                vec![("‹ Back",Action::Category(op.category)),("🏠 Menu", Action::Home)],
             )
             .await?;
         } else {
-            let text = if let Ok(mut value) = serde_json::from_slice::<Value>(&reply.bytes) {
+            if op.path.ends_with(".csv") {
+                self.document(state, &reply.bytes, true).await?;
+                self.say(state,"📎 History export delivered\n\nProtected CSV of the filtered retained history, capped at 10,000 rows. It may contain private operational metadata. This is not unlimited lifetime history.",vec![("‹ Back",Action::Category(op.category)),("🏠 Menu",Action::Home)]).await?;
+                return Ok(());
+            }
+            if let Ok(mut value) = serde_json::from_slice::<Value>(&reply.bytes) {
                 redact(&mut value);
-                serde_json::to_string_pretty(&value).map_err(|_| ())?
+                let summary = display::result(op, &value);
+                // Compact encoding avoids indentation amplification for nested results.
+                let material = Zeroizing::new(serde_json::to_vec(&value).map_err(|_| ())?);
+                let mut buttons = vec![
+                    ("‹ Back", Action::Category(op.category)),
+                    ("🏠 Menu", Action::Home),
+                ];
+                if material.len() <= MAX_CACHED_EXPORT {
+                    buttons.insert(
+                        0,
+                        (
+                            "📎 Full data",
+                            Action::FullData {
+                                operation: prepared.operation,
+                                material,
+                            },
+                        ),
+                    );
+                    self.say(state, &summary, buttons).await?;
+                } else {
+                    self.say(state,&format!("{summary}\n\n📎 The full redacted result is too large for a chat button. A protected document follows when it fits the export limit; narrow your filters if it does not. It may contain private operational metadata."),buttons).await?;
+                    if material.len() <= MAX_API_REPLY {
+                        self.document(state, &material, false).await?
+                    } else {
+                        self.say(state,"📎 This result exceeds the document size limit. Narrow the request filters; no partial JSON was exported.",vec![("🏠 Menu",Action::Home)]).await?;
+                    }
+                }
             } else {
-                String::from_utf8(reply.bytes.to_vec()).map_err(|_| ())?
-            };
-            if text.len() <= 3200 {
-                self.say(
-                    state,
-                    &format!("{}\n\n{text}", op.label),
-                    vec![("Menu", Action::Home)],
-                )
-                .await?;
-            } else {
-                state
-                    .telegram
-                    .document(
-                        &state.database,
-                        self.owner,
-                        if op.path.ends_with(".csv") {
-                            "portal-history.csv"
-                        } else {
-                            "portal-result.json"
-                        },
-                        text.as_bytes(),
-                    )
-                    .await
-                    .map_err(|_| ())?;
-                self.say(state,"Result delivered as a protected document. It can contain private operational metadata.",vec![("Menu",Action::Home)]).await?;
+                self.say(state,"⚠️ The API returned an unexpected response format.\n\nRaw content was not displayed or exported. Check the portal before retrying a change.",vec![("‹ Back",Action::Category(op.category)),("🏠 Menu",Action::Home)]).await?;
             }
         };
         Ok(())
@@ -954,6 +1288,126 @@ impl Manager {
 
 trait ObjectOption<'a> {
     fn transpose_option(self) -> Result<Option<&'a serde_json::Map<String, Value>>, ()>;
+}
+#[derive(Debug, PartialEq, Eq)]
+enum Help {
+    Overview,
+    Profile,
+    Connection,
+    Password,
+    Unknown,
+}
+#[derive(Debug, PartialEq, Eq)]
+enum Intent {
+    Home,
+    Category(usize),
+    Operation(usize),
+    Cancel,
+    Help(Help),
+}
+fn intent(text: &str) -> Intent {
+    if let Some(index) = CATEGORIES.iter().position(|label| *label == text.trim()) {
+        return Intent::Category(index);
+    }
+    if text.len() > 400 {
+        return Intent::Help(Help::Unknown);
+    }
+    let normalized = text
+        .trim()
+        .trim_end_matches(['?', '.', '!'])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    match normalized.as_str() {
+        "🏠 menu" | "menu" | "home" => Intent::Home,
+        "cancel" | "✖ cancel" => Intent::Cancel,
+        "❓ help" | "help" | "what can you do" => Intent::Help(Help::Overview),
+        "show users" | "show vpn users" | "list users" | "list vpn users" | "show me the users" => {
+            Intent::Operation(1)
+        }
+        "add user"
+        | "add vpn user"
+        | "create user"
+        | "create vpn user"
+        | "can you add me new vpn user"
+        | "can you add me a new vpn user"
+        | "please add a new vpn user" => Intent::Operation(2),
+        "show connected users"
+        | "show active sessions"
+        | "active sessions"
+        | "usage"
+        | "show usage" => Intent::Category(4),
+        "router status" | "show router status" | "router overview" => Intent::Operation(0),
+        "diagnostics" | "health" | "check health" => Intent::Operation(28),
+        "how do i download a profile"
+        | "how do i download my profile"
+        | "download profile help"
+        | "how to download a vpn profile" => Intent::Help(Help::Profile),
+        "how do i connect"
+        | "vpn not connecting"
+        | "my vpn is not connecting"
+        | "connection help" => Intent::Help(Help::Connection),
+        "password help" | "how do i change a password" | "how to change a vpn password" => {
+            Intent::Help(Help::Password)
+        }
+        _ => {
+            // Exact command-like phrases navigate to a form; they never execute a change.
+            for (prefix, operation) in [
+                ("suspend user ", 7),
+                ("activate user ", 7),
+                ("delete user ", 5),
+                ("disconnect user ", 6),
+            ] {
+                if normalized
+                    .strip_prefix(prefix)
+                    .is_some_and(valid_vpn_username)
+                {
+                    return Intent::Operation(operation);
+                }
+            }
+            Intent::Help(Help::Unknown)
+        }
+    }
+}
+fn category_labels(scopes: &[String]) -> Vec<&'static str> {
+    // Familiar primary navigation order, independent of catalog/API routing order.
+    [0, 1, 4, 5, 3, 2, 6, 7, 8]
+        .into_iter()
+        .filter(|index| {
+            OPERATIONS
+                .iter()
+                .any(|op| op.category == *index && permitted(op, scopes))
+        })
+        .map(|index| CATEGORIES[index])
+        .collect()
+}
+fn category_description(category: usize) -> &'static str {
+    match category {
+        0 => {
+            "View accounts, add a user, or manage an existing account. Connection and access are separate states."
+        }
+        1 => {
+            "View device registrations or explicitly issue/revoke one. Availability depends on the configured backend."
+        }
+        2 => "Read or change access policies and limits. Unset limits inherit the base profile.",
+        3 => {
+            "Organize accounts with groups and private notes. These do not change router configuration."
+        }
+        4 => {
+            "View sampled traffic and connection observations. These are incomplete observations, not destination tracking or billing totals."
+        }
+        5 => "Review who did what, or export the filtered retained audit history.",
+        6 => {
+            "Read current component checks and guidance. Diagnostics do not prove every feature or external VPN connection works."
+        }
+        7 => {
+            "Read or preview the setup plan first. Applying changes requires a current reviewed plan and Confirm."
+        }
+        _ => {
+            "Review alert settings for the already-paired recipient. Test delivery is a separate, explicitly confirmed action."
+        }
+    }
 }
 impl<'a> ObjectOption<'a> for Option<Option<&'a serde_json::Map<String, Value>>> {
     fn transpose_option(self) -> Result<Option<&'a serde_json::Map<String, Value>>, ()> {
@@ -1098,9 +1552,29 @@ fn redact(value: &mut Value) {
     match value {
         Value::Object(map) => {
             for (key, value) in map {
-                if ["pass", "token", "secret", "credential", "private_key"]
+                let normalized: String = key
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .flat_map(char::to_lowercase)
+                    .collect();
+                if normalized == "key"
+                    || [
+                        "pass",
+                        "token",
+                        "secret",
+                        "credential",
+                        "privatekey",
+                        "authorization",
+                        "bearer",
+                        "cookie",
+                        "sessionid",
+                        "sessionkey",
+                        "csrf",
+                        "recoverycode",
+                        "clientkey",
+                    ]
                     .iter()
-                    .any(|part| key.to_ascii_lowercase().contains(part))
+                    .any(|part| normalized.contains(part))
                 {
                     *value = Value::String("[hidden]".into())
                 } else {
