@@ -10,6 +10,11 @@ fn pixel_card_separates_connection_access_and_expiry() {
         text,
         "👥 VPN users · 1 returned\n\n⚪ pixel\nConnection: Offline · Access: Enabled\nProfile: default\nExpiry: No expiry\nManaged by portal"
     );
+    assert_eq!(
+        result(&OPERATIONS[1], &json!({"users":value})),
+        text,
+        "The real API wraps the user list in an object"
+    );
     let suspended = result(
         &OPERATIONS[1],
         &json!([{"username":"same","enabled":false,"active":true,"expires_at":0}]),
@@ -179,6 +184,9 @@ fn every_operation_has_bounded_empty_success_and_error_views_without_raw_json() 
 }
 #[test]
 fn setup_and_notification_cards_do_not_invent_effects_or_delivery() {
+    let devices = result(&OPERATIONS[10], &json!({"username":"pixel","devices":[]}));
+    assert!(devices.contains("Account: pixel"));
+    assert!(devices.contains("No records in this result"));
     let setup = result(
         &OPERATIONS[31],
         &json!({"backend_ready":true,"applied":false}),

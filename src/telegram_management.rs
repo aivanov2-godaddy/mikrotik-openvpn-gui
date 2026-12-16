@@ -33,6 +33,15 @@ enum Action {
     Category(usize),
     UserTools(bool),
     Operation(usize),
+    ReadReport(ReadReport),
+    PickAccount {
+        operation: usize,
+        after: Option<String>,
+    },
+    ReadAccount {
+        operation: usize,
+        username: String,
+    },
     Confirm(Prepared),
     FullData {
         operation: usize,
@@ -74,6 +83,193 @@ struct Operation {
     path: &'static str,
     scope: &'static str,
     example: &'static str,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ReadReport {
+    operation: usize,
+    days: Option<u16>,
+    before: Option<i64>,
+}
+impl ReadReport {
+    fn new(operation: usize) -> Result<Self, ()> {
+        let report = Self {
+            operation,
+            days: match operation {
+                24 => Some(30),
+                25 => Some(7),
+                _ => None,
+            },
+            before: None,
+        };
+        report.validate()?;
+        Ok(report)
+    }
+    fn validate(&self) -> Result<(), ()> {
+        if !matches!(
+            self.operation,
+            0 | 1 | 13 | 17 | 21 | 24 | 25 | 26 | 27 | 28 | 29 | 32
+        ) || OPERATIONS
+            .get(self.operation)
+            .is_none_or(|op| op.method != "GET" || op.path.contains('{'))
+        {
+            return Err(());
+        }
+        if matches!(self.operation, 24 | 25) {
+            if !(matches!(self.days, Some(7 | 30))
+                || (self.operation == 25 && self.days == Some(1)))
+            {
+                return Err(());
+            }
+        } else if self.days.is_some() {
+            return Err(());
+        }
+        if self
+            .before
+            .is_some_and(|id| id <= 0 || !matches!(self.operation, 25 | 26))
+        {
+            return Err(());
+        }
+        Ok(())
+    }
+    fn period(self, days: u16) -> Result<Self, ()> {
+        let report = Self {
+            days: Some(days),
+            before: None,
+            ..self
+        };
+        report.validate()?;
+        Ok(report)
+    }
+    fn older(self, before: i64) -> Result<Self, ()> {
+        let report = Self {
+            before: Some(before),
+            ..self
+        };
+        report.validate()?;
+        Ok(report)
+    }
+    fn form(self) -> Result<Value, ()> {
+        self.validate()?;
+        let op = &OPERATIONS[self.operation];
+        // These are catalog-owned read examples, never user-supplied JSON.
+        let mut form: Value = if op.example.is_empty() {
+            serde_json::json!({})
+        } else {
+            serde_json::from_str(op.example).map_err(|_| ())?
+        };
+        if !form
+            .as_object()
+            .is_some_and(|m| m.keys().all(|key| key == "query"))
+        {
+            return Err(());
+        }
+        if let Some(days) = self.days {
+            form["query"]["days"] = serde_json::json!(days)
+        }
+        if let Some(before) = self.before {
+            form["query"]["before"] = serde_json::json!(before)
+        }
+        Ok(form)
+    }
+}
+fn validate_account_read(operation: usize, username: Option<&str>) -> Result<(), ()> {
+    if !matches!(operation, 10 | 22)
+        || OPERATIONS
+            .get(operation)
+            .is_none_or(|op| op.method != "GET")
+        || username.is_some_and(|s| !valid_vpn_username(s) || !valid_segment(s))
+    {
+        return Err(());
+    }
+    Ok(())
+}
+fn account_page(
+    operation: usize,
+    after: Option<&str>,
+    value: &Value,
+) -> Result<(Vec<String>, Option<String>), ()> {
+    validate_account_read(operation, None)?;
+    if after.is_some_and(|s| !valid_vpn_username(s)) {
+        return Err(());
+    }
+    // Both real API endpoints return a { users: [...] } object.
+    let rows = value.get("users").and_then(Value::as_array).ok_or(())?;
+    if operation == 22 && rows.len() > 8 {
+        return Err(());
+    }
+    let mut names: Vec<String> = rows
+        .iter()
+        .filter(|row| {
+            if operation == 10 {
+                row.get("managed_by_portal").and_then(Value::as_bool) == Some(true)
+            } else {
+                row.get("account_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| !id.is_empty())
+            }
+        })
+        .filter_map(|row| row.get("username").and_then(Value::as_str))
+        .filter(|username| valid_vpn_username(username) && valid_segment(username))
+        .filter(|username| operation != 10 || after.is_none_or(|cursor| *username > cursor))
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    let next = if operation == 10 {
+        (names.len() > 8).then(|| names[7].clone())
+    } else {
+        value
+            .get("next_after")
+            .and_then(Value::as_str)
+            .filter(|username| {
+                valid_vpn_username(username)
+                    && after.is_none_or(|cursor| {
+                        username.to_ascii_lowercase() > cursor.to_ascii_lowercase()
+                    })
+            })
+            .map(str::to_owned)
+    };
+    names.truncate(8);
+    Ok((names, next))
+}
+fn report_buttons(report: ReadReport, value: &Value) -> Result<Vec<(&'static str, Action)>, ()> {
+    report.validate()?;
+    let mut buttons = Vec::new();
+    if report.days.is_some() {
+        for (days, label, selected) in [
+            (1, "1 day", "✓ 1 day"),
+            (7, "7 days", "✓ 7 days"),
+            (30, "30 days", "✓ 30 days"),
+        ] {
+            if report.operation == 24 && days == 1 {
+                continue;
+            }
+            buttons.push((
+                if report.days == Some(days) {
+                    selected
+                } else {
+                    label
+                },
+                Action::ReadReport(report.period(days)?),
+            ))
+        }
+    }
+    if matches!(report.operation, 25 | 26)
+        && let Some(before) = value
+            .get("next_before")
+            .and_then(Value::as_i64)
+            .filter(|id| *id > 0)
+    {
+        buttons.push((
+            if report.operation == 26 {
+                "Older events →"
+            } else {
+                "Older observations →"
+            },
+            Action::ReadReport(report.older(before)?),
+        ))
+    }
+    Ok(buttons)
 }
 const CATEGORIES: &[&str] = &[
     "👥 VPN users",
@@ -291,7 +487,7 @@ const OPERATIONS: &[Operation] = &[
     },
     Operation {
         category: 4,
-        label: "Connections / active sessions",
+        label: "Connection history",
         method: "GET",
         path: "/connection-history",
         scope: "stats:read",
@@ -612,9 +808,17 @@ impl Manager {
         index: usize,
         scopes: &[String],
     ) -> Result<(), ()> {
-        let op = &OPERATIONS[index];
+        let op = OPERATIONS.get(index).ok_or(())?;
         if !permitted(op, scopes) {
             return Err(());
+        }
+        if op.method == "GET" {
+            if matches!(index, 10 | 22) {
+                return self.pick_account(state, index, None, scopes).await;
+            }
+            return self
+                .read_report(state, ReadReport::new(index)?, scopes)
+                .await;
         }
         if index == 2 {
             let flow = CreateFlow {
@@ -639,6 +843,125 @@ impl Manager {
             operation: index,
         });
         Ok(())
+    }
+    async fn read_report(
+        &self,
+        state: &AppState,
+        report: ReadReport,
+        scopes: &[String],
+    ) -> Result<(), ()> {
+        report.validate()?;
+        if !permitted(&OPERATIONS[report.operation], scopes) {
+            return Err(());
+        }
+        let prepared = self
+            .prepare(state, report.operation, report.form()?, scopes)
+            .await?;
+        let reply = self
+            .api(state, "GET", &prepared.path, None, None, None)
+            .await?;
+        self.present_read(state, prepared, reply, Some(report))
+            .await
+    }
+    async fn pick_account(
+        &self,
+        state: &AppState,
+        operation: usize,
+        after: Option<String>,
+        scopes: &[String],
+    ) -> Result<(), ()> {
+        validate_account_read(operation, None)?;
+        if after.as_deref().is_some_and(|s| !valid_vpn_username(s))
+            || !permitted(&OPERATIONS[operation], scopes)
+        {
+            return Err(());
+        }
+        if operation == 10 && !scopes.iter().any(|scope| scope == "users:read") {
+            self.say(state,"🔒 Account selection needs another permission\n\nTo choose an account for device information, this API token also needs users:read. Ask the owner to grant that permission. No account was selected.",vec![("‹ Back",Action::Category(1)),("🏠 Menu",Action::Home)]).await?;
+            return Ok(());
+        }
+        let path = if operation == 10 {
+            "/vpn-users".to_owned()
+        } else {
+            let mut query = serde_json::json!({"limit":8});
+            if let Some(after) = after.as_deref() {
+                query["after"] = serde_json::json!(after)
+            }
+            self.prepare(state, 21, serde_json::json!({"query":query}), scopes)
+                .await?
+                .path
+        };
+        let reply = self.api(state, "GET", &path, None, None, None).await?;
+        if !reply.status.is_success() {
+            self.say(
+                state,
+                &display::error(&OPERATIONS[operation], reply.status),
+                vec![
+                    ("‹ Back", Action::Category(OPERATIONS[operation].category)),
+                    ("🏠 Menu", Action::Home),
+                ],
+            )
+            .await?;
+            return Ok(());
+        }
+        let value: Value = serde_json::from_slice(&reply.bytes).map_err(|_| ())?;
+        let (names, next) = account_page(operation, after.as_deref(), &value)?;
+        let shown = names.len();
+        let mut buttons: Vec<(String, Action)> = names
+            .into_iter()
+            .take(8)
+            .map(|username| {
+                (
+                    format!("👤 {username}"),
+                    Action::ReadAccount {
+                        operation,
+                        username,
+                    },
+                )
+            })
+            .collect();
+        if let Some(after) = next {
+            buttons.push((
+                "Next accounts →".into(),
+                Action::PickAccount {
+                    operation,
+                    after: Some(after),
+                },
+            ))
+        }
+        buttons.extend([
+            (
+                "‹ Back".into(),
+                Action::Category(OPERATIONS[operation].category),
+            ),
+            ("🏠 Menu".into(), Action::Home),
+        ]);
+        let (labels, actions): (Vec<_>, Vec<_>) = buttons.into_iter().unzip();
+        self.say(state,&format!("👤 Choose an account\n\n{}\n{}\nNames are refreshed when a page opens. Nothing is selected automatically.",OPERATIONS[operation].label,if shown==0{"No eligible accounts on this page.".to_owned()}else{format!("{shown} account buttons shown. Tap an account to read its information.")}),labels.iter().map(String::as_str).zip(actions).collect()).await?;
+        Ok(())
+    }
+    async fn read_account(
+        &self,
+        state: &AppState,
+        operation: usize,
+        username: &str,
+        scopes: &[String],
+    ) -> Result<(), ()> {
+        validate_account_read(operation, Some(username))?;
+        if !permitted(&OPERATIONS[operation], scopes)
+            || (operation == 10 && !scopes.iter().any(|scope| scope == "users:read"))
+        {
+            return Err(());
+        }
+        let prepared = self
+            .prepare(
+                state,
+                operation,
+                serde_json::json!({"args":{"username":username}}),
+                scopes,
+            )
+            .await?;
+        self.execute(state, prepared).await
     }
     async fn create_prompt(&self, state: &AppState, flow: CreateFlow) -> Result<(), ()> {
         if flow.expires < now() {
@@ -915,6 +1238,22 @@ impl Manager {
                     Action::Operation(index) => {
                         self.clear_flow().await;
                         self.begin_operation(state, index, &scopes).await?;
+                    }
+                    Action::ReadReport(report) => {
+                        self.clear_flow().await;
+                        self.read_report(state, report, &scopes).await?;
+                    }
+                    Action::PickAccount { operation, after } => {
+                        self.clear_flow().await;
+                        self.pick_account(state, operation, after, &scopes).await?;
+                    }
+                    Action::ReadAccount {
+                        operation,
+                        username,
+                    } => {
+                        self.clear_flow().await;
+                        self.read_account(state, operation, &username, &scopes)
+                            .await?;
                     }
                     Action::Confirm(prepared) => {
                         self.clear_flow().await;
@@ -1223,7 +1562,22 @@ impl Manager {
         prepared: Prepared,
         reply: ApiReply,
     ) -> Result<(), ()> {
+        self.present_read(state, prepared, reply, None).await
+    }
+    async fn present_read(
+        &self,
+        state: &AppState,
+        prepared: Prepared,
+        reply: ApiReply,
+        report: Option<ReadReport>,
+    ) -> Result<(), ()> {
         let op = &OPERATIONS[prepared.operation];
+        if let Some(report) = report {
+            report.validate()?;
+            if report.operation != prepared.operation {
+                return Err(());
+            }
+        }
         if !reply.status.is_success() {
             self.say(
                 state,
@@ -1251,13 +1605,34 @@ impl Manager {
             }
             if let Ok(mut value) = serde_json::from_slice::<Value>(&reply.bytes) {
                 redact(&mut value);
-                let summary = display::result(op, &value);
+                let mut summary = display::result(op, &value);
+                if let Some(report) = report {
+                    if let Some(days) = report.days {
+                        summary.push_str(&format!(
+                            "\n\nRequested period: {days} {}.",
+                            if days == 1 { "day" } else { "days" },
+                        ));
+                        if report.operation == 25 {
+                            summary.push_str(if report.before.is_some() {
+                                " Older returned page."
+                            } else {
+                                " Latest returned page."
+                            })
+                        }
+                    }
+                    if matches!(report.operation, 21 | 25 | 26) {
+                        summary.push_str("\nUp to 25 records per returned page.")
+                    }
+                }
                 // Compact encoding avoids indentation amplification for nested results.
                 let material = Zeroizing::new(serde_json::to_vec(&value).map_err(|_| ())?);
                 let mut buttons = vec![
                     ("‹ Back", Action::Category(op.category)),
                     ("🏠 Menu", Action::Home),
                 ];
+                if let Some(report) = report {
+                    buttons.splice(0..0, report_buttons(report, &value)?);
+                }
                 if material.len() <= MAX_CACHED_EXPORT {
                     buttons.insert(
                         0,
@@ -1270,6 +1645,8 @@ impl Manager {
                         ),
                     );
                     self.say(state, &summary, buttons).await?;
+                } else if op.method == "GET" {
+                    self.say(state,&format!("{summary}\n\nThe full result is too large for this chat. Open the portal or narrow the report to see more detail. No JSON attachment was sent."),buttons).await?;
                 } else {
                     self.say(state,&format!("{summary}\n\n📎 The full redacted result is too large for a chat button. A protected document follows when it fits the export limit; narrow your filters if it does not. It may contain private operational metadata."),buttons).await?;
                     if material.len() <= MAX_API_REPLY {

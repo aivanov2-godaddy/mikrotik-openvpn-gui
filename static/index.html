@@ -382,7 +382,7 @@
             <section class="view-panel" id="connections-panel" data-view-panel="connections" hidden>
               <section class="server-status" aria-labelledby="connections-title">
                 <div class="section-heading"><h2 id="connections-title">Connection history</h2><button class="secondary-button" id="connection-refresh" type="button">Refresh</button></div>
-                <p>Observed VPN sessions for portal-managed accounts. Exact disconnect times and activity between polls are unavailable.</p>
+                <p class="connection-intro">Sampled observations, not live status or exact disconnect times. Traffic covers measured intervals, not full session totals.</p>
                 <form class="history-filters" id="connection-filters">
                   <label>Period<select id="connection-days"><option value="1">24 hours</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="180">180 days</option></select></label>
                   <label>Username<input id="connection-username" maxlength="27" autocomplete="off" placeholder="All users"></label>
@@ -390,7 +390,7 @@
                   <button class="secondary-button" type="submit">Apply filters</button>
                 </form>
                 <p id="connection-status" class="users-status" role="status" aria-live="polite">Connection history has not been loaded.</p>
-                <p id="connection-coverage" class="users-status"></p>
+                <details class="connection-methodology"><summary>How these observations are collected</summary><p id="connection-coverage"></p></details>
                 <ul id="connection-list" class="connection-observations"></ul>
                 <button class="secondary-button" id="connection-more" type="button" hidden>Load older observations</button>
               </section>
