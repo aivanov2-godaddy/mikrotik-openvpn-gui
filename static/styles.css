@@ -144,7 +144,7 @@ body.owner-mode .portal-heading { display: none; }
 .delete-button:hover { border-color: #a15a62; background: #4a3037; }
 .user-form { margin: 12px 0; padding: 13px; border: 1px solid var(--line); background: #242f37; }
 .user-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.user-form-grid label { display: grid; gap: 5px; color: #c7d0d6; font-size: 10px; font-weight: 600; }
+.user-form-grid label { display: grid; align-self: start; gap: 5px; color: #c7d0d6; font-size: 10px; font-weight: 600; }
 .user-form-grid input { width: 100%; height: 34px; padding: 0 9px; border: 1px solid #46545f; border-radius: 2px; background: #1b252c; color: var(--ink); font-size: 11px; }
 .user-form-grid input:focus { border-color: var(--blue); outline: 1px solid #20a9f533; }
 .user-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
