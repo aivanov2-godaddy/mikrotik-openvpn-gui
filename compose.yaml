@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
 
   portal:
-    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:d0aecdf4b47573a19a38822eb9538fe9e34b6c60b9d41e1abccd4ce9bdfca9ea # v2.14.3 user-approved static overlay; image security scan bypassed
+    image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:b7d67ceffee51ce40762f90d9777d3b4a07baf90b69312c3488a4812580d2489 # v2.14.4 user-approved static overlay; image security scan bypassed
     depends_on:
       - redis
     environment:
