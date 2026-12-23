@@ -1,0 +1,45 @@
+name: Publish user-approved v2.14.4 static patch
+on:
+  push:
+    branches: [release/user-approved-v2144]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9e2994696af7c14f8629a5b50b8ba73f8e184eec
+          fetch-depth: 0
+      - name: Verify static-only change from running release
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 9e2994696af7c14f8629a5b50b8ba73f8e184eec
+          git merge-base --is-ancestor de1f7c4b0a7a01a79409664190eef98eb41c5f6a HEAD
+          test "$(git diff --name-only de1f7c4b0a7a01a79409664190eef98eb41c5f6a HEAD -- src Cargo.toml Cargo.lock migrations Dockerfile docker-entrypoint.sh static)" = $'static/app.js\nstatic/index.html\nstatic/styles.css\nstatic/themes.css'
+          git diff de1f7c4b0a7a01a79409664190eef98eb41c5f6a HEAD -- static/app.js static/index.html static/styles.css static/themes.css
+      - name: Build exact-source static overlay
+        run: |
+          set -euo pipefail
+          base='ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:d0aecdf4b47573a19a38822eb9538fe9e34b6c60b9d41e1abccd4ce9bdfca9ea'
+          docker pull --platform linux/arm64 "$base"
+          test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:0ca5b0a4768d73ea80cdfa06f59e7c8c5c6cba3c35c492aecb2ddf3b5b3780ec
+          printf 'FROM %s\nCOPY --chown=root:root static /app/static\nUSER 10001:10001\nRUN test ! -w /app/static && test ! -w /app/static/styles.css\n' "$base" > /tmp/portal-static.Dockerfile
+          docker build --platform linux/arm64 -f /tmp/portal-static.Dockerfile --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" --label org.opencontainers.image.revision=9e2994696af7c14f8629a5b50b8ba73f8e184eec -t portal-user-approved:candidate .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}/{{.Config.User}}' portal-user-approved:candidate)" = linux/arm64/10001:10001
+          old="$(docker run --rm --network none --entrypoint sha256sum "$base" /usr/local/bin/vpn-portal | cut -d' ' -f1)"
+          new="$(docker run --rm --network none --entrypoint sha256sum portal-user-approved:candidate /usr/local/bin/vpn-portal | cut -d' ' -f1)"
+          test "$old" = "$new"
+          echo 'Static overlay uses the existing production executable and runtime; image scan was not run for this user-authorized patch.'
+      - name: Publish explicitly approved image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image='ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui:v2.14.4-user-approved'
+          docker tag portal-user-approved:candidate "$image"
+          docker push "$image"
+          echo 'Image was published without an image security gate per explicit owner instruction.' >> "$GITHUB_STEP_SUMMARY"
