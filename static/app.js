@@ -806,7 +806,7 @@ async function toggleVpnUserDevices(username, userRow, button) {
   const detailsRow = document.createElement("tr");
   detailsRow.className = "vpn-user-devices-row";
   const detailsCell = document.createElement("td");
-  detailsCell.colSpan = 4;
+  detailsCell.colSpan = 5;
   const panel = document.createElement("div");
   panel.className = "vpn-user-devices";
   const status = document.createElement("p");
@@ -1158,7 +1158,7 @@ async function refreshInventory() {
       openDevicesUsername = null;
       const row = document.createElement("tr");
       const cell = document.createElement("td");
-      cell.colSpan = 4;
+      cell.colSpan = 5;
       cell.textContent = "No OpenVPN users found.";
       row.append(cell);
       userList.append(row);
@@ -1169,11 +1169,17 @@ async function refreshInventory() {
         username.textContent = user.username || "Unknown";
         const profile = document.createElement("td");
         profile.textContent = user.profile || "—";
-        const status = document.createElement("td");
+        const connection = document.createElement("td");
+        const connectionLabel = document.createElement("span");
+        connectionLabel.className = "user-connection-status";
+        connectionLabel.dataset.state = user.active ? "online" : "offline";
+        connectionLabel.textContent = user.active ? "Online" : "Offline";
+        connection.append(connectionLabel);
+        const access = document.createElement("td");
         const enabled = user.enabled === true ? "Enabled" : user.enabled === false ? "Disabled" : "Unknown";
-        status.textContent = user.active ? "Connected · " + enabled : "Offline · " + enabled;
+        access.textContent = enabled;
         if (Number.isSafeInteger(user.expires_at)) {
-          status.textContent += " · " + (user.expires_at * 1000 <= Date.now() ? "Expired " : "Expires ") + new Date(user.expires_at * 1000).toLocaleString();
+          access.textContent += " · " + (user.expires_at * 1000 <= Date.now() ? "Expired " : "Expires ") + new Date(user.expires_at * 1000).toLocaleString();
         }
         const actions = document.createElement("td");
         if (canManageUsers() && user.managed_by_portal && user.username) {
@@ -1194,7 +1200,7 @@ async function refreshInventory() {
           actions.textContent = "—";
         }
         actions.className = "user-row-actions";
-        row.append(username, profile, status, actions);
+        row.append(username, profile, connection, access, actions);
         userList.append(row);
       }
     }

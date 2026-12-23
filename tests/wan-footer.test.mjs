@@ -50,6 +50,33 @@ function response(data) { return { status: 200, ok: true, json: async () => data
 function deferred() { let resolve; let reject; const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; }); return { promise, resolve, reject }; }
 function readings(context) { return context.footerStatusCopy.children.map(item => item.children.map(child => child.textContent)); }
 
+test("VPN user rows separate connection and access states and retain expiry", async () => {
+  const data = inventory("0");
+  data.vpn_users = [
+    { username: "online", profile: "default", active: true, enabled: true },
+    { username: "offline", profile: "default", active: false, enabled: false, expires_at: 1 },
+    { username: "unknown", profile: "default", active: false, enabled: null },
+  ];
+  const context = harness(async () => response(data));
+  await context.refreshInventory();
+  const rows = context.userList.children;
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].children.length, 5);
+  assert.equal(rows[0].children[2].children[0].textContent, "Online");
+  assert.equal(rows[0].children[2].children[0].dataset.state, "online");
+  assert.equal(rows[0].children[3].textContent, "Enabled");
+  assert.equal(rows[1].children[2].children[0].textContent, "Offline");
+  assert.equal(rows[1].children[2].children[0].dataset.state, "offline");
+  assert.match(rows[1].children[3].textContent, /^Disabled · Expired /);
+  assert.equal(rows[2].children[3].textContent, "Unknown");
+});
+
+test("the empty VPN user row spans all five columns", async () => {
+  const context = harness();
+  await context.refreshInventory();
+  assert.equal(context.userList.children[0].children[0].colSpan, 5);
+});
+
 test("formats cumulative counters in decimal GB/TB without losing unsigned 64-bit precision", () => {
   const context = harness();
   for (const [value, expected] of [

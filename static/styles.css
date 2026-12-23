@@ -148,6 +148,7 @@ body.owner-mode .portal-heading { display: none; }
 .user-form-grid input { width: 100%; height: 34px; padding: 0 9px; border: 1px solid #46545f; border-radius: 2px; background: #1b252c; color: var(--ink); font-size: 11px; }
 .user-form-grid input:focus { border-color: var(--blue); outline: 1px solid #20a9f533; }
 .user-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.user-connection-status[data-state="online"] { color: #86e8b5; font-weight: 600; }
 .users-status { min-height: 0; margin: 0; color: #97a5ae; font-size: 10px; line-height: 1.5; }
 .users-status:not(:empty) { margin: 8px 0; }
 .users-status[data-state="error"] { color: #f08a8f; }
