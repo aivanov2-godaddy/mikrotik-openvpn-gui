@@ -460,10 +460,8 @@ fn parse_html(body: &str) -> Parsed {
         .select(&selector("img"))
         .filter_map(|e| {
             let v = e.value();
-            let indicates_logo = e
-                .ancestors()
-                .take(4)
-                .filter_map(scraper::ElementRef::wrap)
+            let indicates_logo = std::iter::once(e)
+                .chain(e.ancestors().take(3).filter_map(scraper::ElementRef::wrap))
                 .any(|ancestor| {
                     let element = ancestor.value();
                     ["alt", "class", "id", "aria-label", "src"]
