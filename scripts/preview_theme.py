@@ -40,12 +40,22 @@ class Preview(SimpleHTTPRequestHandler):
         self.payload(json.dumps(data).encode(), "application/json", status, cookie)
 
     def payload(self, data, content_type, status=200, cookie=None):
+        if cookie is not None and cookie not in ("", "owner", "operator", "viewer", "client"):
+            raise ValueError("Invalid preview role")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
-        if cookie is not None:
-            self.send_header("Set-Cookie", "preview_role=" + cookie + "; Path=/; SameSite=Strict; HttpOnly")
+        if cookie == "owner":
+            self.send_header("Set-Cookie", "preview_role=owner; Path=/; SameSite=Strict; HttpOnly")
+        elif cookie == "operator":
+            self.send_header("Set-Cookie", "preview_role=operator; Path=/; SameSite=Strict; HttpOnly")
+        elif cookie == "viewer":
+            self.send_header("Set-Cookie", "preview_role=viewer; Path=/; SameSite=Strict; HttpOnly")
+        elif cookie == "client":
+            self.send_header("Set-Cookie", "preview_role=client; Path=/; SameSite=Strict; HttpOnly")
+        elif cookie == "":
+            self.send_header("Set-Cookie", "preview_role=; Path=/; SameSite=Strict; HttpOnly")
         self.end_headers()
         self.wfile.write(data)
 
