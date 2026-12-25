@@ -11,12 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 2a818cfb889a1015d273f17ea2c88aa41972db46
+          ref: a298e70b2b9cc4081b7cdad70f8889717a524010
           persist-credentials: false
       - name: Install Rust
         run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt
       - name: Check formatting
         run: cargo +1.94.0 fmt --all -- --check
+      - name: Run backend test suite
+        run: cargo +1.94.0 test --locked
       - name: Test browser logic
         run: node --test tests/connection-history.test.mjs scripts/test_theme_selection.cjs
       - name: Check reference connectivity
@@ -42,6 +44,8 @@ jobs:
                   let css = sheets.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join("\n");
                   let (accent, background, _) = brand_colors(&css, parsed.primary);
                   assert!(!css.is_empty(), "reference stylesheets not detected");
+                  assert_ne!(accent, "#4d8cbb", "accent fell back");
+                  assert_ne!(background, "#101829", "background fell back");
 
                   let mut found_font = false;
                   for (url, text) in &sheets {
