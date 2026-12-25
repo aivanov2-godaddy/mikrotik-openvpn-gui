@@ -1,0 +1,78 @@
+name: Publish verified issue 200 candidates
+on:
+  push:
+    branches: [release/issue200-image-publisher]
+permissions:
+  contents: read
+  actions: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch and verify exact tested artifacts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = a89c387439bd49a8bb8318b6c84501ffad4d7bb5
+          mkdir -m 700 "$RUNNER_TEMP/issue200"
+          cd "$RUNNER_TEMP/issue200"
+          gh api repos/aivanov2-godaddy/mikrotik-openvpn-gui/actions/artifacts/17861055352/zip > portal.zip
+          gh api repos/aivanov2-godaddy/mikrotik-openvpn-gui/actions/artifacts/17860751485/zip > redis-arm.zip
+          gh api repos/aivanov2-godaddy/mikrotik-openvpn-gui/actions/artifacts/17860830970/zip > redis-amd.zip
+          s="$GITHUB_WORKSPACE/scripts/security"
+          python3 "$s/extract-retained-artifact.py" portal.zip 786cb33615634afa7e708b643c524b36368cb7e08ea554900b54511275238282 portal portal
+          python3 "$s/extract-retained-artifact.py" redis-arm.zip 1d5d7a5248b9e36cc2ef6b66f36661632a7ba974eb1335d9fe2f8205b9ffdd47 redis-arm redis
+          python3 "$s/extract-retained-artifact.py" redis-amd.zip ccbf41713ebf8432d621330c9b20a4c84de9ce7f6163d7d3e51b3c4dad1ecb8c redis-amd redis
+          python3 "$s/verify-retained-image.py" portal portal arm64 sha256:41f46cc743ae9011ea414adf4073ec0c56e3744bd7fbee2ecae682b4adc243de 419fdd3c142ed4b1db905406f6101dcaca53925bb567799b55399aab9c1e9af6
+          python3 "$s/verify-retained-image.py" redis-arm redis arm64 sha256:0c7064f154b7b23f3bd1697b79a3c0fa697a19dd95426e043012067850c5da94 8e387ef45213312d4e93d6a8b0ea8270698b1c46a583fd60eb711837ae0de6a1
+          python3 "$s/verify-retained-image.py" redis-amd redis amd64 sha256:1617c4fb9ad9f12ee430f0b00ee1720a111692646d29096a08561bc404322001 ddb9016c08cbaeb625b0549aee3534a59f74a9a4024bcf4ec7a98f0155236caa
+          for d in portal redis-arm redis-amd; do docker load -i "$d/image.tar.gz"; (cd "$d" && sha256sum -c image.tar.gz.sha256); done
+          for config in sha256:41f46cc743ae9011ea414adf4073ec0c56e3744bd7fbee2ecae682b4adc243de sha256:0c7064f154b7b23f3bd1697b79a3c0fa697a19dd95426e043012067850c5da94 sha256:1617c4fb9ad9f12ee430f0b00ee1720a111692646d29096a08561bc404322001; do test "$(docker image inspect --format '{{.Id}}' "$config")" = "$config"; done
+      - name: Install scanner and rescan ARM images
+        run: |
+          set -euo pipefail
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          export PATH="$RUNNER_TEMP/security-tools:$PATH" TRIVY_CACHE_DIR="$RUNNER_TEMP/fresh-trivy"
+          bash scripts/security/scan-image.sh sha256:41f46cc743ae9011ea414adf4073ec0c56e3744bd7fbee2ecae682b4adc243de portal "$RUNNER_TEMP/portal-scan" docker sha256:41f46cc743ae9011ea414adf4073ec0c56e3744bd7fbee2ecae682b4adc243de
+          bash scripts/security/scan-image.sh sha256:0c7064f154b7b23f3bd1697b79a3c0fa697a19dd95426e043012067850c5da94 redis "$RUNNER_TEMP/redis-scan" docker sha256:0c7064f154b7b23f3bd1697b79a3c0fa697a19dd95426e043012067850c5da94
+      - name: Publish and independently verify registry contents
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          p=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui
+          r=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis
+          tag="issue200-candidate-a89c387-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag sha256:41f46cc743ae9011ea414adf4073ec0c56e3744bd7fbee2ecae682b4adc243de "$p:$tag"
+          docker tag sha256:0c7064f154b7b23f3bd1697b79a3c0fa697a19dd95426e043012067850c5da94 "$r:$tag-arm64"
+          docker tag sha256:1617c4fb9ad9f12ee430f0b00ee1720a111692646d29096a08561bc404322001 "$r:$tag-amd64"
+          docker push "$p:$tag"
+          docker push "$r:$tag-arm64"
+          docker push "$r:$tag-amd64"
+          v=scripts/security/verify-registry-candidate.py
+          root="$RUNNER_TEMP/issue200"
+          pd="$(python3 "$v" aivanov2-godaddy/mikrotik-openvpn-gui "$tag" image "$root/portal/image-inspect.json")"
+          ad="$(python3 "$v" aivanov2-godaddy/mikrotik-openvpn-redis "$tag-arm64" image "$root/redis-arm/image-inspect.json")"
+          xd="$(python3 "$v" aivanov2-godaddy/mikrotik-openvpn-redis "$tag-amd64" image "$root/redis-amd/image-inspect.json")"
+          docker buildx imagetools create --tag "$r:$tag" "$r@$ad" "$r@$xd"
+          index="$(python3 "$v" aivanov2-godaddy/mikrotik-openvpn-redis "$tag" index "{\"linux/arm64\":\"$ad\",\"linux/amd64\":\"$xd\"}")"
+          echo "Portal: $p@$pd" >> "$GITHUB_STEP_SUMMARY"
+          echo "Redis ARM64: $r@$ad" >> "$GITHUB_STEP_SUMMARY"
+          echo "Redis AMD64: $r@$xd" >> "$GITHUB_STEP_SUMMARY"
+          echo "Redis index: $r@$index" >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$p" "$r" "$pd" "$ad" "$xd" "$index" "$tag" <<'PY'
+          import json,sys
+          p,r,pd,ad,xd,index,tag=sys.argv[1:]
+          with open('issue200-publication.json','w') as f: json.dump({'source':'a89c387439bd49a8bb8318b6c84501ffad4d7bb5','portal':p+'@'+pd,'redis_arm64':r+'@'+ad,'redis_amd64':r+'@'+xd,'redis_index':r+'@'+index,'tag':tag},f,indent=2)
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: issue200-publication-evidence
+          path: issue200-publication.json
+          if-no-files-found: error
