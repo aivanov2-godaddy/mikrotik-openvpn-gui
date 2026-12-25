@@ -35,3 +35,16 @@ jobs:
           export PATH="$RUNNER_TEMP/security-tools:$PATH" TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy"
           image=$(docker image inspect --format '{{.Id}}' brand-connections:test)
           bash scripts/security/scan-image.sh "$image" portal "$RUNNER_TEMP/security-reports" docker "$image"
+      - name: Retain tested candidate for deployment
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/brand-image"
+          docker save brand-connections:test | gzip -1 > "$RUNNER_TEMP/brand-image/image.tar.gz"
+          docker image inspect brand-connections:test > "$RUNNER_TEMP/brand-image/image-inspect.json"
+          (cd "$RUNNER_TEMP/brand-image" && sha256sum image.tar.gz > image.tar.gz.sha256)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: brand-connections-tested-arm64
+          path: ${{ runner.temp }}/brand-image/
+          retention-days: 1
+          if-no-files-found: error
