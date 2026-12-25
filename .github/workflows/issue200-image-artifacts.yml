@@ -1,0 +1,204 @@
+name: Prepare tested security image artifacts
+on:
+  push:
+    branches: [release/issue200-image-artifacts]
+permissions:
+  contents: read
+jobs:
+  portal:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: a89c387439bd49a8bb8318b6c84501ffad4d7bb5
+          persist-credentials: false
+      - name: Build exact-source portal candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a89c387439bd49a8bb8318b6c84501ffad4d7bb5
+          docker build --platform linux/arm64 --label org.opencontainers.image.source=https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui --label org.opencontainers.image.revision=a89c387439bd49a8bb8318b6c84501ffad4d7bb5 --file scripts/security/Dockerfile.ubuntu-runtime-candidate --tag issue200-portal:artifact .
+          docker image inspect --format '{{.Id}}' issue200-portal:artifact > "$RUNNER_TEMP/portal-config-id"
+      - name: Verify source assets and dynamic dependencies
+        run: |
+          set -euo pipefail
+          config="$(cat "$RUNNER_TEMP/portal-config-id")"
+          fixture="$(docker create --network none "$config")"
+          cleanup() { result=$?; trap - EXIT; docker rm -v "$fixture" >/dev/null 2>&1 || result=1; exit "$result"; }
+          trap cleanup EXIT
+          docker cp "$fixture:/app/static" "$RUNNER_TEMP/candidate-static"
+          docker cp "$fixture:/usr/local/bin/docker-entrypoint.sh" "$RUNNER_TEMP/candidate-entrypoint.sh"
+          diff -r static "$RUNNER_TEMP/candidate-static"
+          cmp docker-entrypoint.sh "$RUNNER_TEMP/candidate-entrypoint.sh"
+          docker run --rm --network none --entrypoint sh "$config" -c 'ldd /usr/local/bin/vpn-portal > /tmp/linked-libraries && ! grep -F "not found" /tmp/linked-libraries && openssl version'
+      - name: Test process, data, and encrypted TLS startup
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Id}}' issue200-portal:artifact)" = "$(cat "$RUNNER_TEMP/portal-config-id")"
+          config="$(cat "$RUNNER_TEMP/portal-config-id")"
+          bash scripts/security/smoke-runtime.sh "$config"
+          bash scripts/security/smoke-encrypted-tls.sh "$config"
+          python3 - "$config" <<'PY'
+          import json,sys
+          from pathlib import Path
+          Path('security-reports/encrypted-tls-smoke.json').write_text(json.dumps({'image_config':sys.argv[1], 'source_revision':'a89c387439bd49a8bb8318b6c84501ffad4d7bb5', 'passed':True})+'\n')
+          PY
+      - name: Install verified scanner
+        run: |
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          printf '%s\n' "$RUNNER_TEMP/security-tools" >> "$GITHUB_PATH"
+      - name: Scan and package the tested image
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          set -euo pipefail
+          mkdir -p issue200-portal-artifact
+          config="$(docker image inspect --format '{{.Id}}' issue200-portal:artifact)"
+          test "$config" = "$(cat "$RUNNER_TEMP/portal-config-id")"
+          python3 - "$config" <<'PY'
+          import json,sys
+          with open('security-reports/runtime-smoke.json', encoding='utf-8') as file:
+              evidence = json.load(file)
+          assert evidence['image_config'] == sys.argv[1] and evidence['passed'] is True and evidence['cleanup_verified'] is True
+          PY
+          cp security-reports/runtime-smoke.json issue200-portal-artifact/runtime-smoke.json
+          cp security-reports/encrypted-tls-smoke.json issue200-portal-artifact/encrypted-tls-smoke.json
+          bash scripts/security/scan-image.sh "$config" portal issue200-portal-artifact docker "$config"
+          docker image inspect "$config" > issue200-portal-artifact/image-inspect.json
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" issue200-portal-artifact/trivy-db.json
+          trivy --version > issue200-portal-artifact/trivy-version.txt
+          printf '%s\n' a89c387439bd49a8bb8318b6c84501ffad4d7bb5 > issue200-portal-artifact/source-revision.txt
+          docker save "$config" | gzip -1 > issue200-portal-artifact/image.tar.gz
+          (cd issue200-portal-artifact && sha256sum image.tar.gz > image.tar.gz.sha256)
+      - name: Preserve scanner metadata when available
+        if: always()
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          mkdir -p issue200-portal-artifact
+          if [ -f "$TRIVY_CACHE_DIR/db/metadata.json" ]; then cp "$TRIVY_CACHE_DIR/db/metadata.json" issue200-portal-artifact/trivy-db.json; fi
+          if command -v trivy >/dev/null 2>&1; then trivy --version > issue200-portal-artifact/trivy-version.txt; fi
+      - name: Retain diagnostic evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: issue200-portal-failure-a89c387
+          path: |
+            security-reports/
+            issue200-portal-artifact/*.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Retain tested image and evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: issue200-portal-tested-a89c387
+          path: issue200-portal-artifact/
+          retention-days: 7
+          if-no-files-found: error
+  redis:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: a89c387439bd49a8bb8318b6c84501ffad4d7bb5
+          persist-credentials: false
+      - name: Build exact-source Redis candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a89c387439bd49a8bb8318b6c84501ffad4d7bb5
+          docker build --platform linux/arm64 --label org.opencontainers.image.source=https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui --label org.opencontainers.image.revision=a89c387439bd49a8bb8318b6c84501ffad4d7bb5 --file scripts/security/Dockerfile.redis-candidate --tag issue200-redis:artifact .
+          docker image inspect --format '{{.Id}}' issue200-redis:artifact > "$RUNNER_TEMP/redis-config-id"
+          docker run --rm --entrypoint sh "$(cat "$RUNNER_TEMP/redis-config-id")" -c 'apk info -e busybox=1.37.0-r24 busybox-binsh=1.37.0-r24 ssl_client=1.37.0-r24'
+      - name: Test Redis startup and portal integration
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.94.0 --profile minimal
+          config="$(cat "$RUNNER_TEMP/redis-config-id")"
+          fixture_id="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+          cleanup() {
+            result=$?
+            trap - EXIT
+            set +e
+            for name in issue200-redis-auth-fixture issue200-redis-fixture; do
+              if docker container inspect "$name" >/dev/null 2>&1; then
+                if [[ "$(docker container inspect --format '{{index .Config.Labels "io.vpn-portal.issue200"}}' "$name")" == "$fixture_id" ]]; then docker rm -f "$name" >/dev/null || result=1; else result=1; fi
+              fi
+            done
+            docker info >/dev/null 2>&1 || result=1
+            exit "$result"
+          }
+          trap cleanup EXIT
+          docker run -d --name issue200-redis-auth-fixture --label "io.vpn-portal.issue200=$fixture_id" "$config" --save '' --appendonly no --requirepass disposable-ci-password
+          test "$(docker container inspect --format '{{.Image}}' issue200-redis-auth-fixture)" = "$config"
+          for n in {1..30}; do
+            if [ "$(docker exec -e REDISCLI_AUTH=disposable-ci-password issue200-redis-auth-fixture redis-cli ping 2>/dev/null || true)" = PONG ]; then break; fi
+            sleep 1
+          done
+          [[ "$(docker exec issue200-redis-auth-fixture redis-cli ping)" == NOAUTH* ]]
+          test "$(docker exec -e REDISCLI_AUTH=disposable-ci-password issue200-redis-auth-fixture redis-cli ping)" = PONG
+          docker restart issue200-redis-auth-fixture >/dev/null
+          for n in {1..30}; do
+            if [ "$(docker exec -e REDISCLI_AUTH=disposable-ci-password issue200-redis-auth-fixture redis-cli ping 2>/dev/null || true)" = PONG ]; then break; fi
+            sleep 1
+          done
+          test "$(docker exec -e REDISCLI_AUTH=disposable-ci-password issue200-redis-auth-fixture redis-cli ping)" = PONG
+          docker rm -f issue200-redis-auth-fixture >/dev/null
+          docker run -d --name issue200-redis-fixture --label "io.vpn-portal.issue200=$fixture_id" -p 127.0.0.1:6379:6379 "$config" --save '' --appendonly no
+          test "$(docker container inspect --format '{{.Image}}' issue200-redis-fixture)" = "$(cat "$RUNNER_TEMP/redis-config-id")"
+          for n in {1..30}; do
+            if [ "$(docker exec issue200-redis-fixture redis-cli ping 2>/dev/null || true)" = PONG ]; then break; fi
+            sleep 1
+          done
+          test "$(docker exec issue200-redis-fixture redis-cli ping)" = PONG
+          cargo test --locked redis_integration_ -- --ignored --test-threads=1
+          mkdir -p issue200-redis-artifact
+          python3 - "$config" <<'PY'
+          import json,sys
+          from pathlib import Path
+          Path('issue200-redis-artifact/runtime-tests.json').write_text(json.dumps({'image_config':sys.argv[1], 'source_revision':'a89c387439bd49a8bb8318b6c84501ffad4d7bb5', 'auth_restart_and_portal_integration_passed':True})+'\n')
+          PY
+      - name: Install verified scanner
+        run: |
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          printf '%s\n' "$RUNNER_TEMP/security-tools" >> "$GITHUB_PATH"
+      - name: Scan and package the tested image
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          set -euo pipefail
+          mkdir -p issue200-redis-artifact
+          config="$(docker image inspect --format '{{.Id}}' issue200-redis:artifact)"
+          test "$config" = "$(cat "$RUNNER_TEMP/redis-config-id")"
+          bash scripts/security/scan-image.sh "$config" redis issue200-redis-artifact docker "$config"
+          docker image inspect "$config" > issue200-redis-artifact/image-inspect.json
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" issue200-redis-artifact/trivy-db.json
+          trivy --version > issue200-redis-artifact/trivy-version.txt
+          printf '%s\n' a89c387439bd49a8bb8318b6c84501ffad4d7bb5 > issue200-redis-artifact/source-revision.txt
+          docker save "$config" | gzip -1 > issue200-redis-artifact/image.tar.gz
+          (cd issue200-redis-artifact && sha256sum image.tar.gz > image.tar.gz.sha256)
+      - name: Preserve scanner metadata when available
+        if: always()
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          mkdir -p issue200-redis-artifact
+          if [ -f "$TRIVY_CACHE_DIR/db/metadata.json" ]; then cp "$TRIVY_CACHE_DIR/db/metadata.json" issue200-redis-artifact/trivy-db.json; fi
+          if command -v trivy >/dev/null 2>&1; then trivy --version > issue200-redis-artifact/trivy-version.txt; fi
+      - name: Retain diagnostic evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: issue200-redis-failure-a89c387
+          path: issue200-redis-artifact/*.json
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Retain tested image and evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: issue200-redis-tested-a89c387
+          path: issue200-redis-artifact/
+          retention-days: 7
+          if-no-files-found: error
