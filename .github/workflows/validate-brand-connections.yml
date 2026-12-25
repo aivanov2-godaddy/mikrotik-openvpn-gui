@@ -11,16 +11,55 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 39b70fc142e0ae7b2e278430ddfcd8565f176548
+          ref: 4889a6f41dcf326d7c0fbe53d442d39c7d3fdf18
           persist-credentials: false
       - name: Install Rust
         run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt
       - name: Check formatting
         run: cargo +1.94.0 fmt --all -- --check
-      - name: Test website branding
-        run: cargo +1.94.0 test --locked custom_brand -- --nocapture
-      - name: Test connection history
-        run: cargo +1.94.0 test --locked connection_history -- --nocapture
+      - name: Run backend test suite
+        run: cargo +1.94.0 test --locked
       - name: Test browser logic
         run: node --test tests/connection-history.test.mjs scripts/test_theme_selection.cjs
-
+      - name: Verify extraction from reference website
+        run: |
+          cat >> src/custom_brand.rs <<'RUST'
+          #[cfg(test)]
+          mod live_reference_check {
+              use super::*;
+              #[tokio::test]
+              async fn live_reference_site() {
+                  let url = Url::parse("https://status.wanted.sx/").unwrap();
+                  let (base, html) = fetch(&url, PAGE_LIMIT).await.unwrap();
+                  let parsed = parse_html(&String::from_utf8_lossy(&html));
+                  let mut sheets: Vec<(Url, String)> = parsed.css.into_iter().map(|s| (base.clone(), s)).collect();
+                  for path in parsed.styles {
+                      if let Ok((url, bytes)) = fetch(&base.join(&path).unwrap(), CSS_LIMIT).await {
+                          sheets.push((url, String::from_utf8_lossy(&bytes).into_owned()));
+                      }
+                  }
+                  let css = sheets.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join("\n");
+                  let (accent, background, _) = brand_colors(&css, parsed.primary);
+                  assert_ne!(accent, "#4d8cbb", "accent fell back");
+                  assert_ne!(background, "#101829", "background fell back");
+                  let mut found_font = false;
+                  for (url, text) in &sheets {
+                      if let Some(path) = font_src(text) {
+                          if let Ok((_, bytes)) = fetch(&url.join(&path).unwrap(), ASSET_LIMIT).await {
+                              if woff2(&bytes) { found_font = true; break; }
+                          }
+                      }
+                  }
+                  assert!(found_font, "reference font not detected");
+                  let mut found_logo = false;
+                  for path in parsed.logos {
+                      if let Ok((_, bytes)) = fetch(&base.join(&path).unwrap(), ASSET_LIMIT).await {
+                          if raster(&bytes).is_some() || ico_png(&bytes).is_some() { found_logo = true; break; }
+                      }
+                  }
+                  assert!(found_logo, "reference logo or icon not detected");
+                  println!("Detected reference accent {accent}, background {background}, font and logo/icon");
+              }
+          }
+          RUST
+          cargo +1.94.0 test --locked live_reference_site -- --nocapture
