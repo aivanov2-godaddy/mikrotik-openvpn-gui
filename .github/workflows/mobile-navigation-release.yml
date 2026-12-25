@@ -44,6 +44,11 @@ jobs:
       - name: Test image startup and encrypted TLS
         run: |
           set -euo pipefail
+          # These are disposable test fixtures, not enabled workflow definitions.
+          mkdir -p .github/workflows
+          redis='ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis@sha256:75c2d2cad3e718b0f1daf8a3f144265d5f1cd8ae247f413d595e533284b1fb6d'
+          printf 'image: %s\n' "$redis" > .github/workflows/ci.yml
+          printf 'image: %s\n' "$redis" > .github/workflows/publish-arm64.yml
           bash scripts/security/smoke-runtime.sh mobile-navigation:tested
           bash scripts/security/smoke-encrypted-tls.sh mobile-navigation:tested
       - name: Scan tested image
