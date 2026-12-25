@@ -29,6 +29,7 @@ jobs:
               use super::*;
               #[tokio::test]
               async fn live_reference_site() {
+                  let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                   let url = Url::parse("https://status.wanted.sx/").unwrap();
                   let (base, html) = fetch(&url, PAGE_LIMIT).await.unwrap();
                   let parsed = parse_html(&String::from_utf8_lossy(&html));
