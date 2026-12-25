@@ -66,23 +66,3 @@ postprocessing/build/index.js:
    * Copyright 2015-2026 Raoul van Rüschen
    * @license Zlib
    */
-
-gsap/gsap-core.js:
-  /*!
-   * GSAP 3.15.1
-   * https://gsap.com
-   *
-   * @license Copyright 2008-2026, GreenSock. All rights reserved.
-   * Subject to the terms at https://gsap.com/standard-license
-   * @author: Jack Doyle, jack@greensock.com
-  */
-
-gsap/CSSPlugin.js:
-  /*!
-   * CSSPlugin 3.15.1
-   * https://gsap.com
-   *
-   * Copyright 2008-2026, GreenSock. All rights reserved.
-   * Subject to the terms at https://gsap.com/standard-license
-   * @author: Jack Doyle, jack@greensock.com
-  */
