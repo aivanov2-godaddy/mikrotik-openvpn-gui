@@ -63,6 +63,65 @@ class RecoveryReceiptTests(unittest.TestCase):
     def read_receipt(self):
         return receipt.json.loads((self.bundle / "receipt.json").read_text(encoding="utf-8"))
 
+    def portal_args(self, command, **overrides):
+        portal = Path(self.temporary.name) / "portal-only"
+        portal.mkdir(exist_ok=True)
+        database = portal / "portal.sqlite"
+        if not database.exists():
+            database.write_bytes(b"synthetic-portal-database")
+        values = {**self.metadata, "bundle": portal, "scope": "portal", **overrides}
+        values.update(command=command, max_age_hours=24)
+        if command == "create":
+            values.update(captured_utc=(dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat(),
+                          artifact=["portal_sqlite=portal.sqlite"])
+        return receipt.argparse.Namespace(**values)
+
+    def test_portal_only_receipt_verifies_without_router_artifacts(self):
+        args = self.portal_args("create")
+        created = receipt.create(args)
+        verified = receipt.verify(self.portal_args("verify"))
+        self.assertEqual(verified["result"], "verified")
+        for result in (created, verified):
+            self.assertEqual(result["scope"], "portal")
+            self.assertIs(result["routeros_restore_tested"], False)
+        value = receipt.json.loads((args.bundle / "receipt.json").read_text(encoding="utf-8"))
+        self.assertEqual(value["format"], "mikrotik-openvpn-gui-portal-recovery-receipt-v1")
+        self.assertEqual(set(value["artifacts"]), {"portal_sqlite"})
+        with self.assertRaisesRegex(receipt.ReceiptError, "scope"):
+            receipt.verify(self.portal_args("verify", scope="full"))
+
+    def test_full_receipt_cannot_be_verified_as_portal_only(self):
+        receipt.create(self.create_args())
+        with self.assertRaisesRegex(receipt.ReceiptError, "scope"):
+            receipt.verify(self.verify_args(scope="portal"))
+
+    def test_portal_only_receipt_detects_tampering(self):
+        args = self.portal_args("create")
+        receipt.create(args)
+        (args.bundle / "portal.sqlite").write_bytes(b"changed")
+        with self.assertRaisesRegex(receipt.ReceiptError, "differs from the receipt"):
+            receipt.verify(self.portal_args("verify"))
+
+    def test_portal_scope_requires_database_and_conditional_profile_key(self):
+        args = self.portal_args("create", profile_key_required=True)
+        with self.assertRaisesRegex(receipt.ReceiptError, "requires a labelled key"):
+            receipt.create(args)
+        (args.bundle / "profile-key").write_bytes(b"synthetic-profile-key")
+        args.artifact.append("portal_profile_key=profile-key")
+        receipt.create(args)
+        self.assertEqual(receipt.verify(self.portal_args("verify", profile_key_required=True))["result"], "verified")
+        with self.assertRaisesRegex(receipt.ReceiptError, "requirement does not match"):
+            receipt.verify(self.portal_args("verify"))
+
+    def test_portal_scope_rejects_router_roles_and_missing_database(self):
+        args = self.portal_args("create")
+        args.artifact = []
+        with self.assertRaisesRegex(receipt.ReceiptError, "required artifacts"):
+            receipt.create(args)
+        args.artifact = ["portal_sqlite=portal.sqlite", "routeros_backup=portal.sqlite"]
+        with self.assertRaisesRegex(receipt.ReceiptError, "known names"):
+            receipt.create(args)
+
     def test_create_and_verify_keeps_receipt_non_sensitive_and_target_bound(self):
         result = receipt.create(self.create_args())
         self.assertEqual(result["result"], "created")
