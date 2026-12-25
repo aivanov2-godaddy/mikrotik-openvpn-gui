@@ -625,7 +625,19 @@ async fn scan_inner(s: AppState, input: ScanRequest) -> Result<Json<ScanResult>,
         .map(|(_, sheet)| sheet.as_str())
         .collect::<Vec<_>>()
         .join("\n");
+    let has_theme_color = parsed.primary.is_some();
     let (primary, background, text) = brand_colors(&css_combined, parsed.primary);
+    if body_declarations(&css_combined)
+        .and_then(|body| find_decl(&body, "background(?:-color)?"))
+        .and_then(|value| css_color(&value, &css_combined, 0))
+        .is_none()
+    {
+        warnings
+            .push("The website background could not be detected; a default was used.".to_owned());
+    }
+    if !has_theme_color && primary == "#4d8cbb" {
+        warnings.push("The website accent could not be detected; a default was used.".to_owned());
+    }
     let family = sheets
         .iter()
         .find_map(|(_, s)| match_font(s))
