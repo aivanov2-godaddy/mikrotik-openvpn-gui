@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 7db5126da727d832d30b9d5701e4b5ca5d15bf19
+          ref: 781c603bd52d78017788566506fea31e4c52801a
           persist-credentials: false
       - name: Install Rust
         run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt
