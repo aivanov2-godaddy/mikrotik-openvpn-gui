@@ -457,17 +457,28 @@ fn parse_html(body: &str) -> Parsed {
         .map(|s| clean_name(s, 100))
         .unwrap_or_default();
     let mut logos: Vec<String> = doc
-        .select(&selector("img[alt],img[class],img[id]"))
+        .select(&selector("img"))
         .filter_map(|e| {
             let v = e.value();
-            let hints = format!(
-                "{} {} {}",
-                v.attr("alt").unwrap_or(""),
-                v.attr("class").unwrap_or(""),
-                v.attr("id").unwrap_or("")
-            );
-            if hints.to_ascii_lowercase().contains("logo") {
-                v.attr("src").map(str::to_owned)
+            let indicates_logo = e
+                .ancestors()
+                .take(4)
+                .filter_map(scraper::ElementRef::wrap)
+                .any(|ancestor| {
+                    let element = ancestor.value();
+                    ["alt", "class", "id", "aria-label", "src"]
+                        .iter()
+                        .filter_map(|attr| element.attr(attr))
+                        .any(|value| value.to_ascii_lowercase().contains("logo"))
+                });
+            if indicates_logo {
+                v.attr("src")
+                    .or_else(|| {
+                        v.attr("srcset")
+                            .and_then(|set| set.split(',').next())
+                            .and_then(|first| first.split_whitespace().next())
+                    })
+                    .map(str::to_owned)
             } else {
                 None
             }
@@ -717,6 +728,13 @@ mod tests {
         assert_eq!(p.primary.as_deref(), Some("#aabbcc"));
         assert_eq!(p.logos.first().map(String::as_str), Some("/logo.png"));
         assert_eq!(p.styles.len(), 1);
+    }
+    #[test]
+    fn detects_logo_label_on_parent_and_srcset() {
+        let p = parse_html(
+            r#"<a class="site-logo"><picture><img srcset="/brand.png 1x, /brand-large.png 2x"></picture></a>"#,
+        );
+        assert_eq!(p.logos.first().map(String::as_str), Some("/brand.png"));
     }
     #[test]
     fn extracts_brand_variables_and_rgb() {
