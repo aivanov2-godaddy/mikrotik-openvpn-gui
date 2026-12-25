@@ -144,7 +144,10 @@ jobs:
           docker image inspect --format '{{.Id}}' portal-release:candidate > "$RUNNER_TEMP/candidate-config.txt"
 
       - name: Smoke exact candidate process and file protections
-        run: bash scripts/security/smoke-runtime.sh portal-release:candidate
+        run: bash scripts/security/smoke-runtime.sh "$(cat "$RUNNER_TEMP/candidate-config.txt")"
+
+      - name: Smoke encrypted TLS startup
+        run: bash scripts/security/smoke-encrypted-tls.sh "$(cat "$RUNNER_TEMP/candidate-config.txt")"
 
       - name: Install verified scanner
         run: |
@@ -157,7 +160,8 @@ jobs:
         run: |
           status=0
           config="$(cat "$RUNNER_TEMP/candidate-config.txt")"
-          bash scripts/security/scan-image.sh portal-release:candidate portal security-reports docker "$config" || status=1
+          test "$(docker image inspect --format '{{.Id}}' portal-release:candidate)" = "$config"
+          bash scripts/security/scan-image.sh "$config" portal security-reports docker "$config" || status=1
           redis="$(python3 scripts/security/redis-reference.py)"
           docker pull --platform linux/arm64 "$redis"
           redis_config="$(docker image inspect --format '{{.Id}}' "$redis")"

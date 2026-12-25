@@ -1,4 +1,4 @@
-ARG PORTAL_RUNTIME_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+ARG PORTAL_RUNTIME_BASE=docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 FROM rust:1.94-bookworm@sha256:6ae102bdbf528294bc79ad6e1fae682f6f7c2a6e6621506ba959f9685b308a55 AS build
 
 RUN apt-get update \
@@ -44,10 +44,12 @@ RUN if [ "$PORTAL_REUSE_RUNTIME" = 1 ]; then \
         && test "$(stat -c %u /etc/hostname)" = 10001 \
         && test "$(stat -c %u /app/static)" = 0 \
         && test "$(stat -c %u /usr/local/bin/vpn-portal)" = 0; \
-    elif [ "$PORTAL_REUSE_RUNTIME" = 0 ] && [ "$PORTAL_RUNTIME_BASE" = 'debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e' ]; then \
+    elif [ "$PORTAL_REUSE_RUNTIME" = 0 ] && [ "$PORTAL_RUNTIME_BASE" = 'docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09' ]; then \
         apt-get update \
-    && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates openssl \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.39-0ubuntu8.14 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.39-0ubuntu8.14 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 vpn \
     && useradd --system --uid 10001 --gid vpn --home-dir /data --no-create-home vpn \

@@ -22,9 +22,13 @@ jobs:
       - name: Build image without publishing
         run: docker build --platform linux/arm64 --tag mikrotik-openvpn-portal:ci-arm64 .
       - name: Verify image architecture
-        run: test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' mikrotik-openvpn-portal:ci-arm64)" = "linux/arm64"
+        run: |
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' mikrotik-openvpn-portal:ci-arm64)" = "linux/arm64"
+          docker image inspect --format '{{.Id}}' mikrotik-openvpn-portal:ci-arm64 > "$RUNNER_TEMP/candidate-config.txt"
       - name: Smoke exact candidate process and file protections
-        run: bash scripts/security/smoke-runtime.sh mikrotik-openvpn-portal:ci-arm64
+        run: bash scripts/security/smoke-runtime.sh "$(cat "$RUNNER_TEMP/candidate-config.txt")"
+      - name: Smoke encrypted TLS startup
+        run: bash scripts/security/smoke-encrypted-tls.sh "$(cat "$RUNNER_TEMP/candidate-config.txt")"
       - name: Install verified scanner
         run: |
           bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
@@ -35,8 +39,9 @@ jobs:
         run: |
           mkdir -p security-reports
           status=0
-          config="$(docker image inspect --format '{{.Id}}' mikrotik-openvpn-portal:ci-arm64)"
-          bash scripts/security/scan-image.sh mikrotik-openvpn-portal:ci-arm64 portal security-reports docker "$config" || status=1
+          config="$(cat "$RUNNER_TEMP/candidate-config.txt")"
+          test "$(docker image inspect --format '{{.Id}}' mikrotik-openvpn-portal:ci-arm64)" = "$config"
+          bash scripts/security/scan-image.sh "$config" portal security-reports docker "$config" || status=1
           redis="$(python3 scripts/security/redis-reference.py)"
           docker pull --platform linux/arm64 "$redis"
           redis_config="$(docker image inspect --format '{{.Id}}' "$redis")"
