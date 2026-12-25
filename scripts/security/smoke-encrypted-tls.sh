@@ -49,7 +49,11 @@ docker run -d --name "$app" --label "io.vpn-portal.tls-smoke=$id" --network "$ne
 ip="$(docker container inspect --format "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$app")"
 for n in {1..60}; do
   if curl --noproxy '*' --silent --fail --max-time 2 --cacert "$work/cert.pem" --resolve "portal.test:8443:$ip" https://portal.test:8443/healthz >/dev/null 2>&1; then break; fi
-  if [ "$(docker container inspect --format '{{.State.Running}}' "$app")" != true ]; then echo 'Candidate stopped during TLS startup.' >&2; exit 1; fi
+  if [ "$(docker container inspect --format '{{.State.Running}}' "$app")" != true ]; then
+    echo 'Candidate stopped during TLS startup; fixture-only logs follow.' >&2
+    docker logs "$app" 2>&1 | sed -E 's/disposable-[A-Za-z0-9-]+/[fixture]/g' >&2
+    exit 1
+  fi
   sleep 1
 done
 curl --noproxy '*' --silent --show-error --fail --max-time 5 --cacert "$work/cert.pem" --resolve "portal.test:8443:$ip" https://portal.test:8443/healthz >/dev/null
