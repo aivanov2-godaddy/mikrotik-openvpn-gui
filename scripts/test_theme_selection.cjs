@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, "..", "static", "theme-selec
 
 function createPreview(saved, denied = false) {
   const root = { dataset: {} };
-  const cards = ["orbit", "status", "three-d", "aurora", "graphite"].map(name => ({
+  const cards = ["orbit", "status", "three-d", "neon", "aurora", "graphite"].map(name => ({
     dataset: { themeOption: name }, attrs: {}, addEventListener(_type, fn) { this.click = fn; },
     setAttribute(key, value) { this.attrs[key] = value; },
   }));
@@ -76,4 +76,17 @@ test("custom theme preview does not persist until applied and keeps the brand re
   ui.window.portalTheme.setRevision("brand-revision-1");
   ui.window.portalTheme.set("custom", "light", true);
   assert.deepEqual(JSON.parse(ui.stored()), { style: "custom", tone: "light", brandRevision: "brand-revision-1" });
+});
+
+test("NEON follows 3D OVPN and survives reload in every tone", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "static", "index.html"), "utf8");
+  const order = Array.from(html.matchAll(/data-theme-option="([^"]+)"/g), match => match[1]);
+  assert.deepEqual(order.slice(2, 5), ["three-d", "neon", "aurora"]);
+  for (const tone of ["light", "dark", "gray"]) {
+    const ui = createPreview(null);
+    ui.window.portalTheme.set("neon", tone);
+    const reloaded = createPreview(ui.stored());
+    assert.deepEqual({ ...reloaded.root.dataset }, { style: "neon", tone });
+    assert.equal(reloaded.cards[3].attrs["aria-pressed"], "true");
+  }
 });

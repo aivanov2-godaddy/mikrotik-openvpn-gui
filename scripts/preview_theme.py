@@ -69,6 +69,8 @@ class Preview(SimpleHTTPRequestHandler):
             toolbar = '''<nav aria-label="Design preview screens" style="position:fixed;z-index:10000;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 16px;border:1px solid #7283a050;border-radius:30px;background:#0b1124ed;box-shadow:0 6px 30px #0005;color:#bacce5;font:12px system-ui;white-space:nowrap;max-width:96vw"><strong style="font-size:10px;letter-spacing:1px;color:#95e4ff">SAMPLE DATA</strong><a href="/?screen=login">Sign in</a><a href="/?screen=client">Client</a><a href="/?screen=owner">Owner</a></nav>'''
             html = html.replace("</body>", toolbar + "</body>")
             return self.payload(html.encode(), "text/html; charset=utf-8", cookie=role)
+        if path == "/api/branding":
+            return self.json({"enabled": False})
         if path == "/api/setup":
             return self.json({"setup_required": False})
         if path in ("/healthz", "/readyz"):

@@ -1,0 +1,4 @@
+# Generated bundles include embedded GLSL and upstream license text.
+static/neon/* linguist-generated=true
+static/neon/Scene.js -whitespace
+static/neon/licenses.txt -whitespace
