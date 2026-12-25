@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     services:
       redis:
-        image: docker.io/library/redis@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+        image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis@sha256:75c2d2cad3e718b0f1daf8a3f144265d5f1cd8ae247f413d595e533284b1fb6d
         ports: ["127.0.0.1:6379:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
     steps:
@@ -144,7 +144,10 @@ jobs:
           docker image inspect --format '{{.Id}}' portal-release:candidate > "$RUNNER_TEMP/candidate-config.txt"
 
       - name: Smoke exact candidate process and file protections
-        run: bash scripts/security/smoke-runtime.sh portal-release:candidate
+        run: bash scripts/security/smoke-runtime.sh "$(cat "$RUNNER_TEMP/candidate-config.txt")"
+
+      - name: Smoke encrypted TLS startup
+        run: bash scripts/security/smoke-encrypted-tls.sh "$(cat "$RUNNER_TEMP/candidate-config.txt")"
 
       - name: Install verified scanner
         run: |
@@ -157,7 +160,8 @@ jobs:
         run: |
           status=0
           config="$(cat "$RUNNER_TEMP/candidate-config.txt")"
-          bash scripts/security/scan-image.sh portal-release:candidate portal security-reports docker "$config" || status=1
+          test "$(docker image inspect --format '{{.Id}}' portal-release:candidate)" = "$config"
+          bash scripts/security/scan-image.sh "$config" portal security-reports docker "$config" || status=1
           redis="$(python3 scripts/security/redis-reference.py)"
           docker pull --platform linux/arm64 "$redis"
           redis_config="$(docker image inspect --format '{{.Id}}' "$redis")"

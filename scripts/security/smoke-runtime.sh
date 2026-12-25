@@ -110,7 +110,7 @@ done
 if docker network inspect "$network" >/dev/null 2>&1 || docker volume inspect "$volume" >/dev/null 2>&1; then exit 1; fi
 
 redis_reference="$(python3 scripts/security/redis-reference.py)"
-[[ "$redis_reference" =~ ^docker\.io/library/redis@sha256:[0-9a-f]{64}$ ]]
+[[ "$redis_reference" =~ ^(docker\.io/library/redis|ghcr\.io/aivanov2-godaddy/mikrotik-openvpn-redis)@sha256:[0-9a-f]{64}$ ]]
 docker pull --platform linux/arm64 "$redis_reference" >/dev/null 2>&1
 redis_config="$(docker image inspect --format '{{.Id}}' "$redis_reference")"
 [[ "$redis_config" =~ ^sha256:[0-9a-f]{64}$ ]]
