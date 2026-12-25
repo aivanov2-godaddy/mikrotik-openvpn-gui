@@ -1,0 +1,65 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+const source = fs.readFileSync(path.join(__dirname, "..", "static", "theme-selection.js"), "utf8");
+
+function createPreview(saved, denied = false) {
+  const root = { dataset: {} };
+  const cards = ["orbit", "status", "three-d", "aurora", "graphite"].map(name => ({
+    dataset: { themeOption: name }, attrs: {}, addEventListener(_type, fn) { this.click = fn; },
+    setAttribute(key, value) { this.attrs[key] = value; },
+  }));
+  const inputs = ["light", "dark", "gray"].map(value => ({
+    value, checked: false, addEventListener(_type, fn) { this.change = fn; },
+  }));
+  const label = { textContent: "" };
+  const events = [];
+  let stored = saved;
+  const localStorage = {
+    getItem() { if (denied) throw Error("storage unavailable"); return stored; },
+    setItem(_key, value) { if (denied) throw Error("storage unavailable"); stored = value; },
+  };
+  const document = {
+    documentElement: root,
+    querySelectorAll(selector) { return selector === "[data-theme-option]" ? cards : inputs; },
+    querySelector() { return label; },
+    dispatchEvent(event) { events.push(event.type); },
+  };
+  vm.runInNewContext(source, { document, localStorage, Event: class { constructor(type) { this.type = type; } } });
+  return { root, cards, inputs, label, events, stored: () => stored };
+}
+
+test("all themes and appearances update the interface and persist", () => {
+  const ui = createPreview(null);
+  for (const card of ui.cards) {
+    card.click();
+    assert.equal(ui.root.dataset.style, card.dataset.themeOption);
+    assert.equal(card.attrs["aria-pressed"], "true");
+    assert.equal(ui.cards.filter(item => item.attrs["aria-pressed"] === "true").length, 1);
+    for (const input of ui.inputs) {
+      input.checked = true;
+      input.change();
+      assert.equal(ui.root.dataset.tone, input.value);
+      assert.deepEqual(JSON.parse(ui.stored()), { style: card.dataset.themeOption, tone: input.value });
+    }
+  }
+  assert.ok(ui.events.includes("portal-theme-change"));
+});
+
+test("invalid stored settings fall back to Orbit dark", () => {
+  for (const value of ["not-json", 'null', '{"style":"unknown","tone":"invalid"}']) {
+    const ui = createPreview(value);
+    assert.deepEqual({ ...ui.root.dataset }, { style: "orbit", tone: "dark" });
+  }
+});
+
+test("appearance remains usable when browser storage is blocked", () => {
+  const ui = createPreview(null, true);
+  ui.cards[1].click();
+  ui.inputs[0].checked = true;
+  ui.inputs[0].change();
+  assert.deepEqual({ ...ui.root.dataset }, { style: "status", tone: "light" });
+});

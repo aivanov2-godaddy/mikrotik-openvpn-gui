@@ -5,6 +5,7 @@
   const canvas = document.querySelector("#orbit-scene");
   if (!canvas) return;
   const theme = "orbit";
+  const orbitEnabled = () => (root.dataset.style || "orbit") === "orbit";
   let gl = null;
   let program = null;
   let attempted = false;
@@ -128,7 +129,7 @@
     }
   }
   function resize() {
-    if (!gl || theme !== "orbit") return;
+    if (!gl || !orbitEnabled()) return;
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
     const scale = qualityScale * Math.min(window.devicePixelRatio || 1, 2,
@@ -140,7 +141,7 @@
     render();
   }
   function render() {
-    if (!gl || !program || theme !== "orbit" || document.hidden) return;
+    if (!gl || !program || !orbitEnabled() || document.hidden) return;
     gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
     gl.uniform1f(uniforms.time, elapsed);
     gl.uniform2f(uniforms.pointer, mouseX, mouseY);
@@ -148,7 +149,7 @@
   }
   function animate(now) {
     frame = null;
-    if (theme !== "orbit" || document.hidden || !gl) return;
+    if (!orbitEnabled() || document.hidden || !gl) return;
     // Reduce only the decorative canvas after sustained missed frame callbacks.
     // DOM typography and SVGs always keep the browser's native resolution.
     slowFrames = lastCallback && now - lastCallback > 50 ? slowFrames + 1 : 0;
@@ -170,17 +171,18 @@
     lastCallback = 0; slowFrames = 0;
     root.dataset.theme = theme;
     root.dataset.motion = "running";
-    if (theme === "orbit") {
+    if (orbitEnabled()) {
       initialize(); resize(); render();
       if (!document.hidden && gl) { previous = performance.now(); frame = requestAnimationFrame(animate); }
     }
   }
   document.addEventListener("visibilitychange", sync);
+  document.addEventListener("portal-theme-change", sync);
   window.addEventListener("pagehide", () => { if (frame !== null) cancelAnimationFrame(frame); frame = null; });
   window.addEventListener("pageshow", sync);
   window.addEventListener("resize", resize, { passive: true });
   window.addEventListener("pointermove", (event) => {
-    if (theme !== "orbit" || event.pointerType === "touch") return;
+    if (!orbitEnabled() || event.pointerType === "touch") return;
     targetX = event.clientX / window.innerWidth * 2 - 1; targetY = 1 - event.clientY / window.innerHeight * 2;
   }, { passive: true });
   canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); if (frame !== null) cancelAnimationFrame(frame); frame = null; gl = null; program = null; canvas.parentElement.dataset.renderer = "fallback"; });
