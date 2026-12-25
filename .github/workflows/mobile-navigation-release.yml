@@ -1,0 +1,73 @@
+name: Publish mobile navigation image
+on:
+  push:
+    branches: [release/mobile-navigation-image]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: edcbbc25f59fae23dd9211d75267ab8940125c7c
+          persist-credentials: false
+      - name: Build exact-source static overlay
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = edcbbc25f59fae23dd9211d75267ab8940125c7c
+          base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:d09aff754fe7c2d411eaa630eb55a400a9db55a0529f46c84832e2479ddea5af
+          docker pull "$base"
+          test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:41f46cc743ae9011ea414adf4073ec0c56e3744bd7fbee2ecae682b4adc243de
+          cat > "$RUNNER_TEMP/Dockerfile" <<'DOCKER'
+          FROM ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:d09aff754fe7c2d411eaa630eb55a400a9db55a0529f46c84832e2479ddea5af
+          USER 0:0
+          COPY --chown=0:0 static /app/static
+          USER 10001:10001
+          RUN test ! -w /app/static && test ! -w /app/static/index.html && test ! -w /app/static/app.js && test ! -w /app/static/themes.css
+          DOCKER
+          docker build --platform linux/arm64 --file "$RUNNER_TEMP/Dockerfile" --label org.opencontainers.image.source=https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui --label org.opencontainers.image.revision=edcbbc25f59fae23dd9211d75267ab8940125c7c --tag mobile-navigation:tested .
+          base_id=$(docker create "$base"); candidate_id=$(docker create mobile-navigation:tested)
+          trap 'docker rm "$base_id" "$candidate_id" >/dev/null' EXIT
+          docker cp "$base_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/base-binary"
+          docker cp "$candidate_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/candidate-binary"
+          cmp "$RUNNER_TEMP/base-binary" "$RUNNER_TEMP/candidate-binary"
+          docker cp "$candidate_id:/usr/local/bin/docker-entrypoint.sh" "$RUNNER_TEMP/candidate-entrypoint"
+          cmp docker-entrypoint.sh "$RUNNER_TEMP/candidate-entrypoint"
+          docker cp "$candidate_id:/app/static" "$RUNNER_TEMP/candidate-static"
+          diff -r static "$RUNNER_TEMP/candidate-static"
+          docker image inspect mobile-navigation:tested > "$RUNNER_TEMP/mobile-image-inspect.json"
+      - name: Test image startup and encrypted TLS
+        run: |
+          set -euo pipefail
+          bash scripts/security/smoke-runtime.sh mobile-navigation:tested
+          bash scripts/security/smoke-encrypted-tls.sh mobile-navigation:tested
+      - name: Scan tested image
+        run: |
+          set -euo pipefail
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          export PATH="$RUNNER_TEMP/security-tools:$PATH" TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy"
+          image=$(docker image inspect --format '{{.Id}}' mobile-navigation:tested)
+          bash scripts/security/scan-image.sh "$image" portal "$RUNNER_TEMP/security-reports" docker "$image"
+      - name: Publish and verify the image
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          image=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui
+          tag="mobile-nav-edcbbc2-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag mobile-navigation:tested "$image:$tag"
+          docker push "$image:$tag" | tee "$RUNNER_TEMP/push.log"
+          digest=$(sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$image@$digest"
+          test "$(docker image inspect --format '{{.Id}}' "$image@$digest")" = "$(docker image inspect --format '{{.Id}}' mobile-navigation:tested)"
+          printf 'Image: %s@%s\nConfig: %s\nRevision: edcbbc25f59fae23dd9211d75267ab8940125c7c\n' "$image" "$digest" "$(docker image inspect --format '{{.Id}}' mobile-navigation:tested)" | tee "$GITHUB_STEP_SUMMARY" > mobile-image-receipt.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mobile-navigation-image-receipt
+          path: mobile-image-receipt.txt
+          if-no-files-found: error
