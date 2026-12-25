@@ -70,6 +70,9 @@ const disconnectOnPassword = document.querySelector("#disconnect-on-password");
 const userExpiryForm = document.querySelector("#user-expiry-form");
 const userExpiryInput = document.querySelector("#user-expiry-input");
 const sidebar = document.querySelector("#sidebar");
+const mobileNavToggle = document.querySelector("#mobile-nav-toggle");
+const mobileNavCurrent = document.querySelector("#mobile-nav-current");
+const sidebarNav = document.querySelector("#sidebar-nav");
 const workspaceTabs = document.querySelector("#workspace-tabs");
 const contentToolbar = document.querySelector("#content-toolbar");
 const portalTitle = document.querySelector("#portal-title");
@@ -288,6 +291,8 @@ function setActiveView(view) {
   if (!isAdminRole() || !["overview", "users", "groups", "stats", "history", "policies", "health", "connections", "notifications", "api"].includes(view)) return;
   if (["notifications", "api"].includes(view) && currentRole !== "owner") return;
   activeView = view;
+  const activeNavButton = sidebarNav.querySelector(`[data-view="${view}"]`);
+  if (activeNavButton) mobileNavCurrent.textContent = activeNavButton.querySelector("span").textContent;
   for (const panel of viewPanels) panel.hidden = panel.dataset.viewPanel !== view;
   for (const button of viewButtons) {
     const active = button.dataset.view === view;
@@ -332,6 +337,25 @@ function setServerReadiness(ready, label, state, message) {
 for (const button of viewButtons) {
   button.addEventListener("click", () => setActiveView(button.dataset.view));
 }
+
+function closeMobileNav() {
+  mobileNavToggle.setAttribute("aria-expanded", "false");
+}
+mobileNavToggle.addEventListener("click", () => {
+  mobileNavToggle.setAttribute("aria-expanded", String(mobileNavToggle.getAttribute("aria-expanded") !== "true"));
+});
+sidebarNav.addEventListener("click", (event) => {
+  if (event.target.closest("button")) closeMobileNav();
+});
+document.addEventListener("click", (event) => {
+  if (!sidebar.contains(event.target)) closeMobileNav();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && mobileNavToggle.getAttribute("aria-expanded") === "true") {
+    closeMobileNav();
+    mobileNavToggle.focus();
+  }
+});
 
 clientProfileDownloadButton.addEventListener("click", () => void downloadClientProfile());
 document.querySelector("#client-profile-download-manual")?.addEventListener("click", (event) => {
@@ -476,6 +500,7 @@ function resetCreateUserForm() {
 }
 
 async function initializePortal() {
+  closeMobileNav();
   globalThis.portalOnboarding?.reset();
   portalGeneration++;
   clearOwnerFeatureState();
