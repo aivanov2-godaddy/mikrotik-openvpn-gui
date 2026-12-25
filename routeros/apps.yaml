@@ -7,7 +7,7 @@
   auto-update: false
   services:
     redis:
-      image: docker.io/library/redis@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3 # redis:8.2.13-alpine
+      image: ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis@sha256:75c2d2cad3e718b0f1daf8a3f144265d5f1cd8ae247f413d595e533284b1fb6d # Redis 8.2.13, patched Alpine 3.22 BusyBox
       container_name: mikrotik-openvpn-gui-redis
       expose:
         - "6379"
