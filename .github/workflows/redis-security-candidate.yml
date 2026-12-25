@@ -52,6 +52,20 @@ jobs:
           mkdir -p redis-candidate-reports
           config="$(docker image inspect --format '{{.Id}}' redis-security-candidate:ci)"
           bash scripts/security/scan-image.sh redis-security-candidate:ci redis redis-candidate-reports docker "$config"
+      - name: Exercise portal Redis integration against candidate
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.94.0 --profile minimal
+          docker run -d --name redis-integration-fixture -p 127.0.0.1:6379:6379 redis-security-candidate:ci --save '' --appendonly no
+          trap 'docker rm -f redis-integration-fixture >/dev/null 2>&1 || true' EXIT
+          for n in {1..30}; do
+            if [ "$(docker exec redis-integration-fixture redis-cli ping 2>/dev/null || true)" = PONG ]; then break; fi
+            sleep 1
+          done
+          test "$(docker exec redis-integration-fixture redis-cli ping)" = PONG
+          cargo test --locked redis_integration_ -- --ignored --test-threads=1
       - name: Retain scanner database metadata
         if: always()
         env:
