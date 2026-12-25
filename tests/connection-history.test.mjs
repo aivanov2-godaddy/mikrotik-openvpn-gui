@@ -124,9 +124,9 @@ test("long usernames and IPv6 remain literal and conservative end badges never i
   const ip = "2001:0db8:1234:5678:9abc:def0:1234:5678";
   const rows = [
     { ...data().observations[0], username: name, source_ip: ip, assigned_ip: ip, end_reason: "not_observed", ended_observed_at: 1700000030 },
-    { ...data().observations[0], end_reason: "observation_gap" },
-    { ...data().observations[0], ended_observed_at: 1700000030, end_reason: null },
-    { ...data().observations[0], first_seen_at: Number.MAX_SAFE_INTEGER, last_seen_at: -1 },
+    { ...data().observations[0], username: "gap", end_reason: "observation_gap" },
+    { ...data().observations[0], username: "reason", ended_observed_at: 1700000030, end_reason: null },
+    { ...data().observations[0], username: "invalid-time", first_seen_at: Number.MAX_SAFE_INTEGER, last_seen_at: -1 },
   ];
   const h = harness(async () => response(data({ observations: rows, collection_available: false }))); await h.open();
   const cards = h.get("#connection-list").children;
@@ -144,10 +144,44 @@ test("history keeps the 500 observation cap and exact decimal GB to TB boundary"
   const row = { ...data().observations[0], upload_bytes: "999999999999", download_bytes: "1000000000000" };
   const rows = Array.from({ length: 510 }, (_, index) => ({ ...row, id: index + 1 }));
   const h = harness(async () => response(data({ observations: rows }))); await h.open();
-  assert.equal(h.get("#connection-list").children.length, 500);
+  assert.equal(h.get("#connection-list").children.length, 1);
+  assert.equal(byClass(h.get("#connection-list"), "connection-history-entries")[0].children.length, 499);
   assert.equal(h.get("#connection-more").hidden, true);
   assert.equal(fact(h.get("#connection-list"), "Observed upload / download"), "999.99 GB / 1.00 TB");
   assert.match(h.get("#connection-status").textContent, /Showing at most 500 observations/);
+});
+
+test("groups loaded observations by account across pages without merging their session data", async () => {
+  const first = { ...data().observations[0], id: 8, username: "Phone", last_seen_at: 1700000030, source_ip: "203.0.113.1" };
+  const older = { ...first, id: 7, username: "phone", last_seen_at: 1700000000, source_ip: "203.0.113.2", end_reason: "observation_gap" };
+  const other = { ...first, id: 6, username: "Laptop", source_ip: "203.0.113.3" };
+  let page = 0;
+  const h = harness(async () => response(++page === 1 ? data({ observations: [first], next_before: 7 }) : data({ observations: [older, other], next_before: null })));
+  await h.open();
+  h.get("#connection-more").listeners.click(); await tick();
+  const cards = h.get("#connection-list").children;
+  assert.equal(cards.length, 2);
+  assert.equal(byClass(cards[0], "connection-account")[0].textContent, "Phone");
+  assert.equal(fact(cards[0], "Source IP"), "203.0.113.1");
+  const history = byClass(cards[0], "connection-history")[0];
+  assert.equal(history.open, false);
+  assert.equal(history.children[0].textContent, "Past observations loaded (1)");
+  assert.equal(fact(history, "Source IP"), "203.0.113.2");
+  assert.match(text(history), /Collection gap — end unknown/);
+  assert.match(h.get("#connection-status").textContent, /2 accounts, 3 observations/);
+  assert.equal(h.get("#connection-more").hidden, true);
+});
+
+test("pagination preserves an expanded history and keeps unknown accounts separate", async () => {
+  const base = data().observations[0];
+  let page = 0;
+  const h = harness(async () => response(++page === 1 ? data({ observations: [{ ...base, id: 9 }, { ...base, id: 8 }], next_before: 8 }) : data({ observations: [{ ...base, id: 7 }, { ...base, username: null }, { ...base, username: null }], next_before: null })));
+  await h.open();
+  byClass(h.get("#connection-list"), "connection-history")[0].open = true;
+  h.get("#connection-more").listeners.click(); await tick();
+  assert.equal(h.get("#connection-list").children.length, 3);
+  assert.equal(byClass(h.get("#connection-list"), "connection-history")[0].open, true);
+  assert.equal(byClass(h.get("#connection-list"), "connection-history")[0].children[0].textContent, "Past observations loaded (2)");
 });
 
 test("unknown and prototype end-reason keys use the conservative uncertain label", async () => {
