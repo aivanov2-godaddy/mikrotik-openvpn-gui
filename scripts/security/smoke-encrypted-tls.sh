@@ -43,12 +43,13 @@ docker run -d --name "$app" --label "io.vpn-portal.tls-smoke=$id" --network "$ne
   --mount "type=volume,source=$volume,target=/data" --mount "type=bind,source=$work,target=/fixture,readonly" \
   --env LISTEN_ADDR=0.0.0.0:8443 --env DATABASE_URL='sqlite:///data/portal.sqlite?mode=rwc' \
   --env REDIS_URL='redis://:disposable-redis-password@tls-redis:6379/0' \
-  --env OWNER_EMAIL=owner@example.invalid --env OWNER_SETUP_TOKEN=disposable-setup-token-fixture \
+  --env OWNER_EMAIL=owner@example.invalid --env OWNER_SETUP_TOKEN=disposable-setup-token-fixture-long-enough \
   --env OPENVPN_PUBLIC_HOST=vpn.example.invalid --env TLS_CERT_FILE=/fixture/cert.pem \
   --env TLS_ENCRYPTED_KEY_FILE=/fixture/key.pem --env TLS_KEY_PASSWORD_FILE=/fixture/password "$image" >/dev/null
 ip="$(docker container inspect --format "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$app")"
 for n in {1..60}; do
   if curl --noproxy '*' --silent --fail --max-time 2 --cacert "$work/cert.pem" --resolve "portal.test:8443:$ip" https://portal.test:8443/healthz >/dev/null 2>&1; then break; fi
+  if [ "$(docker container inspect --format '{{.State.Running}}' "$app")" != true ]; then echo 'Candidate stopped during TLS startup.' >&2; exit 1; fi
   sleep 1
 done
 curl --noproxy '*' --silent --show-error --fail --max-time 5 --cacert "$work/cert.pem" --resolve "portal.test:8443:$ip" https://portal.test:8443/healthz >/dev/null
