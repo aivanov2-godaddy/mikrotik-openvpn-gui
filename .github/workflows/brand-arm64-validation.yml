@@ -1,0 +1,37 @@
+name: Validate brand ARM64 image
+on:
+  push:
+    branches: [test/brand-connections-arm64]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 39b70fc142e0ae7b2e278430ddfcd8565f176548
+          persist-credentials: false
+      - name: Build ARM64 image
+        run: |
+          set -euo pipefail
+          docker build --platform linux/arm64 --tag brand-connections:test .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' brand-connections:test)" = linux/arm64
+          docker image inspect --format 'Image bytes: {{.Size}}' brand-connections:test >> "$GITHUB_STEP_SUMMARY"
+      - name: Test startup and encrypted TLS
+        run: |
+          set -euo pipefail
+          mkdir -p .github/workflows
+          redis='ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis@sha256:75c2d2cad3e718b0f1daf8a3f144265d5f1cd8ae247f413d595e533284b1fb6d'
+          printf 'image: %s\n' "$redis" > .github/workflows/ci.yml
+          printf 'image: %s\n' "$redis" > .github/workflows/publish-arm64.yml
+          bash scripts/security/smoke-runtime.sh brand-connections:test
+          bash scripts/security/smoke-encrypted-tls.sh brand-connections:test
+      - name: Scan image
+        run: |
+          set -euo pipefail
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          export PATH="$RUNNER_TEMP/security-tools:$PATH" TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy"
+          image=$(docker image inspect --format '{{.Id}}' brand-connections:test)
+          bash scripts/security/scan-image.sh "$image" portal "$RUNNER_TEMP/security-reports" docker "$image"
