@@ -307,9 +307,13 @@ html[data-theme="orbit"]:is([data-tone="light"],[data-tone="gray"]) .openvpn-set
 html[data-style="custom"] :is(.orbit-console-heading h2,.orbit-intro h2) { letter-spacing: -.035em; font-weight: 700; }
 html[data-style="custom"] :is(.login-card,.portal-notice,.router-details div,.editor-dialog,.user-form) { border-radius: 14px; }
 html[data-style="custom"] .orbit-grid { opacity: .06; }
-.custom-brand-login { display:flex; align-items:center; gap:14px; margin-bottom:24px; font-size:1.05rem; font-weight:700; color:var(--gallery-ink); }
-.custom-brand-login[hidden],.custom-brand-login img[hidden] { display:none; }
-.custom-brand-login img { display:block; object-fit:contain; object-position:left center; max-width:180px; max-height:60px; }
+.custom-brand-login { margin: 0 0 24px; color: var(--gallery-ink); font-size: clamp(2rem, 4vw, 4.5rem); font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
+.custom-brand-login[hidden], .custom-brand-login img[hidden], .custom-brand-login span[hidden] { display: none; }
+.custom-brand-login img { display: block; width: min(100%, 620px); height: auto; max-height: 170px; object-fit: contain; object-position: left center; }
+@media (max-width: 760px) {
+  .custom-brand-login { margin-bottom: 16px; }
+  .custom-brand-login img { max-height: 110px; }
+}
 .custom-brand-dialog { width:min(660px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; padding:28px; color:var(--gallery-ink); background:var(--gallery-panel); border:1px solid var(--gallery-border); border-radius:18px; }
 .custom-brand-dialog::backdrop { background:#030814b8; backdrop-filter:blur(5px); }
 .custom-brand-heading { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; }
