@@ -28,8 +28,9 @@ function createPreview(saved, denied = false) {
     querySelector() { return label; },
     dispatchEvent(event) { events.push(event.type); },
   };
-  vm.runInNewContext(source, { document, localStorage, Event: class { constructor(type) { this.type = type; } } });
-  return { root, cards, inputs, label, events, stored: () => stored };
+  const window = {};
+  vm.runInNewContext(source, { document, localStorage, window, Event: class { constructor(type) { this.type = type; } } });
+  return { root, cards, inputs, label, events, window, stored: () => stored };
 }
 
 test("all themes and appearances update the interface and persist", () => {
@@ -62,4 +63,17 @@ test("appearance remains usable when browser storage is blocked", () => {
   ui.inputs[0].checked = true;
   ui.inputs[0].change();
   assert.deepEqual({ ...ui.root.dataset }, { style: "status", tone: "light" });
+});
+
+test("custom theme preview does not persist until applied and keeps the brand revision", () => {
+  const ui = createPreview('{"style":"status","tone":"light"}');
+  const original = ui.stored();
+  ui.window.portalTheme.set("custom", "light", false);
+  assert.equal(ui.root.dataset.style, "custom");
+  assert.equal(ui.stored(), original);
+  ui.window.portalTheme.set("status", "light", false);
+  assert.equal(ui.root.dataset.style, "status");
+  ui.window.portalTheme.setRevision("brand-revision-1");
+  ui.window.portalTheme.set("custom", "light", true);
+  assert.deepEqual(JSON.parse(ui.stored()), { style: "custom", tone: "light", brandRevision: "brand-revision-1" });
 });
