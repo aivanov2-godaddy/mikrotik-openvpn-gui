@@ -1,0 +1,124 @@
+/* An original, inert CSS 3D network environment. No assets or interaction layers. */
+.three-d-scene { display: none; }
+html[data-style="three-d"] .orbit-stage > :not(.three-d-scene) { visibility: hidden; }
+html[data-style="three-d"] .orbit-stage::before,
+html[data-style="three-d"] .orbit-stage::after { display: none; }
+html[data-style="three-d"] .three-d-scene {
+  --three-d-ink: #a9eaff; --three-d-grid: #74c6ed50; --three-d-floor: #122541;
+  --three-d-front: #18395b; --three-d-side: #0b1d35; --three-d-top: #346483;
+  --three-d-emissive: #90e9ff; --three-d-glow: #5bc4f3; --three-d-gold: #ffd59b;
+  display: block; position: absolute; z-index: 1; inset: 0; overflow: hidden;
+  pointer-events: none; contain: layout paint;
+}
+html[data-style="three-d"][data-tone="light"] .three-d-scene {
+  --three-d-ink: #2e688d; --three-d-grid: #3677a66e; --three-d-floor: #c4d8e6;
+  --three-d-front: #789cb3; --three-d-side: #527a96; --three-d-top: #c5dfed;
+  --three-d-emissive: #285d84; --three-d-glow: #6faace; --three-d-gold: #815922;
+}
+html[data-style="three-d"][data-tone="gray"] .three-d-scene {
+  --three-d-ink: #dae3ec; --three-d-grid: #a9bacc60; --three-d-floor: #34404f;
+  --three-d-front: #627587; --three-d-side: #293747; --three-d-top: #a7bac8;
+  --three-d-emissive: #e4eff7; --three-d-glow: #a8c6df; --three-d-gold: #d7d4cb;
+}
+html[data-style="three-d"] .three-d-haze {
+  position: absolute; width: min(78vw, 940px); aspect-ratio: 1; right: -12%; top: -16%;
+  background: radial-gradient(circle, #4cb5dc3d, transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--three-d-glow) 23%, transparent), transparent 68%);
+}
+html[data-style="three-d"] .three-d-sculpture {
+  position: absolute; width: clamp(360px, 51vw, 750px); aspect-ratio: 1;
+  right: -4%; top: -4%; perspective: 1200px; perspective-origin: 50% 45%;
+  opacity: .73; transform: translateZ(0); transform-style: preserve-3d;
+}
+html[data-style="three-d"] body:not(.owner-mode) .three-d-sculpture { left: 3%; right: auto; top: 4%; opacity: .84; }
+html[data-style="three-d"] .three-d-interaction {
+  --three-d-pointer-x: 0deg; --three-d-pointer-y: 0deg;
+  position: absolute; inset: 0; transform-style: preserve-3d;
+  transform: rotateX(var(--three-d-pointer-y)) rotateY(var(--three-d-pointer-x));
+  transition: transform 650ms cubic-bezier(.2,.7,.2,1);
+}
+html[data-style="three-d"] .three-d-sculpture[data-tilt-x="far-start"] .three-d-interaction { --three-d-pointer-x: -8deg; }
+html[data-style="three-d"] .three-d-sculpture[data-tilt-x="start"] .three-d-interaction { --three-d-pointer-x: -4deg; }
+html[data-style="three-d"] .three-d-sculpture[data-tilt-x="end"] .three-d-interaction { --three-d-pointer-x: 4deg; }
+html[data-style="three-d"] .three-d-sculpture[data-tilt-x="far-end"] .three-d-interaction { --three-d-pointer-x: 8deg; }
+html[data-style="three-d"] .three-d-sculpture[data-tilt-y="far-start"] .three-d-interaction { --three-d-pointer-y: 6deg; }
+html[data-style="three-d"] .three-d-sculpture[data-tilt-y="start"] .three-d-interaction { --three-d-pointer-y: 3deg; }
+html[data-style="three-d"] .three-d-sculpture[data-tilt-y="end"] .three-d-interaction { --three-d-pointer-y: -3deg; }
+html[data-style="three-d"] .three-d-sculpture[data-tilt-y="far-end"] .three-d-interaction { --three-d-pointer-y: -6deg; }
+html[data-style="three-d"] .three-d-world {
+  position: absolute; inset: 11%; transform-style: preserve-3d;
+  transform: rotateX(59deg) rotateZ(-37deg); animation: three-d-world-float 28s ease-in-out infinite alternate;
+}
+html[data-style="three-d"] .three-d-floor {
+  position: absolute; inset: 0; border: 1px solid var(--three-d-grid);
+  background-color: var(--three-d-floor);
+  background-image: linear-gradient(var(--three-d-grid) 1px, transparent 1px), linear-gradient(90deg, var(--three-d-grid) 1px, transparent 1px);
+  background-size: 10% 10%; box-shadow: 0 0 50px #63c8f024, 0 30px 60px #0005;
+  opacity: .72;
+}
+html[data-style="three-d"] .three-d-floor-inner { position: absolute; inset: 7%; border: 1px solid var(--three-d-grid); box-shadow: inset 0 0 35px #8cd8ff25; }
+html[data-style="three-d"] .three-d-cable { position: absolute; height: 2px; transform-origin: left center; background: var(--three-d-ink); opacity: .82; box-shadow: 0 0 8px var(--three-d-glow); }
+html[data-style="three-d"] .three-d-cable-1 { left: 20%; top: 24%; width: 35%; transform: rotate(38deg); }
+html[data-style="three-d"] .three-d-cable-2 { left: 48%; top: 46%; width: 35%; transform: rotate(-48deg); }
+html[data-style="three-d"] .three-d-cable-3 { left: 49%; top: 48%; width: 34%; transform: rotate(35deg); }
+html[data-style="three-d"] .three-d-cable-4 { left: 19%; top: 72%; width: 38%; transform: rotate(-44deg); }
+html[data-style="three-d"] .three-d-cable-5 { left: 29%; top: 84%; width: 35%; transform: rotate(-36deg); opacity: .5; }
+html[data-style="three-d"] .three-d-pulse { position: absolute; top: -2px; left: 0; width: 100%; height: 5px; animation: three-d-signal 5s linear infinite; }
+html[data-style="three-d"] .three-d-pulse::before { content: ""; position: absolute; left: 0; width: 5px; height: 5px; background: #fff; box-shadow: 0 0 10px 3px var(--three-d-glow); }
+html[data-style="three-d"] .three-d-cable-2 .three-d-pulse { animation-delay: -1s; }
+html[data-style="three-d"] .three-d-cable-3 .three-d-pulse { animation-delay: -3.2s; }
+html[data-style="three-d"] .three-d-cable-4 .three-d-pulse { animation-delay: -2.1s; }
+html[data-style="three-d"] .three-d-cable-5 .three-d-pulse { animation-delay: -4s; }
+html[data-style="three-d"] .three-d-tower { position: absolute; width: 13%; height: 13%; transform-style: preserve-3d; }
+html[data-style="three-d"] .three-d-tower-1 { left: 14%; top: 15%; --tower-height: clamp(76px, 11vw, 152px); }
+html[data-style="three-d"] .three-d-tower-2 { left: 73%; top: 17%; --tower-height: clamp(110px, 16vw, 210px); }
+html[data-style="three-d"] .three-d-tower-3 { left: 69%; top: 68%; --tower-height: clamp(74px, 10vw, 142px); }
+html[data-style="three-d"] .three-d-tower-4 { left: 11%; top: 67%; --tower-height: clamp(100px, 14vw, 184px); }
+html[data-style="three-d"] .three-d-tower-5 { left: 28%; top: 79%; width: 10%; height: 10%; --tower-height: clamp(52px, 7vw, 94px); }
+html[data-style="three-d"] .three-d-tower-front,
+html[data-style="three-d"] .three-d-tower-side {
+  position: absolute; bottom: 0; width: 100%; height: var(--tower-height);
+  border: 1px solid var(--three-d-grid); box-sizing: border-box; transform-style: preserve-3d;
+}
+html[data-style="three-d"] .three-d-tower-front {
+  left: 0; transform-origin: bottom; transform: rotateX(-90deg);
+  background: linear-gradient(90deg, #ffffff1a, transparent 14%), repeating-linear-gradient(0deg, #050d1c55 0 2px, transparent 2px 15px), var(--three-d-front);
+  box-shadow: inset 0 0 20px #0003;
+}
+html[data-style="three-d"] .three-d-tower-front::after {
+  content: ""; position: absolute; inset: 10% 17%;
+  background: repeating-linear-gradient(0deg, transparent 0 12px, var(--three-d-emissive) 12px 14px, transparent 14px 20px);
+  opacity: .6; box-shadow: 0 0 18px #76dbff1a;
+}
+html[data-style="three-d"] .three-d-tower-side {
+  left: 100%; transform-origin: bottom left; transform: rotateZ(-90deg) rotateX(-90deg);
+  background: repeating-linear-gradient(0deg, #030c1d55 0 2px, transparent 2px 15px), var(--three-d-side);
+}
+html[data-style="three-d"] .three-d-tower-top {
+  position: absolute; inset: 0; transform: translateZ(var(--tower-height));
+  background: linear-gradient(135deg, #e1fbff85, transparent 35%), var(--three-d-top);
+  border: 1px solid var(--three-d-ink); box-shadow: 0 0 18px #9eeaff55, inset 0 0 20px #ffffff38;
+}
+html[data-style="three-d"] .three-d-hub { position: absolute; left: 43%; top: 42%; width: 16%; height: 16%; transform-style: preserve-3d; }
+html[data-style="three-d"] .three-d-hub-plinth { position: absolute; inset: 0; background: var(--three-d-floor); border: 2px solid var(--three-d-ink); box-shadow: 0 0 23px var(--three-d-glow), inset 0 0 25px #a5eaff55; transform: translateZ(4px); }
+html[data-style="three-d"] .three-d-hub-core { position: absolute; inset: 25%; background: var(--three-d-emissive); border: 1px solid #fff; box-shadow: 0 0 18px var(--three-d-emissive), 0 0 45px var(--three-d-glow); transform: translateZ(12px); }
+html[data-style="three-d"] .three-d-hub-beacon { position: absolute; width: 24%; height: clamp(100px, 15vw, 190px); left: 38%; bottom: 50%; transform-origin: bottom; transform: rotateX(-90deg) translateZ(14px); background: linear-gradient(0deg, var(--three-d-emissive), #91dcff75 32%, transparent 100%); opacity: .62; filter: blur(2px); }
+html[data-style="three-d"] .three-d-node { position: absolute; width: 8px; height: 8px; border: 1px solid var(--three-d-gold); background: var(--three-d-gold); box-shadow: 0 0 12px var(--three-d-gold); transform: translateZ(3px) rotate(45deg); }
+html[data-style="three-d"] .three-d-node-1 { left: 26%; top: 47%; }
+html[data-style="three-d"] .three-d-node-2 { left: 66%; top: 34%; }
+html[data-style="three-d"] .three-d-node-3 { left: 61%; top: 71%; }
+html[data-style="three-d"] .three-d-node-4 { left: 31%; top: 59%; }
+@keyframes three-d-world-float {
+  from { transform: rotateX(59deg) rotateZ(-39deg) translateZ(0); }
+  to { transform: rotateX(55deg) rotateZ(-34deg) translateZ(12px); }
+}
+@keyframes three-d-signal { from { transform: translateX(0); opacity: 0; } 12%,85% { opacity: 1; } to { transform: translateX(100%); opacity: 0; } }
+@media (max-width: 760px) {
+  html[data-style="three-d"] .three-d-sculpture { width: min(110vw, 460px); right: -44%; top: 6%; opacity: .35; }
+  html[data-style="three-d"] body:not(.owner-mode) .three-d-sculpture { width: min(105vw, 420px); left: -20%; top: 2%; opacity: .46; }
+  html[data-style="three-d"] .three-d-haze { width: 120vw; right: -40%; top: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-style="three-d"] .three-d-world { animation-duration: 120s; }
+  html[data-style="three-d"] .three-d-pulse { animation-duration: 25s; }
+}

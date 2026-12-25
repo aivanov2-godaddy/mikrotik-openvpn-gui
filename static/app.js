@@ -288,7 +288,7 @@ function renderSessionTraffic(sessions) {
 }
 
 function setActiveView(view) {
-  if (!isAdminRole() || !["overview", "users", "groups", "stats", "history", "policies", "health", "connections", "notifications", "api"].includes(view)) return;
+  if (!isAdminRole() || !["overview", "users", "groups", "stats", "history", "policies", "health", "connections", "notifications", "themes", "api"].includes(view)) return;
   if (["notifications", "api"].includes(view) && currentRole !== "owner") return;
   activeView = view;
   const activeNavButton = sidebarNav.querySelector(`[data-view="${view}"]`);
@@ -301,8 +301,8 @@ function setActiveView(view) {
     else button.removeAttribute("aria-current");
   }
   const isUsers = view === "users";
-  viewTitle.textContent = { overview: "Overview", users: "VPN users", groups: "Groups & notes", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics", connections: "Connections", notifications: "Telegram notifications", api: "API access" }[view];
-  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", groups: "Private user organization", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks", connections: "Observed VPN sessions", notifications: "Private Telegram alerts", api: "Scoped integration tokens" }[view];
+  viewTitle.textContent = { overview: "Overview", users: "VPN users", groups: "Groups & notes", stats: "Stats", history: "History", policies: "Policies", health: "Health & Diagnostics", connections: "Connections", notifications: "Telegram notifications", themes: "Themes", api: "API access" }[view];
+  toolbarHint.textContent = { overview: "Router summary", users: "Live RouterOS list", groups: "Private user organization", stats: "Refreshes every 15 seconds", history: "Portal activity", policies: "Reusable access limits", health: "Read-only component checks", connections: "Observed VPN sessions", notifications: "Private Telegram alerts", themes: "Personalize this browser", api: "Scoped integration tokens" }[view];
   addUserButton.hidden = !isUsers || !canManageUsers();
   addUserButton.disabled = !canManageUsers() || (isUsers && !ovpnServerReady);
   if (view === "history") void loadHistory(true);
