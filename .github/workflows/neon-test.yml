@@ -1,0 +1,68 @@
+name: Validate NEON image
+on:
+  push:
+    branches: [test/neon-portal-image]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bc6848c0eb281758a40f820b4f259d7773e2f78d
+          persist-credentials: false
+      - name: Test theme selection
+        run: node --test scripts/test_theme_selection.cjs
+      - name: Build exact-source static overlay
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = bc6848c0eb281758a40f820b4f259d7773e2f78d
+          base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:62ceefae23aaa0bdfdcf1a08d9fbbfcce5be149d06b39fcf104028cfcaf228b0
+          docker pull "$base"
+          test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:9210e5b1f4aa10be6ece295396141da43552b9ab5c5c29f6c2e678fb799d4593
+          cat > "$RUNNER_TEMP/Dockerfile" <<'DOCKER'
+          FROM ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:62ceefae23aaa0bdfdcf1a08d9fbbfcce5be149d06b39fcf104028cfcaf228b0
+          USER 0:0
+          COPY --chown=0:0 static /app/static
+          USER 10001:10001
+          RUN test ! -w /app/static && test ! -w /app/static/index.html && test ! -w /app/static/neon/entry.js
+          DOCKER
+          docker build --platform linux/arm64 --file "$RUNNER_TEMP/Dockerfile" --tag neon:test .
+          base_id=$(docker create "$base"); candidate_id=$(docker create neon:test)
+          trap 'docker rm "$base_id" "$candidate_id" >/dev/null' EXIT
+          docker cp "$base_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/base-binary"
+          docker cp "$candidate_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/candidate-binary"
+          cmp "$RUNNER_TEMP/base-binary" "$RUNNER_TEMP/candidate-binary"
+          docker cp "$candidate_id:/app/static" "$RUNNER_TEMP/candidate-static"
+          diff -r static "$RUNNER_TEMP/candidate-static"
+      - name: Test image startup and encrypted TLS
+        run: |
+          set -euo pipefail
+          mkdir -p .github/workflows
+          redis='ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis@sha256:75c2d2cad3e718b0f1daf8a3f144265d5f1cd8ae247f413d595e533284b1fb6d'
+          printf 'image: %s\n' "$redis" > .github/workflows/ci.yml
+          printf 'image: %s\n' "$redis" > .github/workflows/publish-arm64.yml
+          bash scripts/security/smoke-runtime.sh neon:test
+          bash scripts/security/smoke-encrypted-tls.sh neon:test
+      - name: Scan image
+        run: |
+          set -euo pipefail
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          export PATH="$RUNNER_TEMP/security-tools:$PATH" TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy"
+          image=$(docker image inspect --format '{{.Id}}' neon:test)
+          bash scripts/security/scan-image.sh "$image" portal "$RUNNER_TEMP/security-reports" docker "$image"
+      - name: Retain tested candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/hero-image"
+          docker save neon:test | gzip -1 > "$RUNNER_TEMP/hero-image/image.tar.gz"
+          docker image inspect neon:test > "$RUNNER_TEMP/hero-image/image-inspect.json"
+          (cd "$RUNNER_TEMP/hero-image" && sha256sum image.tar.gz > image.tar.gz.sha256)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: neon-portal-tested-arm64
+          path: ${{ runner.temp }}/hero-image/
+          retention-days: 1
+          if-no-files-found: error
