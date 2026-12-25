@@ -1,0 +1,68 @@
+name: Validate custom brand hero image
+on:
+  push:
+    branches: [test/custom-brand-hero-image]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: edab42f7fffcbff09de5bb8e0a4df6173eacaffa
+          persist-credentials: false
+      - name: Test theme selection
+        run: node --test scripts/test_theme_selection.cjs
+      - name: Build exact-source static overlay
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = edab42f7fffcbff09de5bb8e0a4df6173eacaffa
+          base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:30491701ba58006230a07e7c40dd4e78f89c6e80d73edb1d49e2c3eefbeafd35
+          docker pull "$base"
+          test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:5d666cade8b729c3f94fa2fc45e88d437e5cd8bc8a5e9f57d4085cced627da53
+          cat > "$RUNNER_TEMP/Dockerfile" <<'DOCKER'
+          FROM ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:30491701ba58006230a07e7c40dd4e78f89c6e80d73edb1d49e2c3eefbeafd35
+          USER 0:0
+          COPY --chown=0:0 static /app/static
+          USER 10001:10001
+          RUN test ! -w /app/static && test ! -w /app/static/index.html && test ! -w /app/static/custom-theme.js
+          DOCKER
+          docker build --platform linux/arm64 --file "$RUNNER_TEMP/Dockerfile" --tag brand-hero:test .
+          base_id=$(docker create "$base"); candidate_id=$(docker create brand-hero:test)
+          trap 'docker rm "$base_id" "$candidate_id" >/dev/null' EXIT
+          docker cp "$base_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/base-binary"
+          docker cp "$candidate_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/candidate-binary"
+          cmp "$RUNNER_TEMP/base-binary" "$RUNNER_TEMP/candidate-binary"
+          docker cp "$candidate_id:/app/static" "$RUNNER_TEMP/candidate-static"
+          diff -r static "$RUNNER_TEMP/candidate-static"
+      - name: Test image startup and encrypted TLS
+        run: |
+          set -euo pipefail
+          mkdir -p .github/workflows
+          redis='ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis@sha256:75c2d2cad3e718b0f1daf8a3f144265d5f1cd8ae247f413d595e533284b1fb6d'
+          printf 'image: %s\n' "$redis" > .github/workflows/ci.yml
+          printf 'image: %s\n' "$redis" > .github/workflows/publish-arm64.yml
+          bash scripts/security/smoke-runtime.sh brand-hero:test
+          bash scripts/security/smoke-encrypted-tls.sh brand-hero:test
+      - name: Scan image
+        run: |
+          set -euo pipefail
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          export PATH="$RUNNER_TEMP/security-tools:$PATH" TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy"
+          image=$(docker image inspect --format '{{.Id}}' brand-hero:test)
+          bash scripts/security/scan-image.sh "$image" portal "$RUNNER_TEMP/security-reports" docker "$image"
+      - name: Retain tested candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/hero-image"
+          docker save brand-hero:test | gzip -1 > "$RUNNER_TEMP/hero-image/image.tar.gz"
+          docker image inspect brand-hero:test > "$RUNNER_TEMP/hero-image/image-inspect.json"
+          (cd "$RUNNER_TEMP/hero-image" && sha256sum image.tar.gz > image.tar.gz.sha256)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: custom-brand-hero-tested-arm64
+          path: ${{ runner.temp }}/hero-image/
+          retention-days: 1
+          if-no-files-found: error
