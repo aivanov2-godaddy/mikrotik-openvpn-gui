@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/security/Dockerfile.ubuntu-runtime-candidate'
+      - 'scripts/security/smoke-encrypted-tls.sh'
       - '.github/workflows/ubuntu-runtime-candidate.yml'
 permissions:
   contents: read
@@ -30,6 +31,8 @@ jobs:
           docker run --rm --network none --entrypoint sh ubuntu-portal-candidate:ci -c 'ldd /usr/local/bin/vpn-portal > /tmp/linked-libraries && ! grep -F "not found" /tmp/linked-libraries && openssl version'
       - name: Smoke candidate process and file protections
         run: bash scripts/security/smoke-runtime.sh ubuntu-portal-candidate:ci
+      - name: Verify encrypted TLS key startup
+        run: bash scripts/security/smoke-encrypted-tls.sh ubuntu-portal-candidate:ci
       - name: Install verified scanner
         run: |
           bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
