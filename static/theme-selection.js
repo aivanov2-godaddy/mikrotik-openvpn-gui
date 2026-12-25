@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const root = document.documentElement;
-  const styles = new Map([["orbit", "Orbit"], ["status", "Status"], ["three-d", "3D OVPN"], ["aurora", "Aurora"], ["graphite", "Graphite"], ["custom", "Custom"]]);
+  const styles = new Map([["orbit", "Orbit"], ["status", "Status"], ["three-d", "3D OVPN"], ["neon", "NEON"], ["aurora", "Aurora"], ["graphite", "Graphite"], ["custom", "Custom"]]);
   const tones = new Set(["light", "dark", "gray"]);
   const key = "vpn-portal-appearance-v1";
   let saved = {};

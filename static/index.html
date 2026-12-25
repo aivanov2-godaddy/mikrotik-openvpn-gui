@@ -19,8 +19,10 @@
     <link rel="stylesheet" href="/api-access.css">
     <link rel="stylesheet" href="/theme-gallery.css">
     <link rel="stylesheet" href="/theme-3d.css">
+    <link rel="stylesheet" href="/neon-theme.css">
   </head>
   <body>
+    <div id="neon-landing" tabindex="-1" hidden></div>
     <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
     <header class="topbar">
       <div class="workspace-label">
@@ -426,10 +428,12 @@
             <section class="view-panel themes-panel" id="themes-panel" data-view-panel="themes" aria-labelledby="themes-title" hidden>
               <div class="themes-heading"><div><p class="eyebrow">MAKE IT YOURS</p><h2 id="themes-title">Your workspace, your way.</h2><p>Choose a design and appearance. Your choice is saved on this browser.</p></div><div class="themes-selection" aria-live="polite" id="themes-selection">Orbit · Dark</div></div>
               <fieldset class="tone-picker"><legend>Appearance</legend><label><input type="radio" name="theme-tone" value="light"><span>Light</span></label><label><input type="radio" name="theme-tone" value="dark" checked><span>Dark</span></label><label><input type="radio" name="theme-tone" value="gray"><span>Gray</span></label></fieldset>
+              <button type="button" class="secondary-button" id="neon-preview" hidden>Preview NEON landing page</button>
               <div class="theme-gallery" aria-label="Choose a theme">
                 <button class="theme-card" type="button" data-theme-option="orbit" aria-pressed="true"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Orbit</span><span class="theme-card-copy">The original cosmic workspace, with a luminous moving planet.</span></button>
                 <button class="theme-card" type="button" data-theme-option="status" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Status</span><span class="theme-card-copy">Editorial clarity, fine lines and a fresh mint accent.</span></button>
                 <button class="theme-card" type="button" data-theme-option="three-d" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">3D OVPN</span><span class="theme-card-copy">A dimensional network world with cinematic movement.</span></button>
+                <button class="theme-card" type="button" data-theme-option="neon" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"></span><span class="theme-card-title">NEON</span><span class="theme-card-copy">A rotating chrome core with cyan and magenta light. Explore it in 3D on the sign-in page.</span></button>
                 <button class="theme-card" type="button" data-theme-option="aurora" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Aurora</span><span class="theme-card-copy">Fluid color, atmospheric light and expressive glass.</span></button>
                 <button class="theme-card" type="button" data-theme-option="graphite" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Graphite</span><span class="theme-card-copy">A precise, technical console with a refined industrial edge.</span></button>
                 <button class="theme-card" id="custom-theme-open" type="button" data-theme-option="custom" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Custom</span><span class="theme-card-copy">Create a branded workspace inspired by your organisation's website.</span></button>
@@ -547,6 +551,7 @@
       <div class="editor-actions"><button type="button" class="secondary-button" id="bulk-close">Close</button><button type="button" class="primary-button" id="bulk-apply">Apply reviewed changes</button></div>
     </dialog>
     <script src="/theme-selection.js" defer></script>
+    <script src="/neon-loader.js" defer></script>
     <script src="/theme.js" defer></script>
     <script src="/theme-3d.js" defer></script>
     <script src="/app.js" defer></script>
