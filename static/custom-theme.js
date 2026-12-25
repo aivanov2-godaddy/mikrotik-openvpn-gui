@@ -127,7 +127,12 @@
     candidate = null; result.hidden = true; $("#custom-brand-warnings").replaceChildren(); setBusy(true); status.textContent = "Scanning the website’s branding…";
     try {
       const response = await fetch("/api/branding/scan", { method:"POST", headers:{ "content-type":"application/json", "x-csrf-token":csrfToken || "" }, body:JSON.stringify({ url:urlInput.value.trim() }) });
-      if (!response.ok) throw new Error("Unable to scan this website. Check its address and try again.");
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        if (detail.error === "branding_unsafe_url") throw new Error("Use a publicly accessible website. Private network and local addresses cannot be scanned.");
+        if (detail.error === "branding_scan_timeout") throw new Error("The website took too long to respond. Please try again.");
+        throw new Error("Unable to scan this website. Check its address and try again.");
+      }
       const item = await response.json();
       if (!item || typeof item.scan_id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(item.scan_id)) throw new Error("The website scan returned an invalid result.");
       candidate = item; present(item); loadPreviewFont(item); status.textContent = "Scan complete. Review the result or try a live preview.";
