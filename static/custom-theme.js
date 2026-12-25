@@ -86,8 +86,10 @@
     loginName.textContent = typeof active.site_name === "string" ? active.site_name.slice(0, 100) : "";
     const path = localLogo(active.logo_url, active === candidate);
     setImage(loginLogo, path, active === candidate ? null : active.revision);
+    loginName.hidden = Boolean(path);
     loginLogo.alt = loginName.textContent ? loginName.textContent + " logo" : "Organisation logo";
   }
+  loginLogo.addEventListener("error", () => { loginLogo.hidden = true; loginName.hidden = false; });
   document.addEventListener("portal-theme-change", drawBrand);
   function selectCustom(brand, persist = false) { active = brand; theme.set("custom", theme.get().tone, persist); }
   function restore() {
