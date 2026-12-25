@@ -3,11 +3,9 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid } from "@react-three/drei/core/Grid.js";
 import { Sparkles } from "@react-three/drei/core/Sparkles.js";
 import { Bloom, EffectComposer } from "@react-three/postprocessing";
-import { gsap } from "gsap";
 import * as THREE from "three";
 
 export type SceneProps = {
-  mode: number;
   reduced: boolean;
   onReady: () => void;
   onFailure: () => void;
@@ -47,44 +45,6 @@ function ContextLifecycle({ onReady, onFailure }: Pick<SceneProps, "onReady" | "
     onReady();
     return () => canvas.removeEventListener("webglcontextlost", lost);
   }, [gl, onReady, onFailure]);
-  return null;
-}
-
-function CameraRig({ reduced }: { reduced: boolean }) {
-  const pointer = useRef({ x: 0, y: 0 });
-  const target = useMemo(() => new THREE.Vector3(), []);
-  const look = useMemo(() => new THREE.Vector3(), []);
-  const { camera, size } = useThree();
-  const frames = useMemo(() => {
-    const pose = { x: 0, y: .5, z: 7, aim: 0 };
-    const track = gsap.timeline({ paused: true, defaults: { ease: "sine.inOut" } })
-      .to(pose, { duration: .35, x: -2.2, y: 1.2, z: 5.2, aim: .55 })
-      .to(pose, { duration: .35, x: 1.8, y: -.8, z: 4.2, aim: .42 })
-      .to(pose, { duration: .30, x: 0, y: 0, z: 6.5, aim: 1 });
-    return { pose, track };
-  }, []);
-  useEffect(() => () => { frames.track.kill(); }, [frames]);
-  useEffect(() => {
-    if (reduced) return;
-    const move = (event: PointerEvent) => {
-      pointer.current.x = (event.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
-      pointer.current.y = (event.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
-    };
-    window.addEventListener("pointermove", move, { passive: true });
-    return () => window.removeEventListener("pointermove", move);
-  }, [reduced]);
-  useFrame((_state, delta) => {
-    if (reduced) { camera.position.set(0, .5, 7); camera.lookAt(0, 0, 0); return; }
-    const range = document.documentElement.scrollHeight - window.innerHeight;
-    frames.track.progress(THREE.MathUtils.clamp(window.scrollY / Math.max(range, 1), 0, 1));
-    const {x, y, z, aim} = frames.pose;
-    target.set(x + pointer.current.x * .12, y - pointer.current.y * .09, z);
-    const step = 1 - Math.exp(-Math.min(delta, .1) * 4);
-    camera.position.lerp(target, step);
-    const width = 14 * Math.tan(THREE.MathUtils.degToRad(21)) * size.width / size.height;
-    look.x = THREE.MathUtils.lerp(look.x, size.width < 768 ? 0 : width * .23 * aim, step);
-    camera.lookAt(look);
-  });
   return null;
 }
 
@@ -135,7 +95,7 @@ function OuterHardware({ mobile }: { mobile: boolean }) {
   </>;
 }
 
-function QuantumCore({ mode, reduced, mobile }: { mode: number; reduced: boolean; mobile: boolean }) {
+function QuantumCore({ reduced, mobile }: { reduced: boolean; mobile: boolean }) {
   const outer = useRef<THREE.Group>(null);
   const middle = useRef<THREE.Group>(null);
   const inner = useRef<THREE.Group>(null);
@@ -143,14 +103,10 @@ function QuantumCore({ mode, reduced, mobile }: { mode: number; reduced: boolean
   const shader = useRef<THREE.ShaderMaterial>(null);
   const mouse = useRef({ x: 0, y: 0 });
   const { size } = useThree();
-  const palette = mode === 1 ? "#ff36a8" : mode === 2 ? "#6e9cff" : "#00f0ff";
+  const palette = "#00f0ff";
   const uniforms = useMemo(() => ({ uTime: { value: 0 }, uCyan: { value: new THREE.Color("#00f0ff") }, uMagenta: { value: new THREE.Color("#ff007a") } }), []);
   const worldHeight = 2 * Math.tan(THREE.MathUtils.degToRad(42) / 2) * 7;
-  const worldWidth = worldHeight * size.width / Math.max(size.height, 1);
-  const desiredDiameter = mobile ? Math.min(size.width * .78, size.height * .36) : Math.min(size.width * .418, size.height * .68, 750);
-  const scale = desiredDiameter / Math.max(size.width, 1) * worldWidth / 3.65;
-  const x = mobile ? 0 : worldWidth * .23;
-  const y = worldHeight * (mobile ? Math.min(.155, .31 - 120 / size.height) : -.025);
+  const scale = worldHeight * .88 * Math.min(1, size.width / size.height) / 3.65;
   useEffect(() => {
     if (reduced) return;
     const move = (event: PointerEvent) => {
@@ -163,10 +119,9 @@ function QuantumCore({ mode, reduced, mobile }: { mode: number; reduced: boolean
   useFrame((state, delta) => {
     const dt = Math.min(delta, .05);
     if (!reduced) {
-      const speed = mode === 1 ? 1.25 : mode === 2 ? .82 : 1;
-      if (outer.current) { outer.current.rotation.z += dt * .10 * speed; outer.current.rotation.y = -.48 + Math.sin(state.clock.elapsedTime * .13) * .15; }
-      if (middle.current) { middle.current.rotation.z -= dt * .16 * speed; middle.current.rotation.y += dt * .08; }
-      if (inner.current) { inner.current.rotation.y += dt * .15 * speed; inner.current.rotation.z -= dt * .09; }
+      if (outer.current) { outer.current.rotation.z += dt * .10; outer.current.rotation.y = -.48 + Math.sin(state.clock.elapsedTime * .13) * .15; }
+      if (middle.current) { middle.current.rotation.z -= dt * .16; middle.current.rotation.y += dt * .08; }
+      if (inner.current) { inner.current.rotation.y += dt * .15; inner.current.rotation.z -= dt * .09; }
       if (shader.current) shader.current.uniforms.uTime.value = state.clock.elapsedTime;
       if (root.current) {
         root.current.rotation.y = THREE.MathUtils.lerp(root.current.rotation.y, mouse.current.x * .12, 1 - Math.exp(-dt * 3));
@@ -174,7 +129,7 @@ function QuantumCore({ mode, reduced, mobile }: { mode: number; reduced: boolean
       }
     }
   });
-  return <group position={[x, y, 0]} scale={scale} ref={root} rotation={[.1, -.17, -.12]}>
+  return <group scale={scale} ref={root} rotation={[.1, -.17, -.12]}>
     <group ref={outer} rotation={[.36, -.48, .18]}><OuterHardware mobile={mobile} /></group>
     <group ref={middle} rotation={[1.06, .25, .6]}>
       <Torus radius={1.43} tube={.075} color="#172b3b" />
@@ -203,19 +158,18 @@ function QuantumCore({ mode, reduced, mobile }: { mode: number; reduced: boolean
   </group>;
 }
 
-function World({ mode, reduced, onReady, onFailure }: SceneProps) {
+function World({ reduced, onReady, onFailure }: SceneProps) {
   const { size } = useThree();
-  const mobile = size.width < 768;
+  const mobile = size.width < 320;
   return <>
     <ContextLifecycle onReady={onReady} onFailure={onFailure} />
-    <CameraRig reduced={reduced} />
     <fog attach="fog" args={["#04040a", 6, 22]} />
     <Studio />
     <ambientLight intensity={.32} />
     <directionalLight color="#b7faff" intensity={2.2} position={[4, 5, 7]} />
     <pointLight color="#00f0ff" intensity={24} distance={13} position={[4, 2, 4]} />
     <pointLight color="#ff007a" intensity={20} distance={13} position={[-3, -1, 2]} />
-    <QuantumCore mode={mode} reduced={reduced} mobile={mobile} />
+    <QuantumCore reduced={reduced} mobile={mobile} />
     <Grid position={[0, -3.5, 0]} args={[40, 40]} cellSize={.5} cellThickness={.35} cellColor="#1a8795" sectionSize={2} sectionThickness={.6} sectionColor="#0ab6c8" fadeDistance={22} fadeStrength={2.2} infiniteGrid />
     <Sparkles count={mobile ? 90 : 230} scale={[18, 12, 12]} size={1.5} speed={reduced ? 0 : .12} opacity={.36} color="#53eeff" noise={.2} />
     <Sparkles count={mobile ? 20 : 70} scale={[15, 9, 8]} size={1.8} speed={reduced ? 0 : .16} opacity={.5} color="#ff007a" />
@@ -226,10 +180,10 @@ function World({ mode, reduced, onReady, onFailure }: SceneProps) {
 export default function Scene(props: SceneProps) {
   return <Canvas
       aria-hidden="true"
-      camera={{ position: [0, .5, 7], fov: 42, near: .1, far: 80 }}
+      camera={{ position: [0, 0, 7], fov: 42, near: .1, far: 80 }}
       dpr={[1, 1.5]}
       frameloop={props.reduced ? "demand" : "always"}
-      gl={{ alpha: true, antialias: window.innerWidth < 768, powerPreference: "high-performance" }}
+      gl={{ alpha: true, antialias: window.innerWidth <= 760, powerPreference: "high-performance" }}
       onCreated={({ gl }) => { gl.setClearColor(0x04040a, 0); gl.toneMapping = THREE.ACESFilmicToneMapping; }}
     ><Suspense fallback={null}><World {...props} /></Suspense></Canvas>;
 }

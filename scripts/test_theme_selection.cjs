@@ -90,3 +90,26 @@ test("NEON follows 3D OVPN and survives reload in every tone", () => {
     assert.equal(reloaded.cards[3].attrs["aria-pressed"], "true");
   }
 });
+
+test("NEON enhances the shared login without replacing or hiding authentication", () => {
+  const read = file => fs.readFileSync(path.join(__dirname, "..", "static", file), "utf8");
+  const html = read("index.html");
+  assert.doesNotMatch(html, /id="neon-(landing|preview)"/);
+  assert.match(html, /<section class="orbit-intro"[^>]*>\s*<div id="neon-scene" aria-hidden="true"><\/div>/);
+  assert.equal(html.match(/id="signin-form"/g).length, 1);
+  assert.doesNotMatch(read("neon-theme.css"), /neon-open|#neon-landing/);
+  const auth = { hidden: true, addEventListener() {}, style: {removeProperty() {}} };
+  const host = { dataset: {} };
+  const document = {
+    documentElement: { dataset: {style: "neon"} },
+    getElementById(id) { return { "auth-card": auth, "neon-scene": host }[id]; },
+    addEventListener() {},
+  };
+  vm.runInNewContext(read("neon-loader.js"), {
+    document, matchMedia: () => ({addEventListener() {}}),
+    MutationObserver: class { observe(element) { assert.equal(element, auth); } },
+    cancelAnimationFrame() {},
+  });
+  assert.equal(auth.hidden, true);
+  assert.deepEqual(host.dataset, {});
+});

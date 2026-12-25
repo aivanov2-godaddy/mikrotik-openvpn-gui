@@ -30,7 +30,6 @@ html[data-style="neon"] :is(.application,.topbar) :is(h1,h2,h3,h4,.theme-card-ti
 html[data-style="neon"] :is(.orbit-coordinate,.orbit-console-heading p,.eyebrow,.orbit-edition) {
   font-family: "JetBrains Mono",monospace; letter-spacing: .13em;
 }
-html[data-style="neon"] .sidebar .nav-item.is-active { box-shadow: inset 3px 0 var(--gallery-accent); }
 html[data-style="neon"] .orbit-console-heading { position: relative; }
 html[data-style="neon"] .orbit-console-heading::after {
   content: ""; position: absolute; inset: -10% 3% -10% 60%; pointer-events: none;
@@ -40,14 +39,143 @@ html[data-style="neon"] .orbit-console-heading::after {
 .theme-card[data-theme-option="neon"] .theme-card-preview {
   background: url("/neon-core.svg") center / contain no-repeat, radial-gradient(ellipse,#10273e,#04040a 77%);
 }
-#neon-preview { margin-top: 16px; }
-html[data-theme="orbit"] body.neon-open > :is(.orbit-stage,.topbar,#application,.statusbar) { display:none; }
-#neon-landing { min-width: 0; isolation: isolate; outline: none; }
-#neon-scene { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; background: var(--gallery-stage); }
-#neon-scene:not([data-renderer="webgl"])::before {
-  content: ""; position: absolute; width: min(46vw,76vh); aspect-ratio: 1;
-  top: 48%; left: 73%; transform: translate(-50%,-50%); background: url("/neon-core.svg") center / contain no-repeat;
+/* Keep the scene in the space already reserved for the shared introduction. */
+#neon-scene { display: none; }
+html[data-style="neon"] .orbit-intro { isolation: isolate; }
+html[data-style="neon"] #neon-scene {
+  display: block; position: absolute; z-index: -1; pointer-events: none;
+  inset: 20px 0 auto; height: clamp(245px, calc(100% - 370px), 350px);
+  mask-image: radial-gradient(ellipse 66% 57%, black 61%, transparent 100%);
 }
-@media (max-width: 767px) {
-  #neon-scene:not([data-renderer="webgl"])::before { width: min(86vw,42svh); top: max(34.5%,calc(19% + 120px)); left: 50%; }
+#neon-scene:not([data-renderer="webgl"]) {
+  background: url("/neon-core.svg") center / contain no-repeat;
+}
+@media (max-width: 760px) {
+  html[data-theme="orbit"][data-style="neon"] .orbit-intro h2 {
+    font-size: min(13vw,47px); text-shadow: none;
+  }
+  html[data-theme="orbit"][data-style="neon"] .sidebar-nav { gap: 7px; }
+  html[data-style="neon"] #neon-scene {
+    inset: 0 -8px auto auto; width: min(37%, 165px); height: 112px;
+    mask-image: radial-gradient(ellipse 58% 55%, black 72%, transparent);
+  }
+}
+
+/* NEON hardware surfaces. Depth comes from the bevel, a separate lower edge
+   and directional light. No control changes its allocated space. */
+html[data-theme="orbit"][data-style="neon"] {
+  --n-cyan: var(--gallery-accent);
+  --n-pink: #ff288e;
+  --n-metal: #192338;
+  --n-edge: #263149;
+  --n-key: #007b95;
+  --n-shadow: #0009;
+  --n-light: color-mix(in srgb, var(--n-cyan) 22%, transparent);
+  --n-line: color-mix(in srgb, var(--n-cyan) 48%, var(--gallery-border));
+  --gallery-stage: radial-gradient(ellipse at 29% 26%, #00deff16,transparent 45%),
+    radial-gradient(ellipse at 79% 74%, #ff007f10,transparent 45%),var(--gallery-bg);
+}
+html[data-style="neon"][data-tone]:not([data-tone="dark"]) {
+  --n-pink: #b50060; --n-metal: #e7f2fa; --n-edge: #a4b7c8; --n-key: #003949; --n-shadow: #1333562e;
+}
+html[data-theme="orbit"][data-style="neon"] .orbit-stage::before {
+  content: ""; position: absolute; inset: 52% -30% -35%; transform-origin: center top;
+  transform: perspective(340px) rotateX(63deg);
+  background: linear-gradient(var(--n-light) 1px, transparent 1px),
+    linear-gradient(90deg, var(--n-light) 1px, transparent 1px);
+  background-size: 58px 42px; opacity: .43; mask-image: linear-gradient(transparent, black 44%, transparent);
+}
+html[data-style="neon"] .orbit-intro h2 em,
+html[data-style="neon"] .orbit-console-heading h2 em {
+  text-shadow: 0 2px var(--n-key), 0 0 28px var(--n-light);
+}
+html[data-style="neon"]:not([data-tone="dark"]) :is(.orbit-intro,.orbit-console-heading) h2 em {
+  text-shadow: 0 2px var(--n-light);
+}
+html[data-style="neon"] .orbit-edition > span {
+  background: var(--n-cyan); box-shadow: 0 0 14px var(--n-cyan);
+}
+html[data-theme="orbit"][data-style="neon"] #auth-card {
+  position: relative; isolation: isolate; animation: none;
+  border: 1px solid var(--n-line); border-radius: 6px 24px 6px 24px;
+  background: radial-gradient(ellipse 75% 48% at var(--light-x, 12%) var(--light-y, 0%), var(--gallery-accent-soft),transparent),
+    linear-gradient(133deg,var(--n-metal),var(--gallery-panel) 30%,var(--gallery-panel) 80%,var(--n-metal));
+  box-shadow: inset 0 1px 0 #fff3, inset 0 0 0 5px var(--gallery-field),
+    0 5px 0 var(--n-edge), 0 7px 0 var(--gallery-field), 0 24px 60px var(--n-shadow), 12px 12px 52px #ff007a0d;
+  transition: transform .24s ease-out;
+}
+html[data-style="neon"] #auth-card::before,
+html[data-style="neon"] #auth-card::after {
+  content: ""; position: absolute; pointer-events: none; height: 3px; transform: skewX(-38deg);
+}
+html[data-style="neon"] #auth-card::before {
+  top: -1px; left: 7%; width: 35%;
+  background: linear-gradient(90deg,var(--n-cyan) 75%,transparent 75%),
+    repeating-linear-gradient(90deg,transparent 0 5px,var(--n-cyan) 5px 9px);
+  filter: drop-shadow(0 0 6px var(--n-cyan));
+}
+html[data-style="neon"] #auth-card::after {
+  bottom: -1px; right: 7%; width: 19%; background: var(--n-pink); box-shadow: 0 0 12px var(--n-pink);
+}
+html[data-style="neon"] #auth-card .access-icon {
+  color: var(--n-cyan); border: 1px solid var(--n-line); border-radius: 4px 13px;
+  background: linear-gradient(140deg,var(--n-light),var(--gallery-field));
+  box-shadow: inset 0 1px #fff3, 0 3px var(--n-key), 0 6px 18px var(--n-shadow);
+  transform: perspective(140px) rotateY(-12deg) rotateX(6deg);
+}
+html[data-style="neon"] #auth-card .access-icon svg { filter: drop-shadow(0 0 5px var(--n-light)); }
+html[data-style="neon"] #auth-card .field-wrap input {
+  border-radius: 6px; border-bottom-color: var(--n-line);
+  box-shadow: inset 0 3px 6px #03091840, 0 1px #ffffff18;
+}
+html[data-style="neon"] #auth-card .field-wrap:focus-within input {
+  border-color: var(--n-cyan); box-shadow: inset 3px 0 var(--n-cyan), 0 0 20px var(--n-light);
+}
+html[data-style="neon"] #auth-card .field-wrap:focus-within svg { stroke: var(--n-cyan); }
+
+html[data-theme="orbit"][data-style="neon"][data-tone] body :is(.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle,.nav-item) {
+  --depth: 3px; --edge: var(--n-edge); --halo: transparent;
+  border-radius: 5px 11px; border-color: var(--gallery-border);
+  background: linear-gradient(165deg,var(--n-metal),var(--gallery-panel));
+  box-shadow: inset 0 1px #ffffff24, 0 var(--depth) var(--edge),
+    0 calc(var(--depth) + 4px) 12px var(--n-shadow), 0 0 22px var(--halo);
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, color .16s ease;
+}
+html[data-theme="orbit"][data-style="neon"][data-tone] body :is(.signin-form button,.primary-button,.action-button) {
+  --depth: 5px; --edge: var(--n-key); --halo: var(--n-light);
+  color: var(--gallery-action-ink); border-color: var(--n-cyan);
+  background: linear-gradient(112deg,transparent 79%, #ffffff26 79% 81%, transparent 81% 82%, #ffffff33 82% 83%, transparent 83%),
+    linear-gradient(160deg,color-mix(in srgb,var(--n-cyan),white 12%),var(--n-cyan) 53%,color-mix(in srgb,var(--n-cyan),#006aab 36%));
+}
+html[data-theme="orbit"][data-style="neon"][data-tone] body .nav-item.is-active,
+html[data-theme="orbit"][data-style="neon"][data-tone] body .mobile-nav-toggle[aria-expanded="true"] {
+  --edge: var(--n-key); --halo: var(--gallery-accent-soft);
+  border-color: var(--n-line); color: var(--n-cyan);
+  background: linear-gradient(90deg,var(--n-cyan) 3px,transparent 3px),linear-gradient(120deg,var(--n-light),var(--gallery-field));
+}
+html[data-style="neon"] .sidebar .nav-item.is-active::after {
+  content:""; margin-left:auto; width:4px; height:13px; flex:none;
+  transform:skewX(-18deg); background:var(--n-pink); box-shadow:0 0 8px var(--n-pink);
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  html[data-theme="orbit"][data-style="neon"] #auth-card:not(:focus-within) {
+    transform: perspective(1100px) rotateX(var(--tilt-x,0deg)) rotateY(var(--tilt-y,0deg));
+  }
+  html[data-theme="orbit"][data-style="neon"][data-tone] body :is(.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle,.nav-item):enabled:hover {
+    --halo: var(--n-light); --depth: 5px; border-color: var(--n-cyan);
+    transform: perspective(500px) translateY(-2px) rotateX(5deg);
+  }
+  html[data-theme="orbit"][data-style="neon"][data-tone] body .nav-item:enabled:hover {
+    transform: perspective(440px) translateX(3px) rotateY(-6deg);
+    color: var(--n-cyan);
+  }
+  html[data-style="neon"] .nav-item:hover svg { stroke: var(--n-cyan); filter:drop-shadow(0 0 5px var(--n-line)); }
+}
+html[data-theme="orbit"][data-style="neon"][data-tone] body :is(.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle,.nav-item):enabled:active {
+  --depth: 1px; --halo: var(--n-light); transform: translateY(2px); transition-duration: .06s;
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-theme="orbit"][data-style="neon"][data-tone] body :is(button,.access-icon) {
+    transform: none !important; transition: none !important;
+  }
 }

@@ -1,6 +1,6 @@
-import { Component, lazy, useCallback, Suspense, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Component, lazy, useCallback, useEffect, Suspense, useState, useSyncExternalStore, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
-import Landing from "./components/ui/Landing"
+
 
 const Scene = lazy(() => import("./components/canvas/Scene"))
 const motion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -16,8 +16,7 @@ class SceneBoundary extends Component<{ children: ReactNode; onFailure: () => vo
   render() { return this.state.failed ? null : this.props.children }
 }
 
-function Portal({ close }: {close: () => void}) {
-  const [mode, setMode] = useState(0)
+function Decoration({host}: {host: HTMLElement}) {
   const [renderer, setRenderer] = useState(() => {
     const test = document.createElement("canvas").getContext("webgl2")
     if (!test) return "fallback"
@@ -27,18 +26,18 @@ function Portal({ close }: {close: () => void}) {
   const reduced = useSyncExternalStore(subscribe, () => motion.matches)
   const ready = useCallback(() => setRenderer("webgl"), [])
   const fail = useCallback(() => setRenderer("fallback"), [])
-  return <>
-    <div id="neon-scene" data-renderer={renderer} aria-hidden="true">
-      {renderer !== "fallback" && <SceneBoundary onFailure={fail}>
-        <Suspense fallback={null}><Scene mode={mode} reduced={reduced} onReady={ready} onFailure={fail}/></Suspense>
-      </SceneBoundary>}
-    </div>
-    <Landing onLaunch={close} onMode={setMode}/>
-  </>
+  useEffect(() => { host.dataset.renderer = renderer }, [host, renderer])
+  if (renderer === "fallback") return null
+  return <SceneBoundary onFailure={fail}>
+    <Suspense fallback={null}><Scene reduced={reduced} onReady={ready} onFailure={fail}/></Suspense>
+  </SceneBoundary>
 }
 
-export function mount(host: HTMLElement, close: () => void) {
-  const root = createRoot(host, { onUncaughtError: () => queueMicrotask(close) })
-  root.render(<Portal close={close} />)
-  return () => root.unmount()
+export function mount(host: HTMLElement) {
+  const root = createRoot(host)
+  root.render(<Decoration host={host}/>)
+  return () => {
+    root.unmount()
+    delete host.dataset.renderer
+  }
 }
