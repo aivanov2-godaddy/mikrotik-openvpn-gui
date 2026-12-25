@@ -517,6 +517,13 @@ fn css_color(value: &str, css: &str, depth: u8) -> Option<String> {
     if let Some(c) = hex_color(value) {
         return Some(c);
     }
+    match value.to_ascii_lowercase().as_str() {
+        "white" => return Some("#ffffff".into()),
+        "black" => return Some("#000000".into()),
+        "gray" | "grey" => return Some("#808080".into()),
+        "navy" => return Some("#000080".into()),
+        _ => {}
+    }
     let rgb = Regex::new(
         r"(?i)^rgba?\(\s*(\d{1,3})[ ,]+(\d{1,3})[ ,]+(\d{1,3})(?:\s*[,/]\s*[^)]*)?\s*\)$",
     )
@@ -543,7 +550,17 @@ fn find_decl(css: &str, property: &str) -> Option<String> {
 }
 fn body_declarations(css: &str) -> Option<String> {
     let re = Regex::new(r"(?is)(?:^|[}])\s*(?:html\s*,\s*)?body\s*\{([^}]*)\}").ok()?;
-    re.captures(css).map(|c| c[1].to_owned())
+    let mut first = None;
+    for capture in re.captures_iter(css) {
+        let body = capture[1].to_owned();
+        if find_decl(&body, "background(?:-color)?").is_some() {
+            return Some(body);
+        }
+        if first.is_none() {
+            first = Some(body);
+        }
+    }
+    first
 }
 fn brand_colors(css: &str, meta: Option<String>) -> (String, String, String) {
     let body = body_declarations(css).unwrap_or_default();
@@ -569,6 +586,7 @@ fn brand_colors(css: &str, meta: Option<String>) -> (String, String, String) {
             "--color-accent",
             "--link-color",
             "--color-link",
+            "--color-blue",
             "--mint",
             "--signal",
         ]
@@ -761,6 +779,15 @@ mod tests {
         assert_eq!(
             (accent.as_str(), background.as_str(), foreground.as_str()),
             ("#8be3bc", "#111312", "#f2f2eb")
+        );
+    }
+    #[test]
+    fn handles_body_resets_and_named_colors() {
+        let css = ":root{--color-blue:#3776ab}body{text-rendering:optimizeSpeed}html{background:#222}body{color:#444;background-color:white}";
+        let (accent, background, foreground) = brand_colors(css, None);
+        assert_eq!(
+            (accent.as_str(), background.as_str(), foreground.as_str()),
+            ("#3776ab", "#ffffff", "#444444")
         );
     }
     #[test]
