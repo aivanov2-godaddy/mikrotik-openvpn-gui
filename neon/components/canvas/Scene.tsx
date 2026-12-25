@@ -28,10 +28,10 @@ const fragment = /* glsl */ `
   varying vec3 vPosition;
   void main() {
     float fresnel = pow(1.0 - abs(normalize(vNormal).z), 2.4);
-    float current = sin(vPosition.y * 13.0 + uTime * 1.3 + sin(vPosition.x * 9.0 - uTime)) * .5 + .5;
-    float veins = smoothstep(.60, .98, sin(vPosition.x * 17.0 + vPosition.y * 11.0 + uTime * .8) * .5 + .5);
-    vec3 glow = mix(uCyan, uMagenta, current * .6 + veins * .19 + .2 * sin(uTime));
-    vec3 color = vec3(.005, .025, .04) + glow * (.32 + fresnel * 2.0 + veins * .45 + .18 * sin(uTime));
+    float current = sin(vPosition.y * 13.0 + uTime * .18 + sin(vPosition.x * 9.0 - uTime * .12)) * .5 + .5;
+    float veins = smoothstep(.60, .98, sin(vPosition.x * 17.0 + vPosition.y * 11.0 + uTime * .12) * .5 + .5);
+    vec3 glow = mix(uCyan, uMagenta, current * .45 + veins * .12 + .12);
+    vec3 color = vec3(.005, .025, .04) + glow * (.58 + fresnel * 1.7 + veins * .16);
     gl_FragColor = vec4(color, .94);
   }
 `;
