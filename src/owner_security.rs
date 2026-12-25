@@ -124,7 +124,11 @@ pub(crate) async fn gate(
     let public_bootstrap = request.method() == Method::GET
         && matches!(
             request.uri().path(),
-            "/api/setup" | "/api/owner/security/options" | "/api/branding" | "/api/branding/logo" | "/api/branding/font"
+            "/api/setup"
+                | "/api/owner/security/options"
+                | "/api/branding"
+                | "/api/branding/logo"
+                | "/api/branding/font"
         );
     if request.uri().path().starts_with("/api/") && !public_bootstrap {
         let valid = match session_user(&session).await {
