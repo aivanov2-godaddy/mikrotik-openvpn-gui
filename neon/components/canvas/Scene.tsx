@@ -2,7 +2,6 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid } from "@react-three/drei/core/Grid.js";
 import { Sparkles } from "@react-three/drei/core/Sparkles.js";
-import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import * as THREE from "three";
 
 export type SceneProps = {
@@ -143,7 +142,7 @@ function QuantumCore({ reduced, mobile }: { reduced: boolean; mobile: boolean })
       })}
     </group>
     <group rotation={[.72, .12, -.46]}>
-      <mesh><torusGeometry args={[1.12, .115, 20, 128]} /><meshPhysicalMaterial color="#80ecff" roughness={.15} metalness={.15} transmission={mobile ? .45 : .85} thickness={.5} ior={1.45} transparent opacity={.88} /></mesh>
+      <mesh><torusGeometry args={[1.12, .115, 20, 128]} /><meshPhysicalMaterial color="#80ecff" roughness={.15} metalness={.15} transparent opacity={.76} depthWrite={false} /></mesh>
       <Torus radius={1.19} tube={.009} color="#80f3ff" glow />
       <Torus radius={1.04} tube={.008} color="#ff2a9f" glow />
     </group>
@@ -173,7 +172,6 @@ function World({ reduced, onReady, onFailure }: SceneProps) {
     <Grid position={[0, -3.5, 0]} args={[40, 40]} cellSize={.5} cellThickness={.35} cellColor="#1a8795" sectionSize={2} sectionThickness={.6} sectionColor="#0ab6c8" fadeDistance={22} fadeStrength={2.2} infiniteGrid />
     <Sparkles count={mobile ? 90 : 230} scale={[18, 12, 12]} size={1.5} speed={reduced ? 0 : .12} opacity={.36} color="#53eeff" noise={.2} />
     <Sparkles count={mobile ? 20 : 70} scale={[15, 9, 8]} size={1.8} speed={reduced ? 0 : .16} opacity={.5} color="#ff007a" />
-    {!mobile && <EffectComposer multisampling={2}><Bloom intensity={.8} luminanceThreshold={1} luminanceSmoothing={.25} mipmapBlur /></EffectComposer>}
   </>;
 }
 
@@ -183,7 +181,7 @@ export default function Scene(props: SceneProps) {
       camera={{ position: [0, 0, 7], fov: 42, near: .1, far: 80 }}
       dpr={[1, 1.5]}
       frameloop={props.reduced ? "demand" : "always"}
-      gl={{ alpha: true, antialias: window.innerWidth <= 760, powerPreference: "high-performance" }}
+      gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }}
       onCreated={({ gl }) => { gl.setClearColor(0x04040a, 0); gl.toneMapping = THREE.ACESFilmicToneMapping; }}
     ><Suspense fallback={null}><World {...props} /></Suspense></Canvas>;
 }
