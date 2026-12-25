@@ -41,6 +41,11 @@
 
     <main class="application" id="application">
       <aside class="sidebar" id="sidebar" aria-label="Portal navigation" hidden>
+        <button class="mobile-nav-toggle" id="mobile-nav-toggle" type="button" aria-expanded="false" aria-controls="sidebar-nav">
+          <span class="mobile-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+          <span class="mobile-nav-copy"><span class="mobile-nav-caption">Menu</span><span id="mobile-nav-current">Overview</span></span>
+          <svg class="mobile-nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
         <nav class="sidebar-nav" id="sidebar-nav">
           <button class="nav-item is-active" type="button" data-view="overview" aria-current="page">
             <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M2.5 7.5h15M6 5.5h.01M9 5.5h.01"/></svg>

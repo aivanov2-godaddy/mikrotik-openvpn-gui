@@ -131,9 +131,6 @@ html[data-theme="orbit"] [data-view-panel]:not([hidden]) { animation: orbit-arri
   html[data-theme="orbit"] .card-heading h1 { font-size: 31px; }
   html[data-theme="orbit"] body.owner-mode .application { grid-template-columns: minmax(0,1fr); }
   html[data-theme="orbit"] .sidebar { padding: 12px; border: 0; }
-  html[data-theme="orbit"] .sidebar-nav { display: flex; overflow: auto; gap: 6px; }
-  html[data-theme="orbit"] .nav-item { min-height: 44px; flex: 0 0 auto; width: auto; padding-inline: 9px; gap: 7px; font-size: 13px; }
-  html[data-theme="orbit"] .nav-item svg { width: 17px; height: 17px; }
   html[data-theme="orbit"] .sidebar-bottom { display: none; }
   html[data-theme="orbit"] body.owner-mode .workspace { padding: 22px 16px; }
   html[data-theme="orbit"] .portal-heading { align-items: flex-start; gap: 12px; }
@@ -199,4 +196,42 @@ html[data-theme="orbit"] [data-view-panel]:not([hidden]) { animation: orbit-arri
   #connections-panel .connection-account { flex-basis: 100%; font-size: 22px; }
   #connections-panel .connection-fact-wide { grid-column: auto; }
   #connections-panel #connection-more { width: 100%; }
+}
+
+/* Compact, vertically navigable workspace menu on phones and tablets. */
+@media (max-width: 920px) {
+  html[data-theme="orbit"] body.owner-mode .application { grid-template-columns: minmax(0, 1fr); }
+  html[data-theme="orbit"] body.owner-mode .sidebar {
+    position: relative; z-index: 20; display: block; padding: 10px 16px 12px;
+    border: 0; border-bottom: 1px solid #ffffff12; background: #070b16e8;
+  }
+  html[data-theme="orbit"] .mobile-nav-toggle {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px;
+    padding: 8px 14px; border: 1px solid #b5d7ff32; border-radius: 16px;
+    background: linear-gradient(110deg, #a0d4ff1b, #b2a7ff0c); color: #eaf3ff;
+    text-align: left; cursor: pointer;
+  }
+  html[data-theme="orbit"] .mobile-nav-icon {
+    display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 auto;
+    border-radius: 11px; background: #a7dfff18; color: #abe9ff;
+  }
+  html[data-theme="orbit"] .mobile-nav-icon svg, html[data-theme="orbit"] .mobile-nav-chevron {
+    width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  html[data-theme="orbit"] .mobile-nav-copy { display: grid; gap: 2px; min-width: 0; flex: 1; font-size: 15px; font-weight: 650; }
+  html[data-theme="orbit"] .mobile-nav-caption { color: #93a6c5; font-size: 10px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+  html[data-theme="orbit"] .mobile-nav-chevron { flex: 0 0 auto; color: #a9bfdc; transition: transform .18s ease; }
+  html[data-theme="orbit"] .mobile-nav-toggle[aria-expanded="true"] .mobile-nav-chevron { transform: rotate(180deg); }
+  html[data-theme="orbit"] .sidebar-nav {
+    display: none; position: absolute; top: calc(100% - 5px); left: 16px; right: 16px;
+    z-index: 25; max-height: min(65vh, 500px); max-height: min(65dvh, 500px);
+    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; gap: 3px;
+    padding: 8px; border: 1px solid #b6d2fb35; border-radius: 18px;
+    background: #0c1527f7; box-shadow: 0 18px 48px #020617aa; backdrop-filter: blur(24px);
+  }
+  html[data-theme="orbit"] .mobile-nav-toggle[aria-expanded="true"] + .sidebar-nav { display: grid; }
+  html[data-theme="orbit"] .sidebar-nav .nav-item { width: 100%; min-height: 48px; padding: 0 12px; font-size: 15px; }
+  html[data-theme="orbit"] .sidebar-nav .nav-item svg { width: 20px; height: 20px; }
+  html[data-theme="orbit"] .sidebar-bottom { display: none; }
 }

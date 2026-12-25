@@ -44,6 +44,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .application { min-height: 0; flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
 .sidebar { min-width: 0; display: flex; flex-direction: column; padding: 10px 8px 10px; border-right: 1px solid #10191f; background: var(--sidebar); }
 .sidebar-nav { display: grid; gap: 2px; }
+.mobile-nav-toggle { display: none; }
 .nav-item { width: 100%; min-height: 37px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-left: 2px solid transparent; border-radius: 2px; background: transparent; color: #bbc5cb; text-align: left; font-size: 14px; cursor: pointer; }
 .nav-item svg { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: #94a5b0; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
 .nav-item:hover { background: #26333c; color: #f0f4f6; }
