@@ -1,0 +1,47 @@
+name: Publish tested brand image
+on:
+  push:
+    branches: [release/brand-connections-image]
+permissions:
+  contents: read
+  actions: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a50078936455fe0f6a2490116e4f5b22e15a8c0c
+          persist-credentials: false
+      - name: Load exact tested image
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^{tree})" = 96c8753678adfab70ea4433a81e3d2d6af5653a8
+          mkdir -p "$RUNNER_TEMP/brand-image"
+          gh run download 51850954197 --name brand-connections-tested-arm64 --dir "$RUNNER_TEMP/brand-image"
+          echo 'c3d375719a47511d08bb1c75ed15f942493ecc688b3eefd1c64c3e5b2f1c52ea  image.tar.gz' | (cd "$RUNNER_TEMP/brand-image" && sha256sum -c)
+          docker load -i "$RUNNER_TEMP/brand-image/image.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' brand-connections:test)" = sha256:5d666cade8b729c3f94fa2fc45e88d437e5cd8bc8a5e9f57d4085cced627da53
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' brand-connections:test)" = linux/arm64
+      - name: Publish and verify image
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          image=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui
+          tag="branding-a500789-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag brand-connections:test "$image:$tag"
+          docker push "$image:$tag" | tee "$RUNNER_TEMP/push.log"
+          digest=$(sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$image@$digest"
+          test "$(docker image inspect --format '{{.Id}}' "$image@$digest")" = sha256:5d666cade8b729c3f94fa2fc45e88d437e5cd8bc8a5e9f57d4085cced627da53
+          printf 'Image: %s@%s\nConfig: %s\nRevision: a50078936455fe0f6a2490116e4f5b22e15a8c0c\n' "$image" "$digest" "$(docker image inspect --format '{{.Id}}' brand-connections:test)" | tee "$GITHUB_STEP_SUMMARY" > brand-image-receipt.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: brand-image-receipt
+          path: brand-image-receipt.txt
+          if-no-files-found: error
