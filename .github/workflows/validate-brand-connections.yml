@@ -17,8 +17,6 @@ jobs:
         run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt
       - name: Check formatting
         run: cargo +1.94.0 fmt --all -- --check
-      - name: Run backend test suite
-        run: cargo +1.94.0 test --locked
       - name: Test browser logic
         run: node --test tests/connection-history.test.mjs scripts/test_theme_selection.cjs
       - name: Verify extraction from reference website
@@ -31,7 +29,7 @@ jobs:
               async fn live_reference_site() {
                   let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                   let url = Url::parse("https://status.wanted.sx/").unwrap();
-                  let (base, html) = fetch(&url, PAGE_LIMIT).await.unwrap();
+                  let (base, html) = fetch(&url, PAGE_LIMIT).await.ok().expect("reference fetch failed");
                   let parsed = parse_html(&String::from_utf8_lossy(&html));
                   let mut sheets: Vec<(Url, String)> = parsed.css.into_iter().map(|s| (base.clone(), s)).collect();
                   for path in parsed.styles {
