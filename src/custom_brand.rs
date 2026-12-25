@@ -550,20 +550,24 @@ fn brand_colors(css: &str, meta: Option<String>) -> (String, String, String) {
                 "#f5f8ff".into()
             }
         });
-    let accent = meta
-        .or_else(|| {
-            [
-                "--brand-color",
-                "--color-brand",
-                "--primary-color",
-                "--color-primary",
-                "--accent-color",
-                "--color-accent",
-            ]
-            .into_iter()
-            .find_map(|name| find_decl(css, name).and_then(|v| css_color(&v, css, 0)))
-        })
-        .unwrap_or_else(|| "#4d8cbb".into());
+    let accent = {
+        [
+            "--brand-color",
+            "--color-brand",
+            "--primary-color",
+            "--color-primary",
+            "--accent-color",
+            "--color-accent",
+            "--link-color",
+            "--color-link",
+            "--mint",
+            "--signal",
+        ]
+        .into_iter()
+        .find_map(|name| find_decl(css, name).and_then(|v| css_color(&v, css, 0)))
+    }
+    .or(meta)
+    .unwrap_or_else(|| "#4d8cbb".into());
     (accent, bg, fg)
 }
 fn match_font(css: &str) -> Option<String> {
@@ -721,6 +725,15 @@ mod tests {
         assert_eq!(a, "#1177aa");
         assert_eq!(b, "#f2f2eb");
         assert_eq!(c, "#123456");
+    }
+    #[test]
+    fn prefers_a_brand_accent_over_browser_theme_color() {
+        let css = ":root{--bg:#111312;--ink:#f2f2eb;--mint:#8be3bc}body{background:var(--bg);color:var(--ink)}";
+        let (accent, background, foreground) = brand_colors(css, Some("#111312".into()));
+        assert_eq!(
+            (accent.as_str(), background.as_str(), foreground.as_str()),
+            ("#8be3bc", "#111312", "#f2f2eb")
+        );
     }
     #[test]
     fn extracts_woff() {
