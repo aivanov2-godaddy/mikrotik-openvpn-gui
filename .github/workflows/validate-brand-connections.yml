@@ -19,6 +19,8 @@ jobs:
         run: cargo +1.94.0 fmt --all -- --check
       - name: Test browser logic
         run: node --test tests/connection-history.test.mjs scripts/test_theme_selection.cjs
+      - name: Check reference connectivity
+        run: curl -fsSI --max-time 15 -A 'OpenVPN-Portal-Brand-Importer/1.0' https://status.wanted.sx/
       - name: Verify extraction from reference website
         run: |
           cat >> src/custom_brand.rs <<'RUST'
@@ -29,7 +31,7 @@ jobs:
               async fn live_reference_site() {
                   let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                   let url = Url::parse("https://status.wanted.sx/").unwrap();
-                  let (base, html) = fetch(&url, PAGE_LIMIT).await.ok().expect("reference fetch failed");
+                  let (base, html) = fetch(&url, PAGE_LIMIT).await.unwrap_or_else(|(status, Json(err))| panic!("reference fetch: {status} {}", err.error));
                   let parsed = parse_html(&String::from_utf8_lossy(&html));
                   let mut sheets: Vec<(Url, String)> = parsed.css.into_iter().map(|s| (base.clone(), s)).collect();
                   for path in parsed.styles {
