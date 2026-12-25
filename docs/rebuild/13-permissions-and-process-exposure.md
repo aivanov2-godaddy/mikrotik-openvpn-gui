@@ -147,8 +147,9 @@ save/export can include sensitive settings and mutable data and is not public
 security evidence. This trust boundary is retained explicitly.
 
 Record source tests, image checks, deployed observations and operator changes as
-separate results. Keep #200 open for any unverified remaining acceptance,
-including the isolated backup/key/SQLite restore and power-loss work under
-[#1049](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1049).
-Physical Apple-device profile acceptance remains under
-[#1082](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1082).
+separate results. The owner closed [#1049](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1049)
+under a portal-only scope; full-router restore, power-loss recovery and portable
+key escrow remain unverified. The owner closed [#1082](https://github.com/aivanov2-godaddy/mikrotik-openvpn-gui/issues/1082)
+after reporting successful iPhone and macOS use; device/client versions and
+separate revoke/reconnect checks were not independently verified. Keep #200 open
+for remaining security assurance, including current image scan findings.

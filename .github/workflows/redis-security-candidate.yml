@@ -1,0 +1,84 @@
+name: Redis security candidate
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/security/Dockerfile.redis-candidate'
+      - '.github/workflows/redis-security-candidate.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    name: Evaluate patched Redis candidate
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build candidate without publishing
+        run: docker build --platform linux/arm64 --file scripts/security/Dockerfile.redis-candidate --tag redis-security-candidate:ci .
+      - name: Verify architecture and Redis startup
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' redis-security-candidate:ci)" = 'linux/arm64'
+          docker run --rm --entrypoint sh redis-security-candidate:ci -c 'apk info -e busybox=1.37.0-r24 busybox-binsh=1.37.0-r24 ssl_client=1.37.0-r24'
+          docker run -d --name redis-security-fixture redis-security-candidate:ci --save '' --appendonly no --requirepass disposable-ci-password
+          trap 'docker rm -f redis-security-fixture >/dev/null 2>&1 || true' EXIT
+          for n in {1..30}; do
+            if [ "$(docker exec -e REDISCLI_AUTH=disposable-ci-password redis-security-fixture redis-cli ping 2>/dev/null || true)" = PONG ]; then break; fi
+            sleep 1
+          done
+          [[ "$(docker exec redis-security-fixture redis-cli ping)" == NOAUTH* ]]
+          test "$(docker exec -e REDISCLI_AUTH=disposable-ci-password redis-security-fixture redis-cli ping)" = PONG
+          test "$(docker exec -e REDISCLI_AUTH=disposable-ci-password redis-security-fixture redis-cli set security-fixture ok)" = OK
+          test "$(docker exec -e REDISCLI_AUTH=disposable-ci-password redis-security-fixture redis-cli get security-fixture)" = ok
+          docker restart redis-security-fixture >/dev/null
+          for n in {1..30}; do
+            if [ "$(docker exec -e REDISCLI_AUTH=disposable-ci-password redis-security-fixture redis-cli ping 2>/dev/null || true)" = PONG ]; then break; fi
+            sleep 1
+          done
+          test "$(docker exec -e REDISCLI_AUTH=disposable-ci-password redis-security-fixture redis-cli ping)" = PONG
+      - name: Install verified scanner
+        run: |
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          printf '%s\n' "$RUNNER_TEMP/security-tools" >> "$GITHUB_PATH"
+      - name: Scan candidate with existing Redis policy
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          mkdir -p redis-candidate-reports
+          config="$(docker image inspect --format '{{.Id}}' redis-security-candidate:ci)"
+          bash scripts/security/scan-image.sh redis-security-candidate:ci redis redis-candidate-reports docker "$config"
+      - name: Exercise portal Redis integration against candidate
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.94.0 --profile minimal
+          docker run -d --name redis-integration-fixture -p 127.0.0.1:6379:6379 redis-security-candidate:ci --save '' --appendonly no
+          trap 'docker rm -f redis-integration-fixture >/dev/null 2>&1 || true' EXIT
+          for n in {1..30}; do
+            if [ "$(docker exec redis-integration-fixture redis-cli ping 2>/dev/null || true)" = PONG ]; then break; fi
+            sleep 1
+          done
+          test "$(docker exec redis-integration-fixture redis-cli ping)" = PONG
+          cargo test --locked redis_integration_ -- --ignored --test-threads=1
+      - name: Retain scanner database metadata
+        if: always()
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+        run: |
+          mkdir -p redis-candidate-reports
+          if [ -f "$TRIVY_CACHE_DIR/db/metadata.json" ]; then cp "$TRIVY_CACHE_DIR/db/metadata.json" redis-candidate-reports/trivy-db.json; fi
+          if command -v trivy >/dev/null 2>&1; then trivy --version > redis-candidate-reports/trivy-version.txt; fi
+      - name: Retain scan and inventory
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: redis-security-candidate-${{ github.sha }}
+          path: redis-candidate-reports/
+          retention-days: 90
+          if-no-files-found: warn

@@ -1,0 +1,42 @@
+# Isolated compatibility/scan candidate only. Do not publish or deploy it.
+FROM rust:1.94-bookworm@sha256:6ae102bdbf528294bc79ad6e1fae682f6f7c2a6e6621506ba959f9685b308a55 AS build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential ca-certificates cmake perl \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /workspace
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+COPY migrations ./migrations
+COPY static ./static
+RUN cargo install cargo-auditable --version 0.7.8 --locked \
+    && cargo auditable build --release --locked \
+    && objcopy --dump-section .dep-v0=/tmp/dependencies.before target/release/vpn-portal \
+    && strip --strip-all --keep-section=.dep-v0 target/release/vpn-portal \
+    && objcopy --dump-section .dep-v0=/tmp/dependencies.after target/release/vpn-portal \
+    && cmp /tmp/dependencies.before /tmp/dependencies.after \
+    && test -s /tmp/dependencies.after \
+    && rm /tmp/dependencies.before /tmp/dependencies.after
+FROM docker.io/library/ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+USER 0:0
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates openssl \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.39-0ubuntu8.14 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.39-0ubuntu8.14 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 vpn \
+    && useradd --system --uid 10001 --gid vpn --home-dir /data --no-create-home vpn \
+    && install -d -o vpn -g vpn -m 0700 /data \
+    && install -d -o root -g root -m 0755 /app/static \
+    && install -o vpn -g vpn -m 0644 /dev/null /etc/hostname \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s '{}' +
+WORKDIR /app
+COPY --from=build --chown=root:root /workspace/target/release/vpn-portal /usr/local/bin/vpn-portal
+COPY --chown=root:root --chmod=0755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --chown=root:root static /app/static
+ENV LISTEN_ADDR=0.0.0.0:8080
+ENV DATABASE_URL=sqlite:///data/portal.sqlite?mode=rwc
+EXPOSE 8080 8443
+VOLUME ["/data"]
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
