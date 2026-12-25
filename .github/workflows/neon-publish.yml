@@ -15,31 +15,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 1adf4c574e0920c748f803474092fe87c0707968
+          ref: b20159b158285c745d9e855c7702f58b96a4ad60
           persist-credentials: false
       - name: Load exact tested image
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^{tree})" = 0948c51850eecf541b0f38d7b027b7dbec3ba610
+          test "$(git rev-parse HEAD^{tree})" = 34ef89ac68667e1dad6dd8d40dd3f2416d3405a7
           mkdir -p "$RUNNER_TEMP/brand-image"
-          gh run download 51864721580 --name neon-portal-tested-arm64 --dir "$RUNNER_TEMP/brand-image"
-          echo '29c44b456bf6e2ab97928edbe5691ed1742c6776794b53b3fe0789ae521e22bc  image.tar.gz' | (cd "$RUNNER_TEMP/brand-image" && sha256sum -c)
+          gh run download 51865515649 --name neon-portal-tested-arm64 --dir "$RUNNER_TEMP/brand-image"
+          echo '427d7a6b67fab37d0cb3a84ef7672b52be2d8ff9ea4a0f949eb83991dc26ac4e  image.tar.gz' | (cd "$RUNNER_TEMP/brand-image" && sha256sum -c)
           docker load -i "$RUNNER_TEMP/brand-image/image.tar.gz"
-          test "$(docker image inspect --format '{{.Id}}' neon:test)" = sha256:746c880ef35d49940edc53f6139d6001c2c99a4404bd8d8517ee278df0e73afe
+          test "$(docker image inspect --format '{{.Id}}' neon:test)" = sha256:b75e766266dd9e10f89a2a2cbe1677b3cbec3063261b5abc432e6d28d56efd54
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' neon:test)" = linux/arm64
       - name: Publish and verify image
         run: |
           set -euo pipefail
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
           image=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui
-          tag="neon-1adf4c5-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tag="neon-b20159b-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker tag neon:test "$image:$tag"
           docker push "$image:$tag" | tee "$RUNNER_TEMP/push.log"
           digest=$(sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/push.log" | tail -1)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           docker pull "$image@$digest"
-          test "$(docker image inspect --format '{{.Id}}' "$image@$digest")" = sha256:746c880ef35d49940edc53f6139d6001c2c99a4404bd8d8517ee278df0e73afe
-          printf 'Image: %s@%s\nConfig: %s\nRevision: 1adf4c574e0920c748f803474092fe87c0707968\n' "$image" "$digest" "$(docker image inspect --format '{{.Id}}' neon:test)" | tee "$GITHUB_STEP_SUMMARY" > neon-image-receipt.txt
+          test "$(docker image inspect --format '{{.Id}}' "$image@$digest")" = sha256:b75e766266dd9e10f89a2a2cbe1677b3cbec3063261b5abc432e6d28d56efd54
+          printf 'Image: %s@%s\nConfig: %s\nRevision: b20159b158285c745d9e855c7702f58b96a4ad60\n' "$image" "$digest" "$(docker image inspect --format '{{.Id}}' neon:test)" | tee "$GITHUB_STEP_SUMMARY" > neon-image-receipt.txt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: neon-image-receipt
