@@ -25,6 +25,12 @@ REQUIRED_ROLES = {
 }
 OPTIONAL_ROLES = {"portal_profile_key"}
 ROLES = REQUIRED_ROLES | OPTIONAL_ROLES
+PORTAL_REQUIRED_ROLES = {"portal_sqlite"}
+PORTAL_ROLES = PORTAL_REQUIRED_ROLES | OPTIONAL_ROLES
+RECEIPT_FORMATS = {
+    "full": "mikrotik-openvpn-gui-recovery-receipt-v1",
+    "portal": "mikrotik-openvpn-gui-portal-recovery-receipt-v1",
+}
 IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 REVISION = re.compile(r"[0-9a-f]{40,64}\Z")
 TARGET_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,30}\Z")
@@ -142,10 +148,14 @@ def _relative_path(relative: object) -> str:
     return relative
 
 
-def _validate_artifact_roles(artifacts: object) -> dict[str, str]:
-    if not isinstance(artifacts, dict) or not REQUIRED_ROLES.issubset(artifacts):
+def _validate_artifact_roles(artifacts: object, scope: str = "full") -> dict[str, str]:
+    required = PORTAL_REQUIRED_ROLES if scope == "portal" else REQUIRED_ROLES
+    allowed = PORTAL_ROLES if scope == "portal" else ROLES
+    if scope not in RECEIPT_FORMATS:
+        raise ReceiptError("receipt scope is invalid")
+    if not isinstance(artifacts, dict) or not required.issubset(artifacts):
         raise ReceiptError("receipt does not identify all required artifact classes")
-    if not set(artifacts).issubset(ROLES):
+    if not set(artifacts).issubset(allowed):
         raise ReceiptError("receipt contains an unknown artifact role")
     paths = [_relative_path(value) for value in artifacts.values()]
     if len(set(paths)) != len(paths):
@@ -153,18 +163,22 @@ def _validate_artifact_roles(artifacts: object) -> dict[str, str]:
     return dict(sorted(artifacts.items()))
 
 
-def _artifact_map(values: list[str], bundle: Path) -> dict[str, str]:
+def _artifact_map(values: list[str], bundle: Path, scope: str = "full") -> dict[str, str]:
+    required = PORTAL_REQUIRED_ROLES if scope == "portal" else REQUIRED_ROLES
+    allowed = PORTAL_ROLES if scope == "portal" else ROLES
+    if scope not in RECEIPT_FORMATS:
+        raise ReceiptError("receipt scope is invalid")
     result: dict[str, str] = {}
     for item in values:
         role, separator, relative = item.partition("=")
-        if not separator or role not in ROLES or role in result:
+        if not separator or role not in allowed or role in result:
             raise ReceiptError("artifact roles must be unique known names")
         _relative_path(relative)
         _safe_regular_file(bundle.joinpath(*PurePosixPath(relative).parts))
         result[role] = relative
-    if not REQUIRED_ROLES.issubset(result):
-        raise ReceiptError("bundle must label RouterOS backup/export/certificates and portal SQLite")
-    return _validate_artifact_roles(result)
+    if not required.issubset(result):
+        raise ReceiptError("bundle does not label all required artifacts for its scope")
+    return _validate_artifact_roles(result, scope)
 
 
 def _metadata(args: argparse.Namespace) -> dict[str, str]:
@@ -237,12 +251,13 @@ def _write_exclusive(path: Path, data: bytes) -> None:
 
 def create(args: argparse.Namespace) -> dict[str, object]:
     bundle = Path(args.bundle)
+    scope = getattr(args, "scope", "full")
     _validate_bundle(bundle)
     metadata = _metadata(args)
     captured = _parse_utc(args.captured_utc, "backup capture time")
     if captured > dt.datetime.now(dt.timezone.utc):
         raise ReceiptError("backup capture time is in the future")
-    artifacts = _artifact_map(args.artifact, bundle)
+    artifacts = _artifact_map(args.artifact, bundle, scope)
     inventory = _inventory(bundle)
     if "portal_profile_key" in artifacts and not args.profile_key_required:
         raise ReceiptError("profile-key artifact requires --profile-key-required")
@@ -252,7 +267,7 @@ def create(args: argparse.Namespace) -> dict[str, object]:
     if not set(artifacts.values()).issubset(listed_paths):
         raise ReceiptError("a labelled artifact is missing from the bundle")
     receipt = {
-        "format": "mikrotik-openvpn-gui-recovery-receipt-v1",
+        "format": RECEIPT_FORMATS[scope],
         "created_utc": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
         "captured_utc": captured.isoformat(),
         "metadata": metadata,
@@ -262,7 +277,10 @@ def create(args: argparse.Namespace) -> dict[str, object]:
     }
     output = json.dumps(receipt, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     _write_exclusive(bundle / "receipt.json", output)
-    return {"result": "created", "files": len(inventory), "receipt": "receipt.json"}
+    result = {"result": "created", "files": len(inventory), "receipt": "receipt.json"}
+    if scope == "portal":
+        result.update(scope="portal", routeros_restore_tested=False)
+    return result
 
 
 def _unique_json_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -293,6 +311,9 @@ def _validate_receipt_files(files: object) -> None:
 
 def verify(args: argparse.Namespace) -> dict[str, object]:
     bundle = Path(args.bundle)
+    scope = getattr(args, "scope", "full")
+    if scope not in RECEIPT_FORMATS:
+        raise ReceiptError("receipt scope is invalid")
     _validate_bundle(bundle)
     metadata_expected = _metadata(args)
     receipt_path = bundle / "receipt.json"
@@ -303,8 +324,8 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         raise
     except (OSError, UnicodeError, ValueError, RecursionError) as error:
         raise ReceiptError("receipt is missing or invalid JSON") from error
-    if not isinstance(receipt, dict) or receipt.get("format") != "mikrotik-openvpn-gui-recovery-receipt-v1":
-        raise ReceiptError("receipt format is unsupported")
+    if not isinstance(receipt, dict) or receipt.get("format") != RECEIPT_FORMATS[scope]:
+        raise ReceiptError("receipt format or expected scope does not match")
     if set(receipt) != {
         "format", "created_utc", "captured_utc", "metadata", "profile_key_required", "artifacts", "files"
     }:
@@ -327,7 +348,7 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
         raise ReceiptError("receipt target, RouterOS version, source, or image does not match expected values")
     if type(receipt["profile_key_required"]) is not bool or receipt["profile_key_required"] != args.profile_key_required:
         raise ReceiptError("profile-key recovery requirement does not match")
-    artifacts = _validate_artifact_roles(receipt["artifacts"])
+    artifacts = _validate_artifact_roles(receipt["artifacts"], scope)
     if args.profile_key_required and "portal_profile_key" not in artifacts:
         raise ReceiptError("receipt is missing the required profile-encryption key")
     if not args.profile_key_required and "portal_profile_key" in artifacts:
@@ -339,7 +360,10 @@ def verify(args: argparse.Namespace) -> dict[str, object]:
     paths = {item["path"] for item in actual}
     if not set(artifacts.values()).issubset(paths):
         raise ReceiptError("a required artifact is missing")
-    return {"result": "verified", "files": len(actual), "receipt": "receipt.json"}
+    result = {"result": "verified", "files": len(actual), "receipt": "receipt.json"}
+    if scope == "portal":
+        result.update(scope="portal", routeros_restore_tested=False)
+    return result
 
 
 def parser() -> argparse.ArgumentParser:
@@ -347,6 +371,7 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True)
     for name in ("create", "verify"):
         command = commands.add_parser(name)
+        command.add_argument("--scope", choices=("full", "portal"), default="full", help="expected recovery scope (default: full)")
         command.add_argument("--bundle", required=True, type=Path)
         command.add_argument("--target-label", required=True)
         command.add_argument("--board-name", required=True)
@@ -358,7 +383,7 @@ def parser() -> argparse.ArgumentParser:
         if name == "verify":
             command.add_argument("--max-age-hours", type=int, default=24)
         if name == "create":
-            command.add_argument("--captured-utc", required=True, help="UTC time RouterOS created the backup")
+            command.add_argument("--captured-utc", required=True, help="UTC time the backup was captured")
             command.add_argument("--artifact", action="append", default=[], metavar="ROLE=PATH")
     return root
 

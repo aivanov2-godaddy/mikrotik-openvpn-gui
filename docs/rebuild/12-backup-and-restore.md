@@ -2,9 +2,24 @@
 
 This procedure separates RouterOS configuration recovery from portal SQLite recovery. It does not back up Redis sessions, which are ephemeral. It includes a runbook, receipt verifier and local SQLite fixture checker; it does not automate RouterOS backup/restore or prove power-loss recovery.
 
-**Production has not been used as a restore target.** A restore test requires a separate compatible MikroTik device in an isolated lab. Do not load a RouterOS binary backup onto a live router: it can restore the source MAC addresses and reboot the target.
+**Production has not been used as a restore target.** A RouterOS restore test requires a separate compatible MikroTik device in an isolated lab. Do not load a RouterOS binary backup onto a live router: it can restore the source MAC addresses and reboot the target.
 
-## Backup set
+## Portal-only recovery evidence
+
+When the goal is to preserve portal data rather than the router's complete configuration, the receipt tool supports a separate `portal` scope. It requires a consistent portal SQLite copy and, when profile encryption is enabled, its corresponding profile-encryption key. It neither creates a backup nor contacts or restores the router. A portal-only receipt cannot be verified as a full-router receipt, and the original full scope remains the default.
+
+The portal database alone does **not** recover RouterOS-managed VPN accounts, server settings, VPN certificates, router configuration, or the portal's separately mounted TLS and other secret files. Keep those dependencies or a reissuance plan separately. Redis sessions are ephemeral and users may need to sign in again. Follow the capture safeguards below: in particular, do not copy a live SQLite database as a standalone file and assume it is consistent.
+
+For an already captured private bundle, use the same deployment metadata and capture time as the source, but label only the portal artifact:
+
+```text
+python scripts/recovery/receipt.py create --scope portal --bundle <private-bundle> --target-label portal-a --board-name <board-model> --architecture arm64 --routeros-version <exact-version> --portal-image-digest sha256:<64-hex-digest> --source-revision <full-git-object-id> --captured-utc <UTC-capture-time> --artifact portal_sqlite=portal/portal.sqlite
+python scripts/recovery/receipt.py verify --scope portal --bundle <private-bundle> --target-label portal-a --board-name <board-model> --architecture arm64 --routeros-version <exact-version> --portal-image-digest sha256:<64-hex-digest> --source-revision <full-git-object-id>
+```
+
+When profile encryption is enabled, add `--profile-key-required --artifact portal_profile_key=portal/profile-encryption-key` to `create`, and add `--profile-key-required` to `verify`. The tool inventories every file in the bundle, including any SQLite sidecars; it does not determine whether a live database copy is consistent. Preserve the receipt hash independently and protect the private bundle and keys as described below. For a quiescent single-file database, the local SQLite checker further verifies a copy without restoring a router.
+
+## Full-router backup set
 
 Capture these artifacts into a new private bundle for each backup event:
 
@@ -80,4 +95,4 @@ A private retained, stopped pre-update SQLite copy passed local file restoration
 
 A separate authorized encrypted export of the selected VPN server certificate/private key passed two-transfer size/hash comparison, private passphrase recovery under the current Windows user, decryption, private/public-key matching and challenge signature verification. Missing/wrong passphrases and a modified archive were rejected. The unique RouterOS export file was removed after verified transfer; encrypted artifacts and protected passphrase custody remain private and outside Git. Windows-user-bound passphrase recovery is not portable key escrow or RouterOS import/restore proof. Portal TLS/profile-vault key recovery is a separate requirement when applicable.
 
-No compatible spare router or physical Apple devices are currently available. An x86 CHR emulator would not prove restoration of an ARM64 hardware backup to the supported device, and a clean restart is not physical power-loss acceptance. Issue #1049 stays open for compatible-device native backup/restore, key import, exact-image app/tunnel acceptance and physical power-loss checks. Issue #200 retains that recovery dependency; #1082 retains the physical macOS/iOS acceptance requirement. No production restore or abrupt power-loss test was performed for this checkpoint.
+No compatible spare router was available at this checkpoint. An x86 CHR emulator would not prove restoration of an ARM64 hardware backup to the supported device, and a clean restart is not physical power-loss acceptance. Issue #1049 tracks recovery follow-up; issue #200 retains the broader recovery boundary. The owner later reported successful iPhone and macOS VPN use, and #1082 was closed on that basis. No production restore or abrupt power-loss test was performed for this checkpoint.
