@@ -10,6 +10,7 @@
   const username = document.querySelector("#connection-username");
   const state = document.querySelector("#connection-state");
   let serial = 0, cursor = null, controller = null, filterKey = "";
+  let observations = [], groups = new Map();
   const allowed = () => ["owner", "operator", "viewer"].includes(currentRole);
   const current = (generation, request) => allowed() && portalGeneration === generation && serial === request;
   const date = value => {
@@ -41,9 +42,9 @@
     item.className = wide ? "connection-fact connection-fact-wide" : "connection-fact";
     title.textContent = label; content.textContent = String(value); item.append(title, content); row.append(item);
   }
-  function render(row, available) {
+  function render(row, available, tag = "li") {
     row = row && typeof row === "object" && !Array.isArray(row) ? row : {};
-    const item = document.createElement("li"), header = document.createElement("div"), heading = document.createElement("h3"), badge = document.createElement("span");
+    const item = document.createElement(tag), header = document.createElement("div"), heading = document.createElement("h3"), badge = document.createElement("span");
     item.className = "connection-card"; header.className = "connection-card-heading";
     heading.className = "connection-account"; heading.textContent = typeof row.username === "string" && row.username ? row.username : "Unknown account";
     const label = row.end_reason ? (typeof row.end_reason === "string" && Object.hasOwn(reasons, row.end_reason) ? reasons[row.end_reason] : "End uncertain") : (row.ended_observed_at != null ? "End observed — reason unavailable" : (available ? "Recently observed" : "Collection stale — current state unknown"));
@@ -73,6 +74,38 @@
     detail.append(summary, timing, note); item.append(detail);
     return item;
   }
+  // The collector identifies accounts, not physical devices. Keep distinct
+  // observations intact and group only by the account identity it supplies.
+  function renderGroups(available) {
+    const previous = groups;
+    groups = new Map();
+    for (const [index, raw] of observations.entries()) {
+      const row = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+      const name = typeof row.username === "string" && row.username ? row.username : null;
+      const key = name === null ? `unknown:${index}` : `account:${name.toLowerCase()}`;
+      if (!groups.has(key)) groups.set(key, { rows: [] });
+      groups.get(key).rows.push(row);
+    }
+    const cards = [];
+    for (const [key, group] of groups) {
+      group.rows.sort((a, b) => (Number.isSafeInteger(b.last_seen_at) ? b.last_seen_at : 0) - (Number.isSafeInteger(a.last_seen_at) ? a.last_seen_at : 0) || (Number.isSafeInteger(b.id) ? b.id : 0) - (Number.isSafeInteger(a.id) ? a.id : 0));
+      const card = render(group.rows[0], available);
+      const timing = card.children[2];
+      timing.open = previous.get(key)?.timing?.open === true;
+      if (group.rows.length > 1) {
+        const history = document.createElement("details"), summary = document.createElement("summary"), entries = document.createElement("div");
+        history.className = "connection-history";
+        history.open = previous.get(key)?.history?.open === true;
+        summary.textContent = `Past observations loaded (${group.rows.length - 1})`;
+        entries.className = "connection-history-entries";
+        for (const row of group.rows.slice(1)) entries.append(render(row, available, "article"));
+        history.append(summary, entries); card.append(history); group.history = history;
+      }
+      group.timing = timing;
+      cards.push(card);
+    }
+    list.replaceChildren(...cards);
+  }
   function queryKey() { return JSON.stringify([days.value, username.value.trim(), state.value]); }
   async function load(append = false) {
     if (!allowed()) return;
@@ -84,7 +117,7 @@
     if (username.value.trim()) query.set("username", username.value.trim());
     if (state.value) query.set("state", state.value);
     if (append && cursor) query.set("before", cursor);
-    if (!append) { list.replaceChildren(); cursor = null; filterKey = key; coverage.textContent = ""; }
+    if (!append) { list.replaceChildren(); observations = []; groups = new Map(); cursor = null; filterKey = key; coverage.textContent = ""; }
     refresh.disabled = true; more.disabled = true; more.hidden = true;
     status.textContent = "Reading connection observations…"; status.dataset.state = "info";
     try {
@@ -94,10 +127,11 @@
       if (!response.ok) throw new Error(body.error || "connection_history_unavailable");
       const rows = Array.isArray(body.observations) ? body.observations : [];
       const available = body.collection_available === true;
-      for (const row of rows.slice(0, Math.max(0, 500 - list.children.length))) list.append(render(row, available));
+      observations.push(...rows.slice(0, Math.max(0, 500 - observations.length)));
+      renderGroups(available);
       cursor = Number.isSafeInteger(body.next_before) && body.next_before > 0 ? body.next_before : null;
-      more.hidden = !cursor || list.children.length >= 500; coverage.textContent = typeof body.coverage_note === "string" && body.coverage_note ? body.coverage_note : "Coverage details are unavailable.";
-      status.textContent = `${list.children.length ? "Connection observations loaded." : "No matching connection observations yet."} Last successful sample: ${date(body.last_sample_at)}.${available ? "" : " Collection unavailable or stale; current connection state is unknown."}${list.children.length >= 500 ? " Showing at most 500 observations; narrow the filters to see a smaller set." : ""}`;
+      more.hidden = !cursor || observations.length >= 500; coverage.textContent = typeof body.coverage_note === "string" && body.coverage_note ? body.coverage_note : "Coverage details are unavailable.";
+      status.textContent = `${observations.length ? `Connection observations loaded: ${groups.size} ${groups.size === 1 ? "account" : "accounts"}, ${observations.length} ${observations.length === 1 ? "observation" : "observations"}.` : "No matching connection observations yet."} Last successful sample: ${date(body.last_sample_at)}.${available ? "" : " Collection unavailable or stale; current connection state is unknown."}${observations.length >= 500 ? " Showing at most 500 observations; narrow the filters to see a smaller set." : ""}`;
       status.dataset.state = available ? "info" : "warning";
     } catch (error) {
       if (!current(generation, request) || error.name === "AbortError") return;
@@ -109,7 +143,7 @@
     }
   }
   function reset() {
-    serial++; controller?.abort(); controller = null; cursor = null; filterKey = "";
+    serial++; controller?.abort(); controller = null; cursor = null; filterKey = ""; observations = []; groups = new Map();
     list.replaceChildren(); form.reset(); coverage.textContent = "";
     status.textContent = "Connection history has not been loaded."; status.dataset.state = "info";
     more.hidden = true; more.disabled = false; refresh.disabled = false;

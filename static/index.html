@@ -82,6 +82,7 @@
           <div class="orbit-intro-copy"><p class="orbit-coordinate" id="theme-edition" aria-hidden="true">OPENVPN PORTAL / ORBIT EDITION</p><h2>Your network.<br>In a new <em>orbit.</em></h2><p>A clearer view of every connection.<br>One beautifully connected workspace.</p><div class="orbit-intro-rule"><span>PRIVATE ACCESS</span><span>CONNECTED BY DESIGN <span aria-hidden="true">↗</span></span></div></div>
         </section>
         <section class="login-card" id="auth-card" aria-labelledby="page-title">
+          <div class="custom-brand-login" id="custom-brand-login" hidden><img id="custom-brand-login-logo" alt="" hidden><span id="custom-brand-login-name"></span></div>
           <div class="card-heading">
             <span class="access-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5z"/><path d="M12 14v3"/></svg>
@@ -391,6 +392,7 @@
               <section class="server-status" aria-labelledby="connections-title">
                 <div class="section-heading"><h2 id="connections-title">Connection history</h2><button class="secondary-button" id="connection-refresh" type="button">Refresh</button></div>
                 <p class="connection-intro">Sampled observations, not live status or exact disconnect times. Traffic covers measured intervals, not full session totals.</p>
+                <p class="connection-grouping-note">Grouped by VPN account, which may be used on multiple devices. Expand a card for loaded history; use “Load older observations” for more.</p>
                 <form class="history-filters" id="connection-filters">
                   <label>Period<select id="connection-days"><option value="1">24 hours</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="180">180 days</option></select></label>
                   <label>Username<input id="connection-username" maxlength="27" autocomplete="off" placeholder="All users"></label>
@@ -431,12 +433,24 @@
                 <button class="theme-card" type="button" data-theme-option="three-d" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">3D OVPN</span><span class="theme-card-copy">A dimensional network world with cinematic movement.</span></button>
                 <button class="theme-card" type="button" data-theme-option="aurora" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Aurora</span><span class="theme-card-copy">Fluid color, atmospheric light and expressive glass.</span></button>
                 <button class="theme-card" type="button" data-theme-option="graphite" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Graphite</span><span class="theme-card-copy">A precise, technical console with a refined industrial edge.</span></button>
+                <button class="theme-card" id="custom-theme-open" type="button" data-theme-option="custom" aria-pressed="false"><span class="theme-card-preview" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-card-title">Custom</span><span class="theme-card-copy">Create a branded workspace inspired by your organisation's website.</span></button>
               </div>
             </section>
 
         </section>
       </div>
     </main>
+
+    <div class="custom-brand-preview-bar" id="custom-brand-preview-bar" role="region" aria-label="Custom theme preview" hidden><span>Live preview · not applied yet</span><button class="secondary-button" id="custom-brand-preview-cancel" type="button">Cancel</button><button class="primary-button" id="custom-brand-preview-apply" type="button">Apply</button></div>
+    <dialog class="editor-dialog custom-brand-dialog" id="custom-brand-dialog" aria-labelledby="custom-brand-title">
+      <div class="custom-brand-heading"><div><p class="eyebrow">YOUR ORGANISATION</p><h2 id="custom-brand-title">Build your brand theme</h2><p>Enter website to pull Brand/Org style.</p></div><button class="secondary-button" id="custom-brand-close" type="button" aria-label="Close custom theme">×</button></div>
+      <form id="custom-brand-form"><label for="custom-brand-url">Website</label><div class="custom-brand-input"><input id="custom-brand-url" type="url" name="url" placeholder="https://example.com" autocomplete="url" required><button class="primary-button" id="custom-brand-scan" type="submit">Scan website</button></div></form>
+      <p class="editor-help">We’ll look for the site’s logo, colours and typography. Use a publicly accessible website; you can preview the result before applying it to the portal.</p>
+      <p class="custom-brand-status" id="custom-brand-status" role="status" aria-live="polite"></p>
+      <div class="custom-brand-result" id="custom-brand-result" hidden><div class="custom-brand-result-logo"><img id="custom-brand-preview-logo" alt="" hidden><span id="custom-brand-initial" aria-hidden="true"></span></div><div><strong id="custom-brand-name"></strong><p id="custom-brand-source"></p><p id="custom-brand-font"></p><div class="custom-brand-swatches" id="custom-brand-swatches" aria-label="Detected colours"><span></span><span></span><span></span></div></div></div>
+      <ul class="custom-brand-warnings" id="custom-brand-warnings"></ul>
+      <div class="editor-actions custom-brand-actions"><button class="secondary-button" id="custom-brand-cancel" type="button">Cancel</button><button class="secondary-button" id="custom-brand-use-saved" type="button" hidden>Use saved theme</button><button class="secondary-button" id="custom-brand-preview" type="button" disabled>Live preview</button><button class="primary-button" id="custom-brand-apply" type="button" disabled>Apply</button></div>
+    </dialog>
 
     <dialog class="editor-dialog" id="user-profile-dialog" aria-labelledby="user-profile-dialog-title">
       <div class="editor-heading">
@@ -537,6 +551,7 @@
     <script src="/theme.js" defer></script>
     <script src="/theme-3d.js" defer></script>
     <script src="/app.js" defer></script>
+    <script src="/custom-theme.js" defer></script>
     <script src="/bulk-users.js" defer></script>
     <script src="/client-onboarding.js" defer></script>
     <script src="/access-policies.js" defer></script>

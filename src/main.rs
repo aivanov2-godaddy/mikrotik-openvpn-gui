@@ -43,6 +43,7 @@ mod audit_history;
 mod bulk_users;
 mod client_onboarding;
 mod connection_history;
+mod custom_brand;
 pub mod device_http;
 pub mod device_lifecycle;
 pub mod device_profile;
@@ -928,6 +929,7 @@ where
         .route("/api/session", get(current_session).post(create_session).delete(delete_session))
         .route("/api/csrf", get(csrf_token))
         .merge(operational_routes())
+        .merge(custom_brand::routes())
         .merge(owner_security::routes())
         .merge(admin_roles::routes())
         .merge(management_api::owner_routes())
