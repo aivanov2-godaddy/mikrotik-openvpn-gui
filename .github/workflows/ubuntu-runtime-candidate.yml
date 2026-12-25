@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/security/Dockerfile.ubuntu-runtime-candidate'
       - 'scripts/security/smoke-encrypted-tls.sh'
+      - 'src/**'
       - '.github/workflows/ubuntu-runtime-candidate.yml'
 permissions:
   contents: read
@@ -18,16 +19,15 @@ jobs:
           persist-credentials: false
       - name: Build candidate without publishing
         run: docker build --platform linux/arm64 --file scripts/security/Dockerfile.ubuntu-runtime-candidate --tag ubuntu-portal-candidate:ci .
-      - name: Verify inherited executable
+      - name: Verify candidate assets and dependencies
         run: |
           set -euo pipefail
-          base='ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:b7d67ceffee51ce40762f90d9777d3b4a07baf90b69312c3488a4812580d2489'
-          old="$(docker run --rm --network none --entrypoint sha256sum "$base" /usr/local/bin/vpn-portal | cut -d' ' -f1)"
-          new="$(docker run --rm --network none --entrypoint sha256sum ubuntu-portal-candidate:ci /usr/local/bin/vpn-portal | cut -d' ' -f1)"
-          test "$old" = "$new"
-          docker run --rm --network none --entrypoint sh "$base" -c 'sha256sum /usr/local/bin/docker-entrypoint.sh; find /app/static -type f -exec sha256sum {} + | LC_ALL=C sort' > "$RUNNER_TEMP/base-assets.txt"
-          docker run --rm --network none --entrypoint sh ubuntu-portal-candidate:ci -c 'sha256sum /usr/local/bin/docker-entrypoint.sh; find /app/static -type f -exec sha256sum {} + | LC_ALL=C sort' > "$RUNNER_TEMP/candidate-assets.txt"
-          cmp "$RUNNER_TEMP/base-assets.txt" "$RUNNER_TEMP/candidate-assets.txt"
+          fixture="$(docker create --network none ubuntu-portal-candidate:ci)"
+          trap 'docker rm "$fixture" >/dev/null 2>&1 || true' EXIT
+          docker cp "$fixture:/app/static" "$RUNNER_TEMP/candidate-static"
+          docker cp "$fixture:/usr/local/bin/docker-entrypoint.sh" "$RUNNER_TEMP/candidate-entrypoint.sh"
+          diff -r static "$RUNNER_TEMP/candidate-static"
+          cmp docker-entrypoint.sh "$RUNNER_TEMP/candidate-entrypoint.sh"
           docker run --rm --network none --entrypoint sh ubuntu-portal-candidate:ci -c 'ldd /usr/local/bin/vpn-portal > /tmp/linked-libraries && ! grep -F "not found" /tmp/linked-libraries && openssl version'
       - name: Smoke candidate process and file protections
         run: bash scripts/security/smoke-runtime.sh ubuntu-portal-candidate:ci

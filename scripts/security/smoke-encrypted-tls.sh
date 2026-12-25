@@ -57,4 +57,13 @@ for n in {1..60}; do
   sleep 1
 done
 curl --noproxy '*' --silent --show-error --fail --max-time 5 --cacert "$work/cert.pem" --resolve "portal.test:8443:$ip" https://portal.test:8443/healthz >/dev/null
+status="$(curl --noproxy '*' --silent --show-error --max-time 5 --cacert "$work/cert.pem" --resolve "portal.test:8443:$ip" --output "$work/readiness.json" --write-out '%{http_code}' https://portal.test:8443/readyz)"
+test "$status" = 503
+python3 - "$work/readiness.json" <<'PY'
+import json,sys
+with open(sys.argv[1], encoding='utf-8') as file:
+    body = json.load(file)
+assert body['database'] == 'ok' and body['sessions'] == 'ok'
+assert body['routeros_configured'] is False and body['routeros_connected'] is False
+PY
 echo 'PASS encrypted-key TLS startup with disposable fixtures'

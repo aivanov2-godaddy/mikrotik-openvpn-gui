@@ -5899,6 +5899,9 @@ fn parse_routeros_bool(value: &str) -> Option<bool> {
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Apply this before loading credentials, private keys or database state.
     process_security::harden_process()?;
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .map_err(|_| std::io::Error::other("TLS provider initialization failed"))?;
     tracing_subscriber::registry()
         .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .with(tracing_subscriber::filter::filter_fn(
@@ -6100,6 +6103,7 @@ mod tests {
 
     #[tokio::test]
     async fn tls_server_rejects_mismatched_certificate_and_key_files() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let valid = axum_server::tls_rustls::RustlsConfig::from_pem_chain_file(
             "tests/fixtures/profile-test-cert.pem",
             "tests/fixtures/profile-test-key.pem",
