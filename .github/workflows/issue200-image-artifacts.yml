@@ -124,7 +124,7 @@ jobs:
             set +e
             for name in issue200-redis-auth-fixture issue200-redis-fixture; do
               if docker container inspect "$name" >/dev/null 2>&1; then
-                if [[ "$(docker container inspect --format '{{index .Config.Labels "io.vpn-portal.issue200"}}' "$name")" == "$fixture_id" ]]; then docker rm -f "$name" >/dev/null || result=1; else result=1; fi
+                if [[ "$(docker container inspect --format '{{index .Config.Labels "io.vpn-portal.issue200"}}' "$name")" == "$fixture_id" ]]; then docker rm -fv "$name" >/dev/null || result=1; else result=1; fi
               fi
             done
             docker info >/dev/null 2>&1 || result=1
@@ -145,7 +145,7 @@ jobs:
             sleep 1
           done
           test "$(docker exec -e REDISCLI_AUTH=disposable-ci-password issue200-redis-auth-fixture redis-cli ping)" = PONG
-          docker rm -f issue200-redis-auth-fixture >/dev/null
+          docker rm -fv issue200-redis-auth-fixture >/dev/null
           docker run -d --name issue200-redis-fixture --label "io.vpn-portal.issue200=$fixture_id" -p 127.0.0.1:6379:6379 "$config" --save '' --appendonly no
           test "$(docker container inspect --format '{{.Image}}' issue200-redis-fixture)" = "$(cat "$RUNNER_TEMP/redis-config-id")"
           for n in {1..30}; do
