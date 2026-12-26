@@ -11,14 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 106b22b26e32c403e8d81b6f21b780afbef1d440
+          ref: f849302907b6a5ad3d2fd11378c4f0b08c9c582a
           persist-credentials: false
       - name: Test theme selection
         run: node --test scripts/test_theme_selection.cjs
       - name: Build exact-source static overlay
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 106b22b26e32c403e8d81b6f21b780afbef1d440
+          test "$(git rev-parse HEAD)" = f849302907b6a5ad3d2fd11378c4f0b08c9c582a
           base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:00c19b9384630f230a9f61c820fa673156ece1790b71e48af8279d8f7899697e
           docker pull "$base"
           test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:00b6f06531a34339e062442eca5852d2a6c456287ecb3fa846eeda76e43e445d
