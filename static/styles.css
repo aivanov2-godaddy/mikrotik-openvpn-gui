@@ -98,10 +98,12 @@ body.owner-mode .portal-heading { display: none; }
 .toolbar-title svg { width: 15px; height: 15px; fill: none; stroke: #9caeb8; stroke-width: 1.4; stroke-linecap: round; }
 .toolbar-spacer { flex: 1; }
 .toolbar-hint { color: #85949e; font-size: 10px; }
-.portal-notice { min-height: 43px; display: flex; align-items: center; gap: 10px; padding: 7px 16px; border-bottom: 1px solid var(--line-soft); background: #222d35; }
+.portal-notice { min-height: 43px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 7px 16px; border-bottom: 1px solid var(--line-soft); background: #222d35; }
 .notice-led { margin-left: 2px; }
 .portal-notice strong { display: block; color: #dce4e9; font-size: 11px; font-weight: 600; }
 .portal-notice p { margin: 2px 0 0; color: #8e9da7; font-size: 10px; line-height: 1.4; }
+.notice-diagnose { margin-left: auto; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 16px; cursor: pointer; white-space: nowrap; }
+.notice-diagnose:hover, .notice-diagnose:focus-visible { border-color: var(--blue); color: var(--blue); }
 .portal-notice[data-state="ready"] .notice-led { background: var(--green); box-shadow: 0 0 0 2px #53c58b20; }
 .portal-notice[data-state="error"] .notice-led { background: var(--amber); box-shadow: 0 0 0 2px #e1b45c20; }
 .router-summary { min-width: 0; flex: 1; padding: 17px; }

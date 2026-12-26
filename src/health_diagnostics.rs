@@ -7,6 +7,7 @@ use tokio::sync::Semaphore;
 
 const CACHE_SECONDS: u64 = 15;
 const PROBE_SECONDS: u64 = 4;
+const ROUTEROS_PROBE_SECONDS: u64 = 9;
 const MAX_CERTIFICATE_BYTES: u64 = 256 * 1024;
 
 pub(super) struct Diagnostics {
@@ -153,7 +154,11 @@ pub(super) async fn report(
         return Ok(Json(report.clone()));
     }
     let (routeros, redis, database, storage, certificate) = tokio::join!(
-        bounded("routeros", routeros_check(&state)),
+        bounded_for(
+            "routeros",
+            Duration::from_secs(ROUTEROS_PROBE_SECONDS),
+            routeros_check(&state)
+        ),
         bounded("redis", redis_check(&state)),
         bounded("database", database_check(&state.database)),
         bounded(
@@ -185,7 +190,11 @@ pub(super) async fn notification_observations(
     diagnostics: &Diagnostics,
 ) -> (Option<bool>, Option<u64>, Option<i64>) {
     let (router, storage, certificate) = tokio::join!(
-        bounded("routeros", routeros_check(state)),
+        bounded_for(
+            "routeros",
+            Duration::from_secs(ROUTEROS_PROBE_SECONDS),
+            routeros_check(state)
+        ),
         bounded(
             "storage",
             storage_check(&state.database, diagnostics.storage_worker.clone())
@@ -219,26 +228,58 @@ async fn routeros_check(state: &AppState) -> Check {
             "Configure the RouterOS HTTPS origin, service credentials and trusted CA before managing VPN users.",
         );
     };
-    // Successful reads use the existing HTTPS-only client with certificate and
-    // hostname verification. A failure is not mislabelled as a certificate error.
-    match routeros
-        .get_single_json::<RouterResource>("system/resource", "board-name")
-        .await
-    {
-        Ok(resource)
-            if resource
-                .model
-                .as_deref()
-                .is_some_and(|s| !s.trim().is_empty()) =>
-        {
-            Check::new(
-                "routeros",
-                "ok",
-                "RouterOS REST responded over verified HTTPS.",
-                "Transport trust and this read succeeded. Other RouterOS write permissions and VPN certificate expiry are not tested.",
-            )
-        }
-        _ => Check::unavailable("routeros"),
+    // The existing HTTPS client still validates the certificate and hostname.
+    // Only HTTP status and parsed response shape determine the public guidance;
+    // raw transport errors and private endpoint details stay inside the client.
+    match routeros.check_connectivity_diagnostic().await {
+        Ok(()) => Check::new(
+            "routeros",
+            "ok",
+            "RouterOS REST responded over verified HTTPS.",
+            "Transport trust and this read succeeded. Other RouterOS write permissions and VPN certificate expiry are not tested.",
+        ),
+        Err(RouterReadError::Unauthorized) => Check::new(
+            "routeros",
+            "unavailable",
+            "The RouterOS management endpoint rejected the portal's sign-in.",
+            "Check the existing RouterOS service account credentials and whether REST access is allowed from the portal container. No credentials were changed.",
+        ),
+        Err(RouterReadError::Forbidden) => Check::new(
+            "routeros",
+            "unavailable",
+            "The RouterOS management endpoint denied this read.",
+            "Review the existing service account's read, api and rest-api policies and its allowed address. No router permissions were changed.",
+        ),
+        Err(RouterReadError::RateLimited) => Check::new(
+            "routeros",
+            "warning",
+            "The RouterOS management endpoint is limiting requests.",
+            "Wait before retrying and review other clients using the RouterOS management API. The portal does not automatically retry rate-limited reads.",
+        ),
+        Err(RouterReadError::Server) => Check::new(
+            "routeros",
+            "unavailable",
+            "The RouterOS management endpoint returned a server error after a safe read retry.",
+            "Check RouterOS service health and logs. The portal will recheck automatically; no router settings were changed.",
+        ),
+        Err(RouterReadError::InvalidResponse) => Check::new(
+            "routeros",
+            "unavailable",
+            "The RouterOS management endpoint returned unexpected data.",
+            "Check the HTTPS REST routing, RouterOS compatibility and service account read access. No response body or private value was exposed.",
+        ),
+        Err(RouterReadError::UnexpectedStatus) => Check::new(
+            "routeros",
+            "unavailable",
+            "The RouterOS management endpoint returned an unexpected status.",
+            "Check the configured HTTPS management path and RouterOS REST service. No router settings were changed.",
+        ),
+        Err(RouterReadError::Transport) => Check::new(
+            "routeros",
+            "unavailable",
+            "The secure RouterOS management connection failed after a safe read retry.",
+            "Check container-to-router network access, the management hostname, the HTTPS REST listener and certificate trust. A transport failure alone cannot identify which one failed.",
+        ),
     }
 }
 

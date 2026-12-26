@@ -6,6 +6,7 @@ const portalCard = document.querySelector("#portal-card");
 const accountLabel = document.querySelector("#account-label");
 const noticeTitle = document.querySelector("#notice-title");
 const noticeCopy = document.querySelector("#notice-copy");
+const noticeDiagnose = document.querySelector("#notice-diagnose");
 const signoutButton = document.querySelector("#signout-button");
 const routerSummary = document.querySelector("#router-summary");
 const openVpnSetupPanel = document.querySelector("#openvpn-setup-panel");
@@ -315,6 +316,8 @@ function setActiveView(view) {
   if (view === "api") void globalThis.portalApi?.open();
 }
 
+noticeDiagnose.addEventListener("click", () => setActiveView("health"));
+
 function setServerReadiness(ready, label, state, message) {
   ovpnServerReady = ready;
   addUserButton.disabled = !canManageUsers() || (activeView === "users" && !ready);
@@ -607,6 +610,7 @@ function showPortal(session) {
   accountLabel.textContent = isOwner ? (currentRole === "owner" ? "Signed in as the owner" : "Signed in as " + session.user_id + " · " + currentRole) : "Signed in as " + (session.user_id || "VPN client");
   if (isOwner) setActiveView("overview");
   noticeTitle.textContent = isOwner ? "Checking RouterOS connection…" : "Checking VPN connection…";
+  noticeDiagnose.hidden = true;
   portalNotice.dataset.state = "unknown";
   noticeCopy.textContent = isOwner
     ? "Reading router status securely."
@@ -1259,6 +1263,7 @@ async function refreshInventory() {
       }
     }
     noticeTitle.textContent = "RouterOS connection verified";
+    noticeDiagnose.hidden = true;
     portalNotice.dataset.state = "ready";
     setRouterState("ready", "RouterOS connected");
     noticeCopy.textContent = "Status checked just now.";
@@ -1288,6 +1293,7 @@ async function refreshInventory() {
     unavailable.textContent = "Live session data unavailable.";
     liveSessionList.append(unavailable);
     noticeTitle.textContent = "RouterOS connection unavailable";
+    noticeDiagnose.hidden = false;
     portalNotice.dataset.state = "error";
     setRouterState("error", "RouterOS unavailable");
     noticeCopy.textContent = "The router could not be verified. User management stays unavailable until a secure connection is restored.";
