@@ -378,6 +378,7 @@
   let px=0,py=0,raf=0,last=0;
   const wanted=()=>document.documentElement.dataset.style==="signal"&&!reduced.matches;
   const active=s=>wanted()&&!document.hidden&&s.intersects&&s.w>0&&s.h>0&&!s.failed;
+  const phaseNames = ["assembly", "unfold", "mesh", "panels", "spectrum", "return"];
   const sequence=[
     [0,.03,[.02,.02,.08]], [.95,.98,[.12,.08,.22]], [1.8,.26,[1,.04,.08]],
     [1.0,.38,[.04,1,.10]], [-.18,.58,[.03,.08,1]], [.36,.10,[.07,.04,.22]]
@@ -390,6 +391,8 @@
       const i=Math.floor(phase),a=sequence[i],b=sequence[(i+1)%sequence.length];
       let f=Math.max(0,Math.min(1,(phase-i-.38)/.62));
       f=f*f*(3-2*f);
+      const phaseName = phaseNames[(i + (f >= .5 ? 1 : 0)) % sequence.length];
+      if (document.body.dataset.signalPhase !== phaseName) document.body.dataset.signalPhase = phaseName;
       return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,mix(a[2],b[2],f)];
     }
     if(["users","groups","connections"].includes(screen))return [1.8,.29,[1,.12,.14]];
@@ -417,6 +420,7 @@
     if(stages.some(active))raf=requestAnimationFrame(animate);
   }
   function sync(){
+    if (!wanted() || document.body.dataset.signalView !== "login") delete document.body.dataset.signalPhase;
     if(!wanted()){
       for(const s of stages) {
         delete s.canvas.dataset.renderer;

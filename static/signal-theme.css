@@ -223,3 +223,39 @@ html[data-theme="orbit"][data-style="signal"] body[data-signal-view="client"] .o
 html[data-theme="orbit"][data-style="signal"] .signal-viewport canvas {
   filter: brightness(1.16) saturate(1.16);
 }
+
+/* The same cue that opens the relay also moves the studio lighting across the
+   page. Navigation selects a lighting setup even on a short, unscrolled view. */
+html[data-theme="orbit"][data-style="signal"][data-tone] {
+  body { --signal-light-x: -12%; --signal-light-y: -9%; --signal-light-angle: -12deg; --signal-light-opacity: .18; }
+  body:is([data-signal-phase="unfold"],[data-signal-view="health"],[data-signal-view="policies"]) {
+    --signal-light-x: -4%; --signal-light-y: -14%; --signal-light-angle: -25deg;
+  }
+  body:is([data-signal-phase="mesh"],[data-signal-view="users"],[data-signal-view="connections"],[data-signal-view="groups"]) {
+    --signal-light-x: 9%; --signal-light-y: 1%; --signal-light-angle: 18deg; --signal-wash: #27bedf;
+  }
+  body:is([data-signal-phase="panels"],[data-signal-view="stats"],[data-signal-view="history"],[data-signal-view="api"]) {
+    --signal-light-x: -6%; --signal-light-y: 11%; --signal-light-angle: -30deg; --signal-wash: #7271ef;
+  }
+  body:is([data-signal-phase="spectrum"],[data-signal-view="themes"]) {
+    --signal-light-x: 2%; --signal-light-y: 3%; --signal-light-angle: 8deg; --signal-light-opacity: .42;
+    --signal-wash: #e486cc;
+  }
+  .orbit-stage::before {
+    content: ""; display: block; position: absolute; inset: -14%; width: auto; height: auto;
+    border-radius: 0; box-shadow: none; aspect-ratio: auto;
+    opacity: var(--signal-light-opacity);
+    background: radial-gradient(ellipse 42% 48% at 23% 32%, #1988b9 2%, transparent 85%),
+                radial-gradient(ellipse 37% 45% at 56% 64%, #8157c4 2%, transparent 84%),
+                radial-gradient(ellipse 30% 36% at 76% 38%, #b14c76 3%, transparent 85%);
+    transform: translate(var(--signal-light-x),var(--signal-light-y)) rotate(var(--signal-light-angle));
+  }
+  .topbar { border-bottom-color: var(--signal-rule); }
+  @media (prefers-reduced-motion: no-preference) {
+    .orbit-stage::before { transition: transform 2.4s cubic-bezier(.3,0,.2,1), opacity 2s; }
+    .topbar, .login-card, .content-toolbar { transition: border-color .75s; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .login-card, [data-view-panel]:not([hidden]), .editor-dialog[open] { animation: none; }
+  }
+}
