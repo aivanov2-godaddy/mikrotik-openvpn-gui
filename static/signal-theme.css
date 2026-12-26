@@ -1,5 +1,4 @@
-/* Signal uses a vector optical study at every display density. The #live view
-   enables motion on the login artwork only. The gallery and console are stills. */
+/* The login, console and gallery share a single resolution-independent illustration. */
 html[data-theme="orbit"][data-style="signal"] {
   --gallery-bg: #0c0d14;
   --gallery-panel: #181922;
@@ -57,13 +56,25 @@ html[data-theme="orbit"][data-style="signal"][data-tone="gray"] {
 }
 html[data-theme="orbit"][data-style="signal"][data-tone] {
   .orbit-grid, .orbit-nebula { display: none; }
-  .orbit-intro::before {
+  .orbit-intro::before, .orbit-intro::after {
     content: "";
     position: absolute;
     inset: 30px 0 auto;
     height: calc(100% - 360px);
     pointer-events: none;
-    background: url("/theme-art/signal-fibers.svg#live") center / contain no-repeat;
+  }
+  .orbit-intro::before {
+    background: url("/theme-art/signal-fibers.svg") center / contain no-repeat;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .orbit-intro::before, .orbit-intro::after {
+      animation: signal-weave 17s ease-in-out infinite alternate;
+    }
+    .orbit-intro::after {
+      mask: url("/theme-art/signal-fibers.svg") center / contain no-repeat;
+      background: linear-gradient(110deg, transparent 38%, #e4dfff52 48%, transparent 58%) 100% center / 240% 100% no-repeat;
+      animation: signal-weave 17s ease-in-out infinite alternate, signal-transmission 14s linear infinite;
+    }
   }
   .orbit-edition, .orbit-coordinate, .orbit-console-heading p, .eyebrow {
     font-family: "Geist Mono", ui-monospace, monospace;
@@ -100,10 +111,9 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
   }
   @media (max-width: 760px) {
     .orbit-intro { justify-content: flex-end; }
-    .orbit-intro::before {
+    .orbit-intro::before, .orbit-intro::after {
       inset: 0 0 auto;
       height: 85px;
-      background-position: left center;
     }
     .orbit-edition { display: none; }
     .orbit-intro-copy { padding-top: 85px; }
@@ -112,4 +122,13 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
   @media (forced-colors: active) {
     .orbit-intro h2 em, .orbit-console-heading h2 em { -webkit-text-fill-color: currentColor; }
   }
+}
+
+@keyframes signal-weave {
+  from { transform: rotate(-2deg) skewX(-2deg); }
+  to { transform: rotate(3deg) skewX(2deg); }
+}
+@keyframes signal-transmission {
+  from { background-position: 100% center; }
+  to { background-position: 0% center; }
 }
