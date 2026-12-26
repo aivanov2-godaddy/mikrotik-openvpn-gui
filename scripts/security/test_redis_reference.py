@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 SCRIPT = Path(__file__).with_name('redis-reference.py').resolve()
-FILES = ('compose.yaml', 'routeros/apps.yaml', '.github/workflows/ci.yml', '.github/workflows/publish-arm64.yml')
+FILES = ('compose.yaml', 'routeros/apps.yaml')
 
 
 class RedisReferenceTests(unittest.TestCase):
@@ -24,16 +24,16 @@ class RedisReferenceTests(unittest.TestCase):
     def test_exact_allowed_repositories_require_matching_digests(self):
         for name in ('docker.io/library/redis', 'ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis'):
             ref = name + '@sha256:' + 'a' * 64
-            result = self.run_with([ref] * 4)
+            result = self.run_with([ref] * len(FILES))
             self.assertEqual(result.returncode, 0)
             self.assertEqual(result.stdout.strip(), ref)
 
     def test_foreign_repositories_tags_and_mismatched_images_fail(self):
         valid = 'ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis@sha256:' + 'a' * 64
         for references in (
-            ['ghcr.io/other/redis@sha256:' + 'a' * 64] * 4,
-            ['ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis:latest'] * 4,
-            [valid, valid, valid, valid[:-1] + 'b'],
+            ['ghcr.io/other/redis@sha256:' + 'a' * 64] * len(FILES),
+            ['ghcr.io/aivanov2-godaddy/mikrotik-openvpn-redis:latest'] * len(FILES),
+            [valid, valid[:-1] + 'b'],
         ):
             with self.subTest(references=references):
                 self.assertNotEqual(self.run_with(references).returncode, 0)
