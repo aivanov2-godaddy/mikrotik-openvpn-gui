@@ -211,3 +211,9 @@ html[data-theme="orbit"][data-style="signal"][data-tone] .orbit-grid {
 html[data-theme="orbit"][data-style="signal"] .signal-viewport {
   mask-image: radial-gradient(ellipse 75% 75% at 50% 50%, #000 45%, transparent 92%);
 }
+
+/* Clients use the login-side instrument alongside their profile; administrators
+   use the instrument embedded in their section heading. */
+html[data-theme="orbit"][data-style="signal"] body[data-signal-view="client"] .orbit-console-heading {
+  display: none;
+}
