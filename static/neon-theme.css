@@ -179,3 +179,61 @@ html[data-theme="orbit"][data-style="neon"][data-tone] body :is(.signin-form but
     transform: none !important; transition: none !important;
   }
 }
+/* NEON controls react to the pointer and keyboard without flashing. */
+html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle) {
+  position: relative;
+  isolation: isolate;
+}
+html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle) :is(span,svg) {
+  transition: transform .24s cubic-bezier(.2,.8,.2,1), filter .24s ease, text-shadow .24s ease, letter-spacing .24s ease;
+}
+html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle):focus-visible {
+  outline: 2px solid var(--n-cyan);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 3px var(--gallery-bg), 0 0 22px var(--n-light);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html[data-theme="orbit"][data-style="neon"] .nav-item:hover span,
+  html[data-theme="orbit"][data-style="neon"] .nav-item:focus-visible span {
+    transform: translateX(5px);
+    letter-spacing: .025em;
+    text-shadow: 0 0 12px var(--n-light);
+  }
+  html[data-theme="orbit"][data-style="neon"] .nav-item:hover svg {
+    transform: translateX(2px) scale(1.12);
+  }
+  html[data-theme="orbit"][data-style="neon"] :is(.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle):enabled:hover {
+    text-shadow: 0 0 10px var(--n-light);
+    filter: brightness(1.13);
+  }
+  html[data-theme="orbit"][data-style="neon"] :is(.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle):enabled:hover :is(span,svg) {
+    transform: translateX(3px);
+    filter: drop-shadow(0 0 4px var(--n-light));
+  }
+  html[data-theme="orbit"][data-style="neon"] .nav-item.is-active span {
+    text-shadow: 0 0 10px var(--n-light);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle) :is(span,svg) {
+    transition: none;
+    transform: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle) {
+    overflow: hidden;
+  }
+  html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 30%, #aafaff45 48%, transparent 65%);
+    transform: translateX(-120%);
+    transition: transform .6s cubic-bezier(.2,.7,.2,1);
+  }
+  html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.primary-button,.action-button,.secondary-button,.signout-button,.mobile-nav-toggle):enabled:hover::before {
+    transform: translateX(120%);
+  }
+}
