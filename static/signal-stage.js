@@ -10,9 +10,10 @@
     attribute float material, layer;
     uniform vec2 viewport, pointer;
     uniform vec3 modes;
-    uniform float time, view, spread, dots, density;
-    varying vec3 vNormal, vTint, vPos, vLocal;
-    varying float vMaterial;
+    uniform float time, view, spread, density;
+    uniform mediump float dots;
+    varying mediump vec3 vNormal, vTint, vPos, vLocal;
+    varying mediump float vMaterial;
     mat2 rot(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
     void main() {
       vec3 p = position, n = normal;
@@ -69,9 +70,9 @@
     }`;
   const fragmentSource = `
     precision mediump float;
-    varying vec3 vNormal, vTint, vPos, vLocal;
-    varying float vMaterial;
-    uniform float dots;
+    varying mediump vec3 vNormal, vTint, vPos, vLocal;
+    varying mediump float vMaterial;
+    uniform mediump float dots;
     void main() {
       if (dots > .5) {
         float d = length(gl_PointCoord - .5) * 2.;
@@ -396,7 +397,7 @@
     raf=0;
     if(!stages.some(active)){last=0;return;}
     if(last && now-last<1000/30-1){raf=requestAnimationFrame(animate);return;}
-    const dt=last?Math.min((now-last)/1000,.10):1/30;
+    const dt=last?(now-last)/1000:1/30;
     last=now;state.clock+=dt;
     const k=1-Math.exp(-dt*3);
     const [view,spread,modes]=target();
