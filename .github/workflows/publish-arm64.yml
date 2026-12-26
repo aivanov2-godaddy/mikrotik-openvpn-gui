@@ -47,9 +47,14 @@ jobs:
           node --test tests/*.test.mjs
           python3 -m unittest discover -s scripts/security -p 'test_*.py'
           mkdir -p security-reports
-          # Fail on vulnerabilities, unsound crates and yanked releases. Keep
-          # informational unmaintained advisories in the retained JSON report.
-          cargo audit --file Cargo.lock --deny unsound --deny yanked --json > security-reports/cargo-audit.json
+          # serde_with records chrono as an optional lockfile dependency even
+          # though no compiled feature enables it. Fail if that ever changes.
+          if cargo tree -e all --target all -i chrono | grep -q '^chrono '; then
+            printf 'chrono entered the compiled dependency graph.\n' >&2
+            exit 1
+          fi
+          cargo audit --file Cargo.lock --deny warnings \
+            --ignore RUSTSEC-2026-0543 --json > security-reports/cargo-audit.json
 
       - name: Verify authentication against exclusive disposable Redis
         env:
