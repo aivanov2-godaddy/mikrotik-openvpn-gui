@@ -1,14 +1,15 @@
 /* A self-contained, indexed-by-layer model of an optical switching assembly. */
 (() => {
   "use strict";
-  const canvasIds = ["signal-stage", "signal-console-stage"];
+  const canvas = document.getElementById("signal-stage");
+  if (!canvas) return;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const tau = Math.PI * 2;
 
   const vertexSource = `
     attribute vec3 position, normal, tint;
     attribute float material, layer;
-    uniform vec2 viewport, pointer;
+    uniform vec2 viewport, pointer, focalPoint;
     uniform vec3 modes;
     uniform float time, view, spread, density;
     uniform mediump float dots;
@@ -61,6 +62,7 @@
       float distance = cameraDistance - p.z;
       vec2 fit = vec2(min(1., viewport.y / viewport.x), min(1., viewport.x / viewport.y));
       gl_Position = vec4(p.xy * fit * 3.02, (distance - .35) * 1.035 - .35, distance);
+      gl_Position.xy += focalPoint * gl_Position.w;
       gl_PointSize = dots > 1.5 ? clamp(min(viewport.x,viewport.y)*material/distance, 3., 90.) :
           clamp((material + 1.5) * density * 7. / distance, 1.15, 5.5 * density);
       if(dots>1.5) gl_Position.z -= .003;
@@ -313,7 +315,7 @@
       throw error;
     } finally { made.forEach(shader=>gl.deleteShader(shader)); }
   }
-  function renderer(canvas) {
+  function renderer() {
     const gl = canvas.getContext("webgl",{alpha:false, antialias:true, stencil:false, powerPreference:"low-power"});
     if(!gl || gl.isContextLost()) return null;
     const programs=[],buffers=[];
@@ -328,7 +330,7 @@
       const bgPosition=gl.getAttribLocation(sky,"position");
       const bg=upload(new Float32Array([-1,-1,3,-1,-1,3]));
       const fields=["position","normal","tint","material","layer"].map(name=>gl.getAttribLocation(object,name));
-      const uniforms=Object.fromEntries(["viewport","pointer","time","view","spread","dots","density","modes"].map(k=>[k,gl.getUniformLocation(object,k)]));
+      const uniforms=Object.fromEntries(["viewport","pointer","focalPoint","time","view","spread","dots","density","modes"].map(k=>[k,gl.getUniformLocation(object,k)]));
       geometry ||= makeGeometry();
       const mesh=geometry.map(upload);
       return {
@@ -344,6 +346,9 @@
           gl.drawArrays(gl.TRIANGLES,0,3);gl.disableVertexAttribArray(bgPosition);
           gl.useProgram(object);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
           gl.uniform2f(uniforms.viewport,W,H);
+          // Frame the sculpture between the desktop columns or above the mobile form.
+          const stacked = w <= 760;
+          gl.uniform2f(uniforms.focalPoint, stacked ? .08 : -.08, stacked ? 1 - 2 * Math.min(175, h * .30) / h : .20);
           gl.uniform2f(uniforms.pointer,state.x,state.y);
           gl.uniform1f(uniforms.time,state.clock);
           gl.uniform1f(uniforms.view,state.view);
@@ -371,13 +376,11 @@
     } catch {dispose();return null;}
   }
 
-  const canvases=canvasIds.map(id=>document.getElementById(id)).filter(Boolean);
-  if(!canvases.length) return;
-  const stages=canvases.map(canvas=>({canvas,engine:null,intersects:false,failed:false,w:0,h:0}));
   const state={clock:0,x:0,y:0,view:0,spread:.24,modes:[.1,0,.3]};
+  let engine=null, failed=false, width=0, height=0;
   let px=0,py=0,raf=0,last=0;
   const wanted=()=>document.documentElement.dataset.style==="signal"&&!reduced.matches;
-  const active=s=>wanted()&&!document.hidden&&s.intersects&&s.w>0&&s.h>0&&!s.failed;
+  const active=()=>wanted()&&!document.hidden&&width>0&&height>0&&!failed;
   const phaseNames = ["assembly", "unfold", "mesh", "panels", "spectrum", "return"];
   const sequence=[
     [0,.03,[.02,.02,.08]], [.95,.98,[.12,.08,.22]], [1.8,.26,[1,.04,.08]],
@@ -403,7 +406,7 @@
   };
   function animate(now){
     raf=0;
-    if(!stages.some(active)){last=0;return;}
+    if(!active()){last=0;return;}
     if(last && now-last<1000/30-1){raf=requestAnimationFrame(animate);return;}
     const dt=last?(now-last)/1000:1/30;
     last=now;state.clock+=dt;
@@ -411,42 +414,35 @@
     const [view,spread,modes]=target();
     state.x+=(px-state.x)*k;state.y+=(py-state.y)*k;state.view+=(view-state.view)*k;state.spread+=(spread-state.spread)*k;
     state.modes=modes.map((v,i)=>state.modes[i]+(v-state.modes[i])*k);
-    for(const s of stages.filter(active)){
-      s.engine ||= renderer(s.canvas);
-      if(!s.engine){s.failed=true;continue;}
-      const dpr=Math.min(devicePixelRatio||1,2.4,3840/Math.max(s.w,s.h),Math.sqrt(6500000/(s.w*s.h)));
-      s.engine.draw(state,s.w,s.h,dpr);
-    }
-    if(stages.some(active))raf=requestAnimationFrame(animate);
+    engine ||= renderer();
+    if(!engine){failed=true;return;}
+    const dpr=Math.min(devicePixelRatio||1,2.4,3840/Math.max(width,height),Math.sqrt((3840*2160)/(width*height)));
+    engine.draw(state,width,height,dpr);
+    raf=requestAnimationFrame(animate);
   }
   function sync(){
     if (!wanted() || document.body.dataset.signalView !== "login") delete document.body.dataset.signalPhase;
     if(!wanted()){
-      for(const s of stages) {
-        delete s.canvas.dataset.renderer;
-        if(s.engine){s.engine.dispose();s.engine=null;}
-      }
+      delete canvas.dataset.renderer;
+      engine?.dispose();
+      engine=null;
     }
-    if(stages.some(active)){if(!raf)raf=requestAnimationFrame(animate);}
+    if(active()){if(!raf)raf=requestAnimationFrame(animate);}
     else if(raf){cancelAnimationFrame(raf);raf=0;last=0;}
   }
-  const visible=new IntersectionObserver(entries=>{
-    for(const entry of entries)stages.find(s=>s.canvas===entry.target).intersects=entry.isIntersecting;
+  new ResizeObserver(([entry])=>{
+    width=entry.contentRect.width;
+    height=entry.contentRect.height;
+    sync();
+  }).observe(canvas);
+  canvas.addEventListener("webglcontextlost",event=>{
+    event.preventDefault();
+    delete canvas.dataset.renderer;
+    failed=true;
+    engine=null;
     sync();
   });
-  const sized=new ResizeObserver(entries=>{
-    for(const entry of entries){
-      const s=stages.find(s=>s.canvas===entry.target);s.w=entry.contentRect.width;s.h=entry.contentRect.height;
-    }
-    sync();
-  });
-  for(const s of stages) {
-    visible.observe(s.canvas);sized.observe(s.canvas);
-    s.canvas.addEventListener("webglcontextlost",event=>{
-      event.preventDefault();delete s.canvas.dataset.renderer;s.failed=true;s.engine=null;sync();
-    });
-    s.canvas.addEventListener("webglcontextrestored",()=>{s.failed=false;sync();});
-  }
+  canvas.addEventListener("webglcontextrestored",()=>{failed=false;sync();});
   document.addEventListener("pointermove",e=>{
     if(!wanted() || e.pointerType==="touch")return;
     px=Math.max(-1,Math.min(1,2*e.clientX/innerWidth-1));py=Math.max(-1,Math.min(1,2*e.clientY/innerHeight-1));

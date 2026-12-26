@@ -16,6 +16,7 @@ html[data-theme="orbit"][data-style="signal"] {
   --gallery-shadow: 0 14px 40px #05061430;
   --gallery-stage: radial-gradient(ellipse at 33% 24%, #242036, transparent 53%), #0c0d14;
   --signal-spectrum: linear-gradient(100deg, #73dded, #a4aaff 41%, #e6aef3 68%, #ffc59f);
+  --signal-scene-filter: none;
 }
 html[data-theme="orbit"][data-style="signal"][data-tone="light"] {
   --gallery-bg: #f6f5fb;
@@ -32,6 +33,7 @@ html[data-theme="orbit"][data-style="signal"][data-tone="light"] {
   --gallery-shadow: 0 14px 40px #32234d0e;
   --gallery-stage: radial-gradient(ellipse at 33% 24%, #eae3f5, transparent 54%), #f6f5fb;
   --signal-spectrum: linear-gradient(100deg, #14627a, #4947a6 41%, #853979 68%, #983e24);
+  --signal-scene-filter: invert(1) hue-rotate(174deg) saturate(.78);
 }
 html[data-theme="orbit"][data-style="signal"][data-tone="gray"] {
   --gallery-bg: #dedde2;
@@ -48,6 +50,7 @@ html[data-theme="orbit"][data-style="signal"][data-tone="gray"] {
   --gallery-shadow: 0 14px 40px #332c410e;
   --gallery-stage: linear-gradient(140deg, #ebe9ef, #dad9df 72%);
   --signal-spectrum: linear-gradient(100deg, #365c6a, #534679 43%, #734563 76%, #81513b);
+  --signal-scene-filter: invert(1) hue-rotate(174deg) saturate(.28) brightness(.89);
 }
 
 .signal-headline, .signal-viewport { display: none; }
@@ -69,18 +72,19 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
   body:is([data-signal-view="health"],[data-signal-view="policies"],[data-signal-view="security"],[data-signal-view="administrators"]) { --signal-wash: #df8965; }
   body[data-signal-view="themes"] { --signal-wash: #e47ed4; }
   body { --signal-rule: color-mix(in srgb, var(--signal-wash) 22%, var(--gallery-border)); --signal-surface: color-mix(in srgb, var(--gallery-panel) 95%, var(--signal-wash)); }
-  .orbit-grid, .orbit-nebula, .orbit-stage::before { display: none; }
+  .orbit-grid, .orbit-nebula { display: none; }
   .orbit-stage { background: var(--gallery-stage); }
   .orbit-stage::after {
-    opacity: .8;
-    background: radial-gradient(ellipse at 30% 14%, color-mix(in srgb, var(--signal-wash) 13%, transparent), transparent 49%),
-                radial-gradient(ellipse at 95% 91%, color-mix(in srgb, var(--signal-cyan) 7%, transparent), transparent 48%);
+    background: linear-gradient(25deg, color-mix(in srgb, var(--gallery-bg) 92%, transparent), transparent 51%);
   }
+  body.owner-mode .orbit-stage::after { background: color-mix(in srgb, var(--gallery-bg) 72%, transparent); }
+  :is(.topbar,.sidebar,.statusbar) { background: color-mix(in srgb, var(--gallery-chrome) 80%, transparent); }
+  @media (min-width: 761px) { .sidebar-nav { background: transparent; } }
   .shared-console-headline, .shared-login-headline { display: none; }
   .signal-headline {
     display: block; position: relative; z-index: 1;
     font-family: "Geist", system-ui, sans-serif;
-    font-weight: 850; line-height: .9; letter-spacing: -.075em;
+    font-weight: 850; line-height: .96; letter-spacing: -.055em;
     text-shadow: none; text-wrap: balance;
   }
   .orbit-intro .signal-headline { font-size: clamp(56px, 6vw, 102px); margin-block: 10px 24px; }
@@ -94,31 +98,21 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
   .orbit-intro-copy > p:not(.orbit-coordinate) { color: var(--gallery-muted); }
   .orbit-intro-rule { border-color: var(--signal-rule); }
   .signal-viewport {
-    display: block; pointer-events: none; position: relative;
-    background: url("/theme-art/signal-still.svg") center / contain no-repeat;
+    display: block; position: absolute; inset: 0; pointer-events: none;
+    background: #070b17 url("/theme-art/signal-still.svg") center / cover no-repeat;
+    filter: var(--signal-scene-filter);
   }
   .signal-viewport:has(canvas[data-renderer="webgl"]) { background-image: none; }
   .signal-viewport canvas { display: block; width: 100%; height: 100%; opacity: 0; }
   .signal-viewport canvas[data-renderer="webgl"] { opacity: 1; }
-  .signal-login-viewport { flex: 1; min-height: 270px; margin-block: -18px 4px; }
-  .signal-login-viewport canvas { position: absolute; inset: 0; }
-  .orbit-console-heading {
-    display: grid; position: relative; isolation: isolate; overflow: hidden;
-    min-height: clamp(184px, 17vw, 266px); align-content: center;
-    padding: 22px clamp(18px, 3vw, 48px); margin-bottom: 18px;
-    background: linear-gradient(110deg, var(--gallery-panel), color-mix(in srgb, var(--signal-wash) 7%, var(--gallery-bg)));
-    border: 1px solid var(--signal-rule); border-radius: 16px;
-  }
-  .orbit-console-heading > p, .orbit-console-heading .signal-headline { max-width: 57%; }
-  .orbit-console-heading > p { position: relative; z-index: 1; }
   .orbit-console-heading .signal-headline { font-size: clamp(32px, 4vw, 72px); overflow-wrap: anywhere; }
-  .signal-console-viewport { position: absolute; inset: 0 0 0 52%; }
   .orbit-coordinate, .orbit-console-heading p, .eyebrow, .sidebar-bottom, .toolbar-hint {
     font-family: "Geist Mono", ui-monospace, monospace;
   }
   .login-card, .editor-dialog {
-    background: var(--signal-glass) padding-box, var(--signal-spectrum) border-box;
-    border: 1px solid transparent; border-radius: 18px;
+    background: color-mix(in srgb, var(--gallery-panel) 86%, transparent);
+    backdrop-filter: blur(18px);
+    border: 1px solid var(--signal-rule); border-radius: 18px;
     box-shadow: inset 0 1px 0 #ffffff14, 0 16px 58px #0607111a;
   }
   .login-card .access-icon { color: var(--gallery-accent); background: var(--gallery-accent-soft); border-color: var(--signal-rule); }
@@ -164,12 +158,10 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
     }
   }
   @media (max-width: 760px) {
-    .signal-login-viewport { min-height: 130px; height: clamp(130px, 25vh, 185px); flex: none; margin-block: -10px 0; }
-    .orbit-intro { min-height: 0; }
+    .orbit-intro { min-height: clamp(138px, 23svh, 200px); }
     .orbit-intro .signal-headline { font-size: clamp(40px, 9.5vw, 56px); letter-spacing: -.06em; margin: 0; }
     .orbit-intro .signal-headline br { display: none; }
     .orbit-intro .signal-headline em { margin-inline-start: .16em; }
-    .orbit-console-heading { min-height: 138px; padding: 16px; }
     .orbit-console-heading > p { font-size: 8px; margin-block-end: 12px; letter-spacing: .08em; }
     .orbit-console-heading .signal-headline { font-size: clamp(26px, 6vw, 38px); }
   }
@@ -189,39 +181,8 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
   from { transform: perspective(800px) rotateX(-5deg) translateY(-5px); opacity: .65; }
   to { transform: none; opacity: 1; }
 }
-html[data-theme="orbit"][data-style="signal"][data-tone] .orbit-grid {
-  display: block; inset: -64px; opacity: .20;
-  background: linear-gradient(125deg, var(--gallery-accent), var(--signal-wash), var(--gallery-accent));
-  mask: url("/theme-art/signal-mesh.svg") 50% 0 / 680px 468px repeat;
-}
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: scroll()) {
-    html[data-theme="orbit"][data-style="signal"][data-tone] .orbit-grid {
-      animation: signal-camera linear both;
-      animation-timeline: scroll(root);
-    }
-  }
-}
-@keyframes signal-camera {
-  from { transform: translate3d(-12px,0,0) scale(1.015); }
-  to { transform: translate3d(12px,-38px,0) scale(1.08); }
-}
-
-/* Let the instrument fade into its surroundings without drawing over form text. */
-html[data-theme="orbit"][data-style="signal"] .signal-viewport {
-  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent),
-              linear-gradient(transparent, #000 18% 82%, transparent);
-  mask-composite: intersect;
-}
-
-/* Clients use the login-side instrument alongside their profile; administrators
-   use the instrument embedded in their section heading. */
 html[data-theme="orbit"][data-style="signal"] body[data-signal-view="client"] .orbit-console-heading {
   display: none;
-}
-
-html[data-theme="orbit"][data-style="signal"] .signal-viewport canvas {
-  filter: brightness(1.16) saturate(1.16);
 }
 
 /* The same cue that opens the relay also moves the studio lighting across the
@@ -242,7 +203,7 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
     --signal-wash: #e486cc;
   }
   .orbit-stage::before {
-    content: ""; display: block; position: absolute; inset: -14%; width: auto; height: auto;
+    content: ""; display: block; position: absolute; z-index: 1; inset: -14%; width: auto; height: auto;
     border-radius: 0; box-shadow: none; aspect-ratio: auto;
     opacity: var(--signal-light-opacity);
     background: radial-gradient(ellipse 42% 48% at 23% 32%, #1988b9 2%, transparent 85%),
