@@ -355,7 +355,9 @@
               gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,44,offset*4);offset+=size;
             }
             gl.uniform1f(uniforms.dots,Math.max(0,j-1));
-            if(j>=2){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.depthMask(false);}
+            // Etchings and optical beams contribute light; dim traces never
+            // paint a black stripe while their stage fades away.
+            if(j>=1){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.depthMask(false);}
             gl.drawArrays([gl.TRIANGLES,gl.LINES,gl.POINTS,gl.POINTS][j],0,geometry[j].length/11);
           }
           gl.depthMask(true);gl.disable(gl.BLEND);
