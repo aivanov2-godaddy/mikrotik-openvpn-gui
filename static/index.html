@@ -24,7 +24,11 @@
     <link rel="stylesheet" href="/signal-theme.css">
   </head>
   <body>
-    <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div><div id="login-film-stage" hidden></div></div>
+    <div class="orbit-stage" aria-hidden="true">
+      <div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div>
+      <div id="login-film-stage" hidden></div>
+      <div class="signal-viewport"><canvas id="signal-stage"></canvas></div>
+    </div>
     <header class="topbar">
       <div class="workspace-label">
         <span>Workspace:</span>
@@ -83,7 +87,6 @@
         <section class="orbit-intro" aria-label="Portal introduction">
           <div id="neon-scene" aria-hidden="true"></div>
           <p class="orbit-edition"><span></span> A NEW PERSPECTIVE ON CONNECTION</p>
-          <div class="signal-viewport signal-login-viewport" aria-hidden="true"><canvas id="signal-stage"></canvas></div>
           <div class="orbit-intro-copy"><p class="orbit-coordinate" id="theme-edition" aria-hidden="true">OPENVPN PORTAL / ORBIT EDITION</p><div class="custom-brand-login" id="custom-brand-login" hidden><img id="custom-brand-login-logo" alt="" hidden><span id="custom-brand-login-name" hidden></span></div><h2 class="shared-login-headline">Your network.<br>In a new <em>orbit.</em></h2><h2 class="signal-headline">Private<br><em>access.</em></h2><p>A clearer view of every connection.<br>One beautifully connected workspace.</p><div class="orbit-intro-rule"><span>PRIVATE ACCESS</span><span>CONNECTED BY DESIGN <span aria-hidden="true">↗</span></span></div></div>
         </section>
         <section class="login-card" id="auth-card" aria-labelledby="page-title">
@@ -142,7 +145,7 @@
         </section>
 
         <section class="portal-card" id="portal-card" aria-labelledby="portal-title" hidden>
-          <div class="orbit-console-heading"><p><span id="theme-workspace-name">ORBIT WORKSPACE</span> <span aria-hidden="true">/</span> NETWORK CONTROL</p><h2 class="shared-console-headline">Your network,<br><em>in focus.</em></h2><h2 class="signal-headline" id="signal-route-title">Overview</h2><div class="signal-viewport signal-console-viewport" aria-hidden="true"><canvas id="signal-console-stage"></canvas></div></div>
+          <div class="orbit-console-heading"><p><span id="theme-workspace-name">ORBIT WORKSPACE</span> <span aria-hidden="true">/</span> NETWORK CONTROL</p><h2 class="shared-console-headline">Your network,<br><em>in focus.</em></h2><h2 class="signal-headline" id="signal-route-title">Overview</h2></div>
           <div class="portal-heading">
             <div>
               <p class="eyebrow">VPN PORTAL</p>
