@@ -465,3 +465,97 @@ html[data-theme="orbit"][data-style]:is(
     .orbit-console-heading p { font-size: .58rem; margin-bottom: 6px; }
   }
 }
+
+/* The login film sits behind the original sign-in layout. Its poster stays
+   visible until the browser has actually started presenting video frames. */
+html[data-style="cosmos"] { --login-film-still: url("/theme-films/cosmos-poster.webp"); }
+html[data-style="vegas"] { --login-film-still: url("/theme-films/vegas-poster.webp"); }
+html[data-style="botanical"] { --login-film-still: url("/theme-films/botanical-poster.webp"); }
+html[data-style="arctic"] { --login-film-still: url("/theme-films/arctic-poster.webp"); }
+html[data-style="ember"] { --login-film-still: url("/theme-films/ember-poster.webp"); }
+
+#login-film-stage, #login-film-stage video, #login-film-stage::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#login-film-stage {
+  background: #101216 var(--login-film-still) center / cover no-repeat;
+}
+#login-film-stage video { object-fit: cover; }
+#login-film-stage::after {
+  content: "";
+  background: linear-gradient(0deg, #05070ce8, #05070c00 70%),
+              linear-gradient(90deg, #05070c24 20%, #05070c00 55%, #05070c52);
+}
+
+html[data-theme="orbit"][data-style][data-tone] body[data-login-film] {
+  .orbit-intro {
+    background: transparent;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+  .orbit-intro-copy {
+    align-self: flex-start;
+    padding: 18px 22px;
+    background: #0a0c12e8;
+    border-inline-start: 2px solid var(--gallery-accent);
+  }
+  .orbit-intro-copy #theme-edition { background: transparent; padding: 0; }
+  .film-tools {
+    display: flex;
+    gap: 8px;
+    position: absolute;
+    top: 0;
+    left: 0;
+    align-items: center;
+  }
+  .film-tools :is(button, a) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 5px 12px;
+    border: 1px solid #ffffff59;
+    border-radius: 4px;
+    color: #fff;
+    background: #101216e8;
+    font: 550 .75rem/1.3 "Geist", system-ui, sans-serif;
+    cursor: pointer;
+    text-decoration: none;
+    box-sizing: border-box;
+  }
+  .film-tools a:hover { text-decoration: underline; }
+  .film-tools button::before {
+    content: "";
+    width: 0;
+    height: 0;
+    border-block: 5px solid transparent;
+    border-inline-start: 8px solid currentColor;
+  }
+  .film-tools button[data-playing="true"]::before {
+    width: 3px;
+    height: 10px;
+    border: solid currentColor;
+    border-width: 0 2px;
+    box-sizing: content-box;
+  }
+  .film-tools [hidden] { display: none; }
+  @media (max-width: 760px) {
+    .orbit-intro { justify-content: flex-end; padding: 46px 0 0; }
+    .orbit-intro-copy { padding: 10px 14px; }
+    .film-tools :is(button, a) { min-height: 40px; }
+  }
+}
+.film-credits {
+  margin: 0;
+  background: #101318;
+  color: #e7ebf1;
+  font: 1rem/1.6 system-ui, sans-serif;
+}
+.film-credits main { max-width: 42rem; margin: auto; padding: 3rem 1.25rem; }
+.film-credits h1 { font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.1; }
+.film-credits a { color: #addcff; }
+.film-credits dt { margin-top: 1.5rem; border-top: 1px solid #404750; padding-top: .75rem; font-weight: 700; }
+.film-credits dd { margin: .25rem 0; }
