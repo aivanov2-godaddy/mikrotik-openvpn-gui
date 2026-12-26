@@ -55,7 +55,10 @@
       float pitch = .42 + pointer.y * .055 + .055 * sin(view * .8);
       p.xz = rot(yaw) * p.xz; n.xz = rot(yaw) * n.xz;
       p.yz = rot(pitch) * p.yz; n.yz = rot(pitch) * n.yz;
-      float distance = 6.8 - p.z;
+      // Move the camera in as the relay opens, and through the panel field.
+      // The eased mode weights also drive projection during navigation.
+      float cameraDistance = 6.95 - .42*spread - .68*modes.x - .78*modes.y;
+      float distance = cameraDistance - p.z;
       vec2 fit = vec2(min(1., viewport.y / viewport.x), min(1., viewport.x / viewport.y));
       gl_Position = vec4(p.xy * fit * 3.02, (distance - .35) * 1.035 - .35, distance);
       gl_PointSize = dots > 1.5 ? clamp(min(viewport.x,viewport.y)*material/distance, 3., 90.) :

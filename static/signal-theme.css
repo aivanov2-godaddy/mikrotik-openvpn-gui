@@ -209,11 +209,17 @@ html[data-theme="orbit"][data-style="signal"][data-tone] .orbit-grid {
 
 /* Let the instrument fade into its surroundings without drawing over form text. */
 html[data-theme="orbit"][data-style="signal"] .signal-viewport {
-  mask-image: radial-gradient(ellipse 75% 75% at 50% 50%, #000 45%, transparent 92%);
+  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent),
+              linear-gradient(transparent, #000 18% 82%, transparent);
+  mask-composite: intersect;
 }
 
 /* Clients use the login-side instrument alongside their profile; administrators
    use the instrument embedded in their section heading. */
 html[data-theme="orbit"][data-style="signal"] body[data-signal-view="client"] .orbit-console-heading {
   display: none;
+}
+
+html[data-theme="orbit"][data-style="signal"] .signal-viewport canvas {
+  filter: brightness(1.16) saturate(1.16);
 }
