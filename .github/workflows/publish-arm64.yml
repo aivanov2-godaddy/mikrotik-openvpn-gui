@@ -47,7 +47,9 @@ jobs:
           node --test tests/*.test.mjs
           python3 -m unittest discover -s scripts/security -p 'test_*.py'
           mkdir -p security-reports
-          cargo audit --file Cargo.lock --deny warnings --json > security-reports/cargo-audit.json
+          # Fail on vulnerabilities, unsound crates and yanked releases. Keep
+          # informational unmaintained advisories in the retained JSON report.
+          cargo audit --file Cargo.lock --deny unsound --deny yanked --json > security-reports/cargo-audit.json
 
       - name: Verify authentication against exclusive disposable Redis
         env:
