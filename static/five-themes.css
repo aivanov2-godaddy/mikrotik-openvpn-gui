@@ -306,6 +306,7 @@ html[data-theme="orbit"][data-style]:is(
   .signin-form .field-wrap input, .signin-form button { min-height: 50px; }
   .field-wrap svg { stroke: var(--gallery-muted); }
   :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    transition-property: border-color, box-shadow;
     border-color: var(--field-edge);
     border-radius: var(--control-radius);
   }
@@ -407,7 +408,7 @@ html[data-theme="orbit"][data-style]:is(
   }
   .orbit-edition, .orbit-intro-rule { display: none; }
   .orbit-intro-copy { padding: 0; }
-  .orbit-intro-copy .orbit-coordinate { display: block; color: #e4e6eb; margin: 0; }
+  .orbit-intro-copy #theme-edition { display: block; color: #e4e6eb; margin: 0; }
   .orbit-intro-copy h2, .orbit-intro-copy h2 em { color: #fff; }
   .orbit-intro-copy h2 { font-size: clamp(42px, 4.7vw, 76px); line-height: 1.02; margin: 12px 0 0; }
   .orbit-intro-copy > p:not(.orbit-coordinate) { display: none; }
@@ -447,7 +448,7 @@ html[data-theme="orbit"][data-style]:is(
       background-image: linear-gradient(90deg, #090a0df7, #090a0dcc 48%, #090a0d08 92%), var(--edition-photo);
     }
     .orbit-intro-copy h2 { margin-top: 6px; font-size: clamp(28px, 7.5vw, 42px); }
-    .orbit-intro-copy .orbit-coordinate { font-size: .59rem; }
+    .orbit-intro-copy #theme-edition { font-size: .59rem; }
     body.owner-mode .orbit-console-heading {
       grid-template-columns: 2fr 1fr;
       margin-bottom: 14px;
