@@ -20,6 +20,7 @@ use tower_sessions::Session;
 use uuid::Uuid;
 
 type Error = (StatusCode, Json<ApiError>);
+type BrandAssetRow = (Option<Vec<u8>>, Option<String>, Option<Vec<u8>>);
 fn bad(code: &'static str) -> Error {
     api_error(StatusCode::BAD_REQUEST, code)
 }
@@ -160,7 +161,7 @@ async fn preview_font(
     asset(&s, Some(id), true).await
 }
 async fn asset(s: &AppState, id: Option<String>, is_font: bool) -> Result<Response, Error> {
-    let row: Option<(Option<Vec<u8>>, Option<String>, Option<Vec<u8>>)> = if let Some(id) = id {
+    let row: Option<BrandAssetRow> = if let Some(id) = id {
         if Uuid::parse_str(&id).is_err() {
             return Err(bad("branding_invalid_scan"));
         }
@@ -389,12 +390,11 @@ fn raster(data: &[u8]) -> Option<&'static str> {
         if dimensions_ok(w, h) {
             return Some("image/png");
         }
-    } else if data.starts_with(&[0xff, 0xd8, 0xff]) {
-        if let Some((w, h)) = jpeg_dimensions(data) {
-            if dimensions_ok(w, h) {
-                return Some("image/jpeg");
-            }
-        }
+    } else if data.starts_with(&[0xff, 0xd8, 0xff])
+        && let Some((w, h)) = jpeg_dimensions(data)
+        && dimensions_ok(w, h)
+    {
+        return Some("image/jpeg");
     } else if data.len() >= 30 && data.starts_with(b"RIFF") && &data[8..16] == b"WEBPVP8X" {
         let w = 1 + u32::from_le_bytes([data[24], data[25], data[26], 0]);
         let h = 1 + u32::from_le_bytes([data[27], data[28], data[29], 0]);
@@ -416,10 +416,10 @@ fn ico_png(data: &[u8]) -> Option<&[u8]> {
         let i = 6 + n * 16;
         let len = u32::from_le_bytes(data[i + 8..i + 12].try_into().ok()?) as usize;
         let offset = u32::from_le_bytes(data[i + 12..i + 16].try_into().ok()?) as usize;
-        if let Some(part) = data.get(offset..offset.checked_add(len)?) {
-            if raster(part) == Some("image/png") {
-                return Some(part);
-            }
+        if let Some(part) = data.get(offset..offset.checked_add(len)?)
+            && raster(part) == Some("image/png")
+        {
+            return Some(part);
         }
     }
     None
@@ -570,7 +570,7 @@ fn brand_colors(css: &str, meta: Option<String>) -> (String, String, String) {
     let fg = find_decl(&body, "color")
         .and_then(|v| css_color(&v, css, 0))
         .unwrap_or_else(|| {
-            if bg.to_ascii_lowercase() > "#888888".to_string() {
+            if bg.to_ascii_lowercase().as_str() > "#888888" {
                 "#101820".into()
             } else {
                 "#f5f8ff".into()
@@ -630,10 +630,10 @@ async fn scan_inner(s: AppState, input: ScanRequest) -> Result<Json<ScanResult>,
     let mut sheets: Vec<(Url, String)> = parsed.css.into_iter().map(|x| (url.clone(), x)).collect();
     let mut warnings = Vec::new();
     for href in parsed.styles {
-        if let Ok(link) = url.join(&href) {
-            if let Ok((base, data)) = fetch(&link, CSS_LIMIT).await {
-                sheets.push((base, String::from_utf8_lossy(&data).into_owned()));
-            }
+        if let Ok(link) = url.join(&href)
+            && let Ok((base, data)) = fetch(&link, CSS_LIMIT).await
+        {
+            sheets.push((base, String::from_utf8_lossy(&data).into_owned()));
         }
     }
     let css_combined = sheets
@@ -661,17 +661,17 @@ async fn scan_inner(s: AppState, input: ScanRequest) -> Result<Json<ScanResult>,
     let mut logo = None;
     let mut mime = None;
     for src in parsed.logos {
-        if let Ok(link) = url.join(&src) {
-            if let Ok((_, data)) = fetch(&link, ASSET_LIMIT).await {
-                if let Some(kind) = raster(&data) {
-                    mime = Some(kind.to_string());
-                    logo = Some(data);
-                    break;
-                } else if let Some(png) = ico_png(&data) {
-                    mime = Some("image/png".to_owned());
-                    logo = Some(png.to_vec());
-                    break;
-                }
+        if let Ok(link) = url.join(&src)
+            && let Ok((_, data)) = fetch(&link, ASSET_LIMIT).await
+        {
+            if let Some(kind) = raster(&data) {
+                mime = Some(kind.to_string());
+                logo = Some(data);
+                break;
+            } else if let Some(png) = ico_png(&data) {
+                mime = Some("image/png".to_owned());
+                logo = Some(png.to_vec());
+                break;
             }
         }
     }
@@ -680,15 +680,13 @@ async fn scan_inner(s: AppState, input: ScanRequest) -> Result<Json<ScanResult>,
     }
     let mut font = None;
     for (base, css) in &sheets {
-        if let Some(src) = font_src(css) {
-            if let Ok(link) = base.join(&src) {
-                if let Ok((_, data)) = fetch(&link, ASSET_LIMIT).await {
-                    if woff2(&data) {
-                        font = Some(data);
-                        break;
-                    }
-                }
-            }
+        if let Some(src) = font_src(css)
+            && let Ok(link) = base.join(&src)
+            && let Ok((_, data)) = fetch(&link, ASSET_LIMIT).await
+            && woff2(&data)
+        {
+            font = Some(data);
+            break;
         }
     }
     if font.is_none() {
