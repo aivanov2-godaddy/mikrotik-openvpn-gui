@@ -11,21 +11,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: d9b7063d7b80a018aae1398c8196a213f9ed28da
+          ref: 72e2b5348d43e01b58864508c068d14a3424ac85
           persist-credentials: false
       - name: Test theme selection
         run: node --test scripts/test_theme_selection.cjs
       - name: Build exact-source static overlay
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = d9b7063d7b80a018aae1398c8196a213f9ed28da
-          base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:62ceefae23aaa0bdfdcf1a08d9fbbfcce5be149d06b39fcf104028cfcaf228b0
+          test "$(git rev-parse HEAD)" = 72e2b5348d43e01b58864508c068d14a3424ac85
+          base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:4bfbda08b3ab92f76ce5112a6ea5032e73cbe4ec9d0357175efcdc6b06b49332
           docker pull "$base"
-          test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:9210e5b1f4aa10be6ece295396141da43552b9ab5c5c29f6c2e678fb799d4593
+          test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:92dc84477d4c7f08bd84147cdecf6b890e0dcdaf755a50e736c042d31dea2a04
           cat > "$RUNNER_TEMP/Dockerfile" <<'DOCKER'
-          FROM ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:62ceefae23aaa0bdfdcf1a08d9fbbfcce5be149d06b39fcf104028cfcaf228b0
+          FROM ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:4bfbda08b3ab92f76ce5112a6ea5032e73cbe4ec9d0357175efcdc6b06b49332
           USER 0:0
-          COPY --chown=0:0 static /app/static
+          COPY --chown=0:0 ["static/index.html", "/app/static/index.html"]
+          COPY --chown=0:0 ["static/signal-theme.css", "/app/static/signal-theme.css"]
+          COPY --chown=0:0 ["static/theme-art/signal-fibers.svg", "/app/static/theme-art/signal-fibers.svg"]
+          COPY --chown=0:0 ["static/theme-selection.js", "/app/static/theme-selection.js"]
           USER 10001:10001
           RUN test ! -w /app/static && test ! -w /app/static/index.html && test ! -w /app/static/neon/entry.js
           DOCKER
