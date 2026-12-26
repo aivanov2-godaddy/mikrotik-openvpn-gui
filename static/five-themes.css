@@ -366,3 +366,94 @@ html[data-theme="orbit"][data-style]:is(
     }
   }
 }
+
+/* Each picker thumbnail uses the same composition as the selected workspace. */
+html[data-style="cosmos"] { --edition-photo: url("/theme-art/cosmos.webp"); }
+html[data-style="vegas"] { --edition-photo: url("/theme-art/vegas.webp"); }
+html[data-style="botanical"] { --edition-photo: url("/theme-art/botanical.webp"); }
+html[data-style="arctic"] { --edition-photo: url("/theme-art/arctic.webp"); }
+html[data-style="ember"] { --edition-photo: url("/theme-art/ember.webp"); }
+
+.theme-card[data-theme-option="cosmos"] { --edition-thumb: url("/theme-art/cosmos-preview.webp"); }
+.theme-card[data-theme-option="vegas"] { --edition-thumb: url("/theme-art/vegas-preview.webp"); }
+.theme-card[data-theme-option="botanical"] { --edition-thumb: url("/theme-art/botanical-preview.webp"); }
+.theme-card[data-theme-option="arctic"] { --edition-thumb: url("/theme-art/arctic-preview.webp"); }
+.theme-card[data-theme-option="ember"] { --edition-thumb: url("/theme-art/ember-preview.webp"); }
+
+.theme-card:is([data-theme-option="cosmos"], [data-theme-option="vegas"], [data-theme-option="botanical"],
+               [data-theme-option="arctic"], [data-theme-option="ember"]) .theme-card-preview {
+  background: #222 var(--edition-thumb) center / cover no-repeat;
+}
+
+html[data-theme="orbit"][data-style]:is(
+  [data-style="cosmos"], [data-style="vegas"], [data-style="botanical"],
+  [data-style="arctic"], [data-style="ember"]
+) {
+  /* On the login spread the photograph occupies its own column. The dark lower
+     plate keeps the title legible even against ice and bright marquee bulbs. */
+  .orbit-intro {
+    box-sizing: border-box;
+    overflow: hidden;
+    min-height: clamp(510px, 67vh, 680px);
+    justify-content: flex-end;
+    padding: clamp(28px, 3.3vw, 56px);
+    border-radius: var(--gallery-radius);
+    background-color: #111318;
+    background-image:
+      linear-gradient(0deg, #090a0d 0%, #090a0df7 15%, #090a0dc7 39%, transparent 68%),
+      var(--edition-photo);
+    background-size: cover;
+    background-position: 58% center;
+  }
+  .orbit-edition, .orbit-intro-rule { display: none; }
+  .orbit-intro-copy { padding: 0; }
+  .orbit-intro-copy .orbit-coordinate { display: block; color: #e4e6eb; margin: 0; }
+  .orbit-intro-copy h2, .orbit-intro-copy h2 em { color: #fff; }
+  .orbit-intro-copy h2 { font-size: clamp(42px, 4.7vw, 76px); line-height: 1.02; margin: 12px 0 0; }
+  .orbit-intro-copy > p:not(.orbit-coordinate) { display: none; }
+
+  /* Keep the dashboard title and controls on untextured theme surfaces. */
+  body.owner-mode .orbit-console-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .95fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    column-gap: clamp(12px, 2vw, 38px);
+    margin-bottom: 24px;
+    padding: clamp(16px, 2.4vw, 36px);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid var(--gallery-border);
+    border-radius: var(--gallery-radius);
+    background: var(--gallery-panel);
+  }
+  .orbit-console-heading::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 53%;
+    background: var(--edition-photo) 60% center / cover no-repeat;
+    pointer-events: none;
+  }
+  .orbit-console-heading p, .orbit-console-heading h2 { grid-column: 1; }
+  .orbit-console-heading p { margin-bottom: 10px; }
+  .orbit-console-heading h2 { font-size: clamp(32px, 3.3vw, 58px); }
+
+  @media (max-width: 760px) {
+    body:not(.owner-mode) .workspace { gap: 16px; padding-block-start: 16px; }
+    .orbit-intro {
+      min-height: 152px;
+      padding: 18px 20px;
+      background-image: linear-gradient(90deg, #090a0df7, #090a0dcc 48%, #090a0d08 92%), var(--edition-photo);
+    }
+    .orbit-intro-copy h2 { margin-top: 6px; font-size: clamp(28px, 7.5vw, 42px); }
+    .orbit-intro-copy .orbit-coordinate { font-size: .59rem; }
+    body.owner-mode .orbit-console-heading {
+      grid-template-columns: 2fr 1fr;
+      margin-bottom: 14px;
+    }
+    .orbit-console-heading::after { left: 70%; }
+    .orbit-console-heading h2 { font-size: clamp(25px, 5.3vw, 36px); }
+    .orbit-console-heading p { font-size: .58rem; margin-bottom: 6px; }
+  }
+}
