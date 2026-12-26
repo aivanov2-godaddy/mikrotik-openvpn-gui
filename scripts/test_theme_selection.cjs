@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, "..", "static", "theme-selec
 
 function createPreview(saved, denied = false) {
   const root = { dataset: {} };
-  const cards = ["orbit", "status", "three-d", "neon", "aurora", "graphite"].map(name => ({
+  const cards = ["orbit", "status", "three-d", "neon", "aurora", "graphite", "cosmos", "vegas", "botanical", "arctic", "ember"].map(name => ({
     dataset: { themeOption: name }, attrs: {}, addEventListener(_type, fn) { this.click = fn; },
     setAttribute(key, value) { this.attrs[key] = value; },
   }));
@@ -112,4 +112,15 @@ test("NEON enhances the shared login without replacing or hiding authentication"
   });
   assert.equal(auth.hidden, true);
   assert.deepEqual(host.dataset, {});
+});
+
+test("new themes are selectable, persistent and precede Custom", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "static", "index.html"), "utf8");
+  const order = Array.from(html.matchAll(/data-theme-option="([^"]+)"/g), match => match[1]);
+  assert.deepEqual(order.slice(-6), ["cosmos", "vegas", "botanical", "arctic", "ember", "custom"]);
+  for (const style of order.slice(-6, -1)) for (const tone of ["light", "dark", "gray"]) {
+    const ui = createPreview(null);
+    ui.window.portalTheme.set(style, tone);
+    assert.deepEqual({ ...createPreview(ui.stored()).root.dataset }, { style, tone });
+  }
 });
