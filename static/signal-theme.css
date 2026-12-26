@@ -1,4 +1,4 @@
-/* The login, console and gallery share a single resolution-independent illustration. */
+/* Surface and text colors are independent of the decorative scene lighting. */
 html[data-theme="orbit"][data-style="signal"] {
   --gallery-bg: #0c0d14;
   --gallery-panel: #181922;
@@ -50,85 +50,212 @@ html[data-theme="orbit"][data-style="signal"][data-tone="gray"] {
   --signal-spectrum: linear-gradient(100deg, #365c6a, #534679 43%, #734563 76%, #81513b);
 }
 
+.signal-headline, .signal-viewport { display: none; }
 .theme-card[data-theme-option="signal"] .theme-card-preview {
-  background: url("/theme-art/signal-fibers.svg") center / contain no-repeat,
-              radial-gradient(ellipse at center, #282338, #101118 80%);
-}
-html[data-theme="orbit"][data-style="signal"][data-tone] {
-  .orbit-grid, .orbit-nebula { display: none; }
-  .orbit-intro::before, .orbit-intro::after {
-    content: "";
-    position: absolute;
-    inset: 30px 0 auto;
-    height: calc(100% - 360px);
-    pointer-events: none;
-  }
-  .orbit-intro::before {
-    background: url("/theme-art/signal-fibers.svg") center / contain no-repeat;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .orbit-intro::before, .orbit-intro::after {
-      animation: signal-weave 17s ease-in-out infinite alternate;
-    }
-    .orbit-intro::after {
-      mask: url("/theme-art/signal-fibers.svg") center / contain no-repeat;
-      background: linear-gradient(110deg, transparent 38%, #e4dfff52 48%, transparent 58%) 100% center / 240% 100% no-repeat;
-      animation: signal-weave 17s ease-in-out infinite alternate, signal-transmission 14s linear infinite;
-    }
-  }
-  .orbit-edition, .orbit-coordinate, .orbit-console-heading p, .eyebrow {
-    font-family: "Geist Mono", ui-monospace, monospace;
-  }
-  .orbit-edition > span { background: var(--gallery-accent); box-shadow: none; }
-  .orbit-intro h2, .orbit-console-heading h2 {
-    font-weight: 720;
-    line-height: .99;
-    letter-spacing: -.065em;
-    text-shadow: none;
-  }
-  .orbit-intro h2 em, .orbit-console-heading h2 em {
-    color: var(--gallery-accent);
-    background-image: var(--signal-spectrum);
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  .orbit-console-heading {
-    border-block-end: 1px solid var(--gallery-border);
-    background: url("/theme-art/signal-fibers.svg") right center / auto 96% no-repeat;
-  }
-  .orbit-intro-rule { border-color: var(--gallery-border); }
-  .login-card {
-    border-block-start: 2px solid transparent;
-    background: linear-gradient(var(--gallery-panel),var(--gallery-panel)) padding-box,
-                var(--signal-spectrum) border-box;
-    border-radius: 16px;
-  }
-  .nav-item { border-radius: 7px; }
-  .nav-item.is-active { box-shadow: inset 3px 0 var(--gallery-accent); }
-  .signin-form button, .primary-button {
-    border-radius: 8px;
-    box-shadow: inset 0 1px 0 #ffffff35;
-  }
-  @media (max-width: 760px) {
-    .orbit-intro { justify-content: flex-end; }
-    .orbit-intro::before, .orbit-intro::after {
-      inset: 0 0 auto;
-      height: 85px;
-    }
-    .orbit-edition { display: none; }
-    .orbit-intro-copy { padding-top: 85px; }
-    .orbit-console-heading { background-image: none; }
-  }
-  @media (forced-colors: active) {
-    .orbit-intro h2 em, .orbit-console-heading h2 em { -webkit-text-fill-color: currentColor; }
-  }
+  background: url("/theme-art/signal-still.svg") center / contain no-repeat,
+              radial-gradient(ellipse at 60% 48%, #272845, #090b18 80%);
 }
 
-@keyframes signal-weave {
-  from { transform: rotate(-2deg) skewX(-2deg); }
-  to { transform: rotate(3deg) skewX(2deg); }
+html[data-theme="orbit"][data-style="signal"][data-tone] {
+  --signal-cyan: #62eeff;
+  --signal-pink: #e674ff;
+  --signal-wash: #9777ff;
+  --signal-rule: color-mix(in srgb, var(--signal-wash) 22%, var(--gallery-border));
+  --signal-surface: color-mix(in srgb, var(--gallery-panel) 95%, var(--signal-wash));
+  --signal-glass: linear-gradient(120deg, var(--signal-surface), var(--gallery-panel) 70%);
+
+  body:is([data-signal-view="connections"],[data-signal-view="groups"],[data-signal-view="users"]) { --signal-wash: #00cde3; }
+  body:is([data-signal-view="stats"],[data-signal-view="history"],[data-signal-view="api"],[data-signal-view="notifications"]) { --signal-wash: #5986fa; }
+  body:is([data-signal-view="health"],[data-signal-view="policies"],[data-signal-view="security"],[data-signal-view="administrators"]) { --signal-wash: #df8965; }
+  body[data-signal-view="themes"] { --signal-wash: #e47ed4; }
+  body { --signal-rule: color-mix(in srgb, var(--signal-wash) 22%, var(--gallery-border)); --signal-surface: color-mix(in srgb, var(--gallery-panel) 95%, var(--signal-wash)); }
+  .orbit-grid, .orbit-nebula, .orbit-stage::before { display: none; }
+  .orbit-stage { background: var(--gallery-stage); }
+  .orbit-stage::after {
+    opacity: .8;
+    background: radial-gradient(ellipse at 30% 14%, color-mix(in srgb, var(--signal-wash) 13%, transparent), transparent 49%),
+                radial-gradient(ellipse at 95% 91%, color-mix(in srgb, var(--signal-cyan) 7%, transparent), transparent 48%);
+  }
+  .shared-console-headline, .shared-login-headline { display: none; }
+  .signal-headline {
+    display: block; position: relative; z-index: 1;
+    font-family: "Geist", system-ui, sans-serif;
+    font-weight: 850; line-height: .9; letter-spacing: -.075em;
+    text-shadow: none; text-wrap: balance;
+  }
+  .orbit-intro .signal-headline { font-size: clamp(56px, 6vw, 102px); margin-block: 10px 24px; }
+  .signal-headline em {
+    font-style: normal; color: var(--gallery-accent); background: var(--signal-spectrum);
+    background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .orbit-intro { isolation: isolate; justify-content: flex-end; }
+  .orbit-edition { display: none; }
+  .orbit-intro-copy { position: relative; pointer-events: none; padding: 0; }
+  .orbit-intro-copy > p:not(.orbit-coordinate) { color: var(--gallery-muted); }
+  .orbit-intro-rule { border-color: var(--signal-rule); }
+  .signal-viewport {
+    display: block; pointer-events: none; position: relative;
+    background: url("/theme-art/signal-still.svg") center / contain no-repeat;
+  }
+  .signal-viewport:has(canvas[data-renderer="webgl"]) { background-image: none; }
+  .signal-viewport canvas { display: block; width: 100%; height: 100%; opacity: 0; }
+  .signal-viewport canvas[data-renderer="webgl"] { opacity: 1; }
+  .signal-login-viewport { flex: 1; min-height: 270px; margin-block: -18px 4px; }
+  .signal-login-viewport canvas { position: absolute; inset: 0; }
+  .orbit-console-heading {
+    display: grid; position: relative; isolation: isolate; overflow: hidden;
+    min-height: clamp(184px, 17vw, 266px); align-content: center;
+    padding: 22px clamp(18px, 3vw, 48px); margin-bottom: 18px;
+    background: linear-gradient(110deg, var(--gallery-panel), color-mix(in srgb, var(--signal-wash) 7%, var(--gallery-bg)));
+    border: 1px solid var(--signal-rule); border-radius: 16px;
+  }
+  .orbit-console-heading > p, .orbit-console-heading .signal-headline { max-width: 57%; }
+  .orbit-console-heading > p { position: relative; z-index: 1; }
+  .orbit-console-heading .signal-headline { font-size: clamp(32px, 4vw, 72px); overflow-wrap: anywhere; }
+  .signal-console-viewport { position: absolute; inset: 0 0 0 52%; }
+  .orbit-coordinate, .orbit-console-heading p, .eyebrow, .sidebar-bottom, .toolbar-hint {
+    font-family: "Geist Mono", ui-monospace, monospace;
+  }
+  .login-card, .editor-dialog {
+    background: var(--signal-glass) padding-box, var(--signal-spectrum) border-box;
+    border: 1px solid transparent; border-radius: 18px;
+    box-shadow: inset 0 1px 0 #ffffff14, 0 16px 58px #0607111a;
+  }
+  .login-card .access-icon { color: var(--gallery-accent); background: var(--gallery-accent-soft); border-color: var(--signal-rule); }
+  .organization-card, .connection-card, .router-details div, .summary-item, .health-check-card, .portal-notice, .client-profile, .client-device-panel {
+    background: var(--signal-glass); border-color: var(--signal-rule);
+    box-shadow: inset 0 1px 0 #ffffff0f, var(--gallery-shadow);
+  }
+  .nav-item { position: relative; overflow: hidden; border-radius: 8px; }
+  .nav-item.is-active {
+    background: linear-gradient(90deg, var(--gallery-accent-soft), transparent);
+    border-color: var(--signal-rule); box-shadow: inset 3px 0 var(--gallery-accent);
+  }
+  .signin-form button, .primary-button, .action-button {
+    background: var(--signal-spectrum); color: var(--gallery-action-ink); border-color: transparent;
+    border-radius: 9px; box-shadow: inset 0 1px 0 #ffffff4d;
+  }
+  .field-wrap:focus-within { border-radius: 12px; box-shadow: 0 0 0 4px var(--gallery-accent-soft); }
+  .content-toolbar { border-bottom: 1px solid var(--signal-rule); padding-block-end: 10px; }
+  .editor-dialog::backdrop { background: #070811a8; backdrop-filter: blur(5px); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .login-card { animation: signal-arrive .55s cubic-bezier(.16,.76,.22,1) both; }
+    .signal-headline { animation: signal-type .5s ease-out both; }
+    [data-view-panel]:not([hidden]), .editor-dialog[open], #user-form:not([hidden]), .client-profile:not([hidden]) {
+      animation: signal-arrive .38s cubic-bezier(.2,.82,.22,1);
+    }
+    .mobile-nav-toggle[aria-expanded="true"] + .sidebar-nav { transform-origin: top; animation: signal-menu .2s ease-out; }
+    .nav-item span, .nav-item svg, .primary-button, .action-button, .secondary-button, .signin-form button, .theme-card {
+      transition: transform .18s ease-out, box-shadow .18s ease-out, border-color .18s ease-out;
+    }
+    .nav-item:is(:hover,:focus-visible) span { transform: translateX(4px); }
+    .nav-item:is(:hover,:focus-visible) svg { transform: scale(1.09); }
+    :is(.primary-button,.action-button,.signin-form button):is(:hover,:focus-visible):enabled {
+      transform: translateY(-2px); box-shadow: 0 4px 0 color-mix(in srgb, var(--gallery-accent) 46%, var(--gallery-panel)), 0 7px 20px var(--gallery-accent-soft);
+    }
+    :is(.primary-button,.action-button,.secondary-button,.signin-form button):active:enabled { transform: translateY(1px); }
+    .theme-card:hover { transform: perspective(760px) translateY(-3px) rotateX(2deg); }
+    @supports (animation-timeline: view()) {
+      .view-panel :is(.organization-card,.router-details,.usage-chart,.connection-card) {
+        animation: signal-arrive linear both; animation-timeline: view();
+        animation-range: entry 0% entry 75px;
+      }
+    }
+  }
+  @media (max-width: 760px) {
+    .signal-login-viewport { min-height: 130px; height: clamp(130px, 25vh, 185px); flex: none; margin-block: -10px 0; }
+    .orbit-intro { min-height: 0; }
+    .orbit-intro .signal-headline { font-size: clamp(40px, 9.5vw, 56px); letter-spacing: -.06em; margin: 0; }
+    .orbit-intro .signal-headline br { display: none; }
+    .orbit-intro .signal-headline em { margin-inline-start: .16em; }
+    .orbit-console-heading { min-height: 138px; padding: 16px; }
+    .orbit-console-heading > p { font-size: 8px; margin-block-end: 12px; letter-spacing: .08em; }
+    .orbit-console-heading .signal-headline { font-size: clamp(26px, 6vw, 38px); }
+  }
+  @media (forced-colors: active) {
+    .signal-headline em { -webkit-text-fill-color: currentColor; }
+  }
 }
-@keyframes signal-transmission {
-  from { background-position: 100% center; }
-  to { background-position: 0% center; }
+@keyframes signal-arrive {
+  from { opacity: .68; transform: perspective(1000px) translate3d(0,12px,-24px) rotateX(1.7deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes signal-type {
+  from { transform: translateY(.12em); opacity: .4; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes signal-menu {
+  from { transform: perspective(800px) rotateX(-5deg) translateY(-5px); opacity: .65; }
+  to { transform: none; opacity: 1; }
+}
+html[data-theme="orbit"][data-style="signal"][data-tone] .orbit-grid {
+  display: block; inset: -64px; opacity: .20;
+  background: linear-gradient(125deg, var(--gallery-accent), var(--signal-wash), var(--gallery-accent));
+  mask: url("/theme-art/signal-mesh.svg") 50% 0 / 680px 468px repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    html[data-theme="orbit"][data-style="signal"][data-tone] .orbit-grid {
+      animation: signal-camera linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+}
+@keyframes signal-camera {
+  from { transform: translate3d(-12px,0,0) scale(1.015); }
+  to { transform: translate3d(12px,-38px,0) scale(1.08); }
+}
+
+/* Let the instrument fade into its surroundings without drawing over form text. */
+html[data-theme="orbit"][data-style="signal"] .signal-viewport {
+  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent),
+              linear-gradient(transparent, #000 18% 82%, transparent);
+  mask-composite: intersect;
+}
+
+/* Clients use the login-side instrument alongside their profile; administrators
+   use the instrument embedded in their section heading. */
+html[data-theme="orbit"][data-style="signal"] body[data-signal-view="client"] .orbit-console-heading {
+  display: none;
+}
+
+html[data-theme="orbit"][data-style="signal"] .signal-viewport canvas {
+  filter: brightness(1.16) saturate(1.16);
+}
+
+/* The same cue that opens the relay also moves the studio lighting across the
+   page. Navigation selects a lighting setup even on a short, unscrolled view. */
+html[data-theme="orbit"][data-style="signal"][data-tone] {
+  body { --signal-light-x: -12%; --signal-light-y: -9%; --signal-light-angle: -12deg; --signal-light-opacity: .18; }
+  body:is([data-signal-phase="unfold"],[data-signal-view="health"],[data-signal-view="policies"]) {
+    --signal-light-x: -4%; --signal-light-y: -14%; --signal-light-angle: -25deg;
+  }
+  body:is([data-signal-phase="mesh"],[data-signal-view="users"],[data-signal-view="connections"],[data-signal-view="groups"]) {
+    --signal-light-x: 9%; --signal-light-y: 1%; --signal-light-angle: 18deg; --signal-wash: #27bedf;
+  }
+  body:is([data-signal-phase="panels"],[data-signal-view="stats"],[data-signal-view="history"],[data-signal-view="api"]) {
+    --signal-light-x: -6%; --signal-light-y: 11%; --signal-light-angle: -30deg; --signal-wash: #7271ef;
+  }
+  body:is([data-signal-phase="spectrum"],[data-signal-view="themes"]) {
+    --signal-light-x: 2%; --signal-light-y: 3%; --signal-light-angle: 8deg; --signal-light-opacity: .42;
+    --signal-wash: #e486cc;
+  }
+  .orbit-stage::before {
+    content: ""; display: block; position: absolute; inset: -14%; width: auto; height: auto;
+    border-radius: 0; box-shadow: none; aspect-ratio: auto;
+    opacity: var(--signal-light-opacity);
+    background: radial-gradient(ellipse 42% 48% at 23% 32%, #1988b9 2%, transparent 85%),
+                radial-gradient(ellipse 37% 45% at 56% 64%, #8157c4 2%, transparent 84%),
+                radial-gradient(ellipse 30% 36% at 76% 38%, #b14c76 3%, transparent 85%);
+    transform: translate(var(--signal-light-x),var(--signal-light-y)) rotate(var(--signal-light-angle));
+  }
+  .topbar { border-bottom-color: var(--signal-rule); }
+  @media (prefers-reduced-motion: no-preference) {
+    .orbit-stage::before { transition: transform 2.4s cubic-bezier(.3,0,.2,1), opacity 2s; }
+    .topbar, .login-card, .content-toolbar { transition: border-color .75s; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .login-card, [data-view-panel]:not([hidden]), .editor-dialog[open] { animation: none; }
+  }
 }
