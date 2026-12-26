@@ -159,6 +159,10 @@ html[data-theme="orbit"][data-style="signal"][data-tone] {
   }
   @media (max-width: 760px) {
     .orbit-intro { min-height: clamp(138px, 23svh, 200px); }
+    .orbit-intro-copy::before {
+      content: ""; position: absolute; inset: -18px -20px; pointer-events: none;
+      background: radial-gradient(ellipse at 38% 55%, var(--gallery-bg) 4%, color-mix(in srgb, var(--gallery-bg) 82%, transparent) 43%, transparent 76%);
+    }
     .orbit-intro .signal-headline { font-size: clamp(40px, 9.5vw, 56px); letter-spacing: -.06em; margin: 0; }
     .orbit-intro .signal-headline br { display: none; }
     .orbit-intro .signal-headline em { margin-inline-start: .16em; }
