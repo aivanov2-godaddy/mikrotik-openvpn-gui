@@ -40,7 +40,7 @@ x509-parser = { version = "0.18.1", default-features = false, features = ["verif
 zeroize = { version = "1", features = ["serde"] }
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["danger-allow-state-serialisation"] }
 
-scraper = "0.24"
+scraper = "0.29"
 regex = "1"
 
 [dev-dependencies]
