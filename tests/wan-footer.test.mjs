@@ -25,9 +25,10 @@ function harness(fetch = async () => ({ status: 200, ok: true, json: async () =>
     fetch, document: { createElement: node }, responseJson: response => response.json(),
     setServerReadiness() {}, setRouterState() {}, refreshOpenVpnSetup: async () => {},
   });
-  for (const name of ["footerStatus", "footerStatusCopy", "routerModel", "routerVersion", "routerUptime", "serverList", "userList", "userCount", "sessionCount", "liveSessionList", "noticeTitle", "portalNotice", "noticeCopy", "routerSummary"]) {
+  for (const name of ["footerStatus", "footerStatusCopy", "routerModel", "routerVersion", "routerUptime", "serverList", "userList", "userCount", "sessionCount", "liveSessionList", "noticeTitle", "portalNotice", "noticeCopy", "noticeDiagnose", "routerSummary"]) {
     context[name] = node();
   }
+  context.noticeDiagnose.hidden = true;
   for (const name of ["sessionUsageState", "sessionUpdatedAt", "sessionTotalTraffic", "sessionTrafficUsers"]) context[name] = node();
   vm.runInContext(roleSource + footerSource + statsSource + refreshSource, context);
   context.initializePortal = async () => {
@@ -115,12 +116,26 @@ test("connection failure clears prior router and WAN readings", async () => {
   const context = harness(async () => { throw new Error("offline"); });
   context.renderRouterFooter(inventory("1073741824").router);
   await context.refreshInventory();
+  assert.equal(context.noticeDiagnose.hidden, false);
   assert.equal(context.footerStatus.dataset.state, "error");
   assert.equal(context.footerStatusCopy.children.length, 0);
   assert.equal(context.footerStatusCopy.textContent, "RouterOS unavailable · state unverified");
   assert.equal(context.routerSummary.hidden, false, "owner History navigation stays usable during router outage");
   assert.equal(context.routerModel.textContent, "Unavailable");
   assert.equal(context.liveSessionList.children[0].textContent, "Live session data unavailable.");
+});
+
+test("the next successful poll restores router state and hides recovery guidance", async () => {
+  let requests = 0;
+  const context = harness(async () => ++requests === 1
+    ? Promise.reject(new Error("offline"))
+    : response(inventory("1000000000")));
+  await context.refreshInventory();
+  assert.equal(context.noticeDiagnose.hidden, false);
+  await context.refreshInventory();
+  assert.equal(context.noticeDiagnose.hidden, true);
+  assert.equal(context.portalNotice.dataset.state, "ready");
+  assert.equal(context.routerModel.textContent, "Test router");
 });
 
 test("an older owner refresh cannot overwrite newer WAN readings", async () => {

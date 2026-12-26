@@ -135,6 +135,33 @@ struct RouterOsClient {
     wan_interface: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RouterReadError {
+    Transport,
+    Unauthorized,
+    Forbidden,
+    RateLimited,
+    Server,
+    UnexpectedStatus,
+    InvalidResponse,
+}
+
+impl RouterReadError {
+    fn from_status(status: StatusCode) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::Unauthorized,
+            StatusCode::FORBIDDEN => Self::Forbidden,
+            StatusCode::TOO_MANY_REQUESTS => Self::RateLimited,
+            status if status.is_server_error() => Self::Server,
+            _ => Self::UnexpectedStatus,
+        }
+    }
+
+    fn retryable(self) -> bool {
+        matches!(self, Self::Transport | Self::Server)
+    }
+}
+
 #[derive(Debug, Error)]
 enum ConfigError {
     #[error("LISTEN_ADDR must be a valid socket address")]
@@ -4621,22 +4648,64 @@ impl RouterOsClient {
     where
         T: for<'de> Deserialize<'de>,
     {
-        const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-        let url = self.base_url.join(resource).map_err(|_| ())?;
-        let response = self
-            .http
-            .get(url)
-            .basic_auth(&self.username, Some(self.password.as_str()))
-            .query(&[(".proplist", properties)])
-            .header(header::ACCEPT, "application/json")
-            .send()
+        self.get_json_diagnostic(resource, properties)
             .await
-            .map_err(|_| ())?;
-        if !response.status().is_success() {
-            return Err(());
-        }
-        let bytes = read_bounded_routeros_body(response, MAX_RESPONSE_BYTES).await?;
-        serde_json::from_slice(&bytes).map_err(|_| ())
+            .map_err(|_| ())
+    }
+
+    async fn get_json_diagnostic<T>(
+        &self,
+        resource: &str,
+        properties: &str,
+    ) -> Result<T, RouterReadError>
+    where
+        T: for<'de> Deserialize<'de>,
+    {
+        const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+        let url = self
+            .base_url
+            .join(resource)
+            .map_err(|_| RouterReadError::InvalidResponse)?;
+        // Only idempotent REST reads receive one bounded retry. Authentication,
+        // rate limits and malformed data need operator attention, not repetition.
+        tokio::time::timeout(Duration::from_secs(8), async {
+            for attempt in 0..2 {
+                let result = self
+                    .http
+                    .get(url.clone())
+                    .basic_auth(&self.username, Some(self.password.as_str()))
+                    .query(&[(".proplist", properties)])
+                    .header(header::ACCEPT, "application/json")
+                    .send()
+                    .await;
+                let response = match result {
+                    Ok(response) if response.status().is_success() => response,
+                    Ok(response) => {
+                        let error = RouterReadError::from_status(response.status());
+                        if attempt == 0 && error.retryable() {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            continue;
+                        }
+                        return Err(error);
+                    }
+                    Err(_) => {
+                        if attempt == 0 {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            continue;
+                        }
+                        return Err(RouterReadError::Transport);
+                    }
+                };
+                let bytes = read_bounded_routeros_body(response, MAX_RESPONSE_BYTES)
+                    .await
+                    .map_err(|_| RouterReadError::InvalidResponse)?;
+                return serde_json::from_slice(&bytes)
+                    .map_err(|_| RouterReadError::InvalidResponse);
+            }
+            Err(RouterReadError::Transport)
+        })
+        .await
+        .unwrap_or(Err(RouterReadError::Transport))
     }
 
     async fn get_single_json<T>(&self, resource: &str, properties: &str) -> Result<T, ()>
@@ -4650,9 +4719,15 @@ impl RouterOsClient {
     }
 
     async fn check_connectivity(&self) -> Result<(), ()> {
+        self.check_connectivity_diagnostic().await.map_err(|_| ())
+    }
+
+    async fn check_connectivity_diagnostic(&self) -> Result<(), RouterReadError> {
         let resource = self
-            .get_single_json::<RouterResource>("system/resource", "board-name")
+            .get_json_diagnostic::<serde_json::Value>("system/resource", "board-name")
             .await?;
+        let resource = deserialize_single_routeros_record::<RouterResource>(resource)
+            .map_err(|_| RouterReadError::InvalidResponse)?;
         if resource
             .model
             .as_deref()
@@ -4660,7 +4735,7 @@ impl RouterOsClient {
         {
             Ok(())
         } else {
-            Err(())
+            Err(RouterReadError::InvalidResponse)
         }
     }
 
@@ -6003,10 +6078,11 @@ mod tests {
         DeviceLifecycleCapabilities, DeviceRevokeRequest, IssuedDeviceCertificate,
     };
     use super::{
-        AppState, ConfigError, CreateVpnUserRequest, RouterOsClient, TEST_OWNER_EMAIL, app,
-        hash_password, login_attempt_limit_exceeded, login_attempt_ttl_needed,
-        login_rate_limit_key, login_source_rate_limit_key, new_csrf_token, read_secret_file,
-        record_audit_event, tls_settings, validate_vpn_user_request,
+        AppState, ConfigError, CreateVpnUserRequest, RouterOsClient, RouterReadError,
+        TEST_OWNER_EMAIL, app, hash_password, login_attempt_limit_exceeded,
+        login_attempt_ttl_needed, login_rate_limit_key, login_source_rate_limit_key,
+        new_csrf_token, read_secret_file, record_audit_event, tls_settings,
+        validate_vpn_user_request,
     };
     use reqwest::Url;
     use std::{
@@ -6500,6 +6576,67 @@ mod tests {
         .expect("write must stop before the unfinished body or HTTP timeout");
         assert!(result.is_err());
         task.abort();
+    }
+
+    #[test]
+    fn routeros_read_retries_only_transient_failures() {
+        assert!(RouterReadError::Transport.retryable());
+        assert!(RouterReadError::Server.retryable());
+        for (status, error) in [
+            (StatusCode::UNAUTHORIZED, RouterReadError::Unauthorized),
+            (StatusCode::FORBIDDEN, RouterReadError::Forbidden),
+            (StatusCode::TOO_MANY_REQUESTS, RouterReadError::RateLimited),
+            (StatusCode::NOT_FOUND, RouterReadError::UnexpectedStatus),
+        ] {
+            assert_eq!(RouterReadError::from_status(status), error);
+            assert!(!error.retryable());
+        }
+    }
+
+    #[tokio::test]
+    async fn routeros_read_recovers_from_one_server_error_without_retrying_authentication() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        for (first_status, expected, expected_calls) in [
+            (StatusCode::SERVICE_UNAVAILABLE, Ok(()), 2),
+            (
+                StatusCode::UNAUTHORIZED,
+                Err(RouterReadError::Unauthorized),
+                1,
+            ),
+        ] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let counter = calls.clone();
+            let service = axum::Router::new().route(
+                "/rest/system/resource",
+                get(move || {
+                    let request = counter.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        if request == 0 {
+                            (first_status, axum::Json(json!({"error":"fixture"}))).into_response()
+                        } else {
+                            (
+                                StatusCode::OK,
+                                axum::Json(json!({"board-name":"fixture-router"})),
+                            )
+                                .into_response()
+                        }
+                    }
+                }),
+            );
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let task = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+            let client = RouterOsClient {
+                base_url: Url::parse(&format!("http://{address}/rest/")).unwrap(),
+                username: "local-test".to_owned(),
+                password: Zeroizing::new(test_credential()),
+                wan_interface: None,
+                http: reqwest::Client::new(),
+            };
+            assert_eq!(client.check_connectivity_diagnostic().await, expected);
+            assert_eq!(calls.load(Ordering::SeqCst), expected_calls);
+            task.abort();
+        }
     }
 
     impl http_body::Body for ChunkedCredentialBody {
