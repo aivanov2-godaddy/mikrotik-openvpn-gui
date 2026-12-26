@@ -23,7 +23,7 @@
     <link rel="stylesheet" href="/five-themes.css">
   </head>
   <body>
-    <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div></div>
+    <div class="orbit-stage" aria-hidden="true"><div class="orbit-nebula"></div><canvas id="orbit-scene"></canvas><div class="orbit-grid"></div><div id="login-film-stage" hidden></div></div>
     <header class="topbar">
       <div class="workspace-label">
         <span>Workspace:</span>
@@ -79,9 +79,13 @@
       </aside>
 
       <div class="workspace">
-        <section class="orbit-intro" aria-label="Orbit theme introduction">
+        <section class="orbit-intro" aria-label="Portal introduction">
           <div id="neon-scene" aria-hidden="true"></div>
           <p class="orbit-edition"><span></span> A NEW PERSPECTIVE ON CONNECTION</p>
+          <div class="film-tools" hidden>
+            <button type="button" id="login-film-toggle">Play background</button>
+            <a href="/film-credits.html" target="_blank" rel="noopener">Footage credits</a>
+          </div>
           <div class="orbit-intro-copy"><p class="orbit-coordinate" id="theme-edition" aria-hidden="true">OPENVPN PORTAL / ORBIT EDITION</p><div class="custom-brand-login" id="custom-brand-login" hidden><img id="custom-brand-login-logo" alt="" hidden><span id="custom-brand-login-name" hidden></span></div><h2>Your network.<br>In a new <em>orbit.</em></h2><p>A clearer view of every connection.<br>One beautifully connected workspace.</p><div class="orbit-intro-rule"><span>PRIVATE ACCESS</span><span>CONNECTED BY DESIGN <span aria-hidden="true">↗</span></span></div></div>
         </section>
         <section class="login-card" id="auth-card" aria-labelledby="page-title">
@@ -560,6 +564,7 @@
     <script src="/theme.js" defer></script>
     <script src="/theme-3d.js" defer></script>
     <script src="/app.js" defer></script>
+    <script src="/login-film.js" defer></script>
     <script src="/custom-theme.js" defer></script>
     <script src="/bulk-users.js" defer></script>
     <script src="/client-onboarding.js" defer></script>
