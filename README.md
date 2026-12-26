@@ -5,17 +5,25 @@
 
 A small Rust portal for managing OpenVPN users on one MikroTik router. Each operator supplies their own owner email, portal hostname, VPN hostname, RouterOS access, and network settings. The repository and image contain no operator domain or router address.
 
-## Screenshots
+## Theme screenshots
 
-Orbit design on desktop and mobile. Screenshots use demonstration data.
+Each theme is shown on the sign-in page and owner Overview with demonstration data. All captures use the dark appearance. Custom shows an illustrative Example Studio brand, since its colors and name depend on the website an owner chooses.
 
-### Sign in
-
-![Orbit sign-in page with the collapsed Need help link](docs/screenshots/landing-desktop.png)
-
-### Owner dashboard
-
-![Orbit owner dashboard and router overview](docs/screenshots/owner-overview-desktop.png)
+| Theme | Landing page | Overview |
+| --- | --- | --- |
+| Orbit | ![Orbit landing page](docs/screenshots/themes/orbit-landing.jpg) | ![Orbit Overview](docs/screenshots/themes/orbit-overview.jpg) |
+| Status | ![Status landing page](docs/screenshots/themes/status-landing.jpg) | ![Status Overview](docs/screenshots/themes/status-overview.jpg) |
+| 3D OVPN | ![3D OVPN landing page](docs/screenshots/themes/three-d-landing.jpg) | ![3D OVPN Overview](docs/screenshots/themes/three-d-overview.jpg) |
+| NEON | ![NEON landing page](docs/screenshots/themes/neon-landing.jpg) | ![NEON Overview](docs/screenshots/themes/neon-overview.jpg) |
+| Signal | ![Signal landing page](docs/screenshots/themes/signal-landing.jpg) | ![Signal Overview](docs/screenshots/themes/signal-overview.jpg) |
+| Aurora | ![Aurora landing page](docs/screenshots/themes/aurora-landing.jpg) | ![Aurora Overview](docs/screenshots/themes/aurora-overview.jpg) |
+| Graphite | ![Graphite landing page](docs/screenshots/themes/graphite-landing.jpg) | ![Graphite Overview](docs/screenshots/themes/graphite-overview.jpg) |
+| Cosmos | ![Cosmos landing page](docs/screenshots/themes/cosmos-landing.jpg) | ![Cosmos Overview](docs/screenshots/themes/cosmos-overview.jpg) |
+| Las Vegas | ![Las Vegas landing page](docs/screenshots/themes/vegas-landing.jpg) | ![Las Vegas Overview](docs/screenshots/themes/vegas-overview.jpg) |
+| Botanical | ![Botanical landing page](docs/screenshots/themes/botanical-landing.jpg) | ![Botanical Overview](docs/screenshots/themes/botanical-overview.jpg) |
+| Arctic | ![Arctic landing page](docs/screenshots/themes/arctic-landing.jpg) | ![Arctic Overview](docs/screenshots/themes/arctic-overview.jpg) |
+| Ember | ![Ember landing page](docs/screenshots/themes/ember-landing.jpg) | ![Ember Overview](docs/screenshots/themes/ember-overview.jpg) |
+| Custom | ![Custom landing page with sample branding](docs/screenshots/themes/custom-landing.jpg) | ![Custom Overview with sample branding](docs/screenshots/themes/custom-overview.jpg) |
 
 [View VPN user management and mobile screenshots →](docs/screenshots/README.md)
 
