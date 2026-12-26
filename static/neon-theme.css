@@ -237,3 +237,69 @@ html[data-theme="orbit"][data-style="neon"] :is(.nav-item,.signin-form button,.p
     transform: translateX(120%);
   }
 }
+/* A steady illuminated rail keeps navigation easy to scan. */
+html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item {
+  overflow: hidden;
+  border-radius: 8px;
+  transform: none;
+  background: linear-gradient(110deg, var(--gallery-field), var(--gallery-panel));
+  box-shadow: inset 0 1px #ffffff16, 0 3px 8px var(--n-shadow);
+  transition: background .24s ease, border-color .24s ease, box-shadow .24s ease, color .24s ease;
+}
+html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item::before {
+  content: "";
+  position: absolute;
+  inset: 9px auto 9px 0;
+  width: 3px;
+  pointer-events: none;
+  background: var(--n-cyan);
+  border-radius: 0 3px 3px 0;
+  opacity: 0;
+  transform: scaleY(.35);
+  box-shadow: 0 0 12px var(--n-cyan);
+  transition: opacity .24s ease, transform .24s ease;
+}
+html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item.is-active,
+html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item:focus-visible {
+  border-color: var(--n-line);
+  color: var(--n-cyan);
+  background: linear-gradient(90deg, var(--n-light), var(--gallery-panel) 80%);
+  box-shadow: inset 0 1px #ffffff1c, 0 3px 12px var(--n-shadow), 0 0 14px var(--n-light);
+}
+html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item.is-active::before,
+html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item:focus-visible::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item.is-active::after {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: none;
+  background: var(--n-cyan);
+  box-shadow: 0 0 9px var(--n-cyan);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item:enabled:hover {
+    transform: none;
+    color: var(--n-cyan);
+    border-color: var(--n-line);
+    background: linear-gradient(90deg, var(--n-light), var(--gallery-panel) 85%);
+    box-shadow: inset 0 1px #ffffff1c, 0 3px 12px var(--n-shadow), 0 0 14px var(--n-light);
+  }
+  html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item:enabled:hover::before {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item:is(:hover,:focus-visible) span,
+  html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item:hover svg {
+    transform: none;
+    letter-spacing: normal;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item,
+  html[data-theme="orbit"][data-style="neon"][data-tone] body .sidebar .nav-item::before {
+    transition: none;
+  }
+}
