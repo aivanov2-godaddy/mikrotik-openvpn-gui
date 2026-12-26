@@ -503,49 +503,11 @@ html[data-theme="orbit"][data-style][data-tone] body[data-login-film] {
     border-inline-start: 2px solid var(--gallery-accent);
   }
   .orbit-intro-copy #theme-edition { background: transparent; padding: 0; }
-  .film-tools {
-    display: flex;
-    gap: 8px;
-    position: absolute;
-    top: 0;
-    left: 0;
-    align-items: center;
-  }
-  .film-tools :is(button, a) {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 38px;
-    padding: 5px 12px;
-    border: 1px solid #ffffff59;
-    border-radius: 4px;
-    color: #fff;
-    background: #101216e8;
-    font: 550 .75rem/1.3 "Geist", system-ui, sans-serif;
-    cursor: pointer;
-    text-decoration: none;
-    box-sizing: border-box;
-  }
-  .film-tools a:hover { text-decoration: underline; }
-  .film-tools button::before {
-    content: "";
-    width: 0;
-    height: 0;
-    border-block: 5px solid transparent;
-    border-inline-start: 8px solid currentColor;
-  }
-  .film-tools button[data-playing="true"]::before {
-    width: 3px;
-    height: 10px;
-    border: solid currentColor;
-    border-width: 0 2px;
-    box-sizing: content-box;
-  }
-  .film-tools [hidden] { display: none; }
+  .statusbar { flex-wrap: wrap; height: auto; }
+  #login-film-credit { color: inherit; font: inherit; text-underline-offset: .18em; }
   @media (max-width: 760px) {
-    .orbit-intro { justify-content: flex-end; padding: 46px 0 0; }
+    .orbit-intro { justify-content: flex-end; padding: 0; }
     .orbit-intro-copy { padding: 10px 14px; }
-    .film-tools :is(button, a) { min-height: 40px; }
   }
 }
 .film-credits {
