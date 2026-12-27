@@ -1,0 +1,77 @@
+name: Validate Ember image
+on:
+  push:
+    branches: [ci/ember-flow]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c3e21013cda83a955b8573205ec0efb37f6dac1f
+          persist-credentials: false
+      - name: Test theme selection
+        run: node --test scripts/test_theme_selection.cjs
+      - name: Build exact-source static overlay
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c3e21013cda83a955b8573205ec0efb37f6dac1f
+          base=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:90c71593b28412f20269040334ad1b157ef2e0745875193eca7050cba7fd4c81
+          docker pull "$base"
+          test "$(docker image inspect --format '{{.Id}}' "$base")" = sha256:6af4a7ce9dfc08980e5753251927e54854e8aa05add2be2fb347474d64e91d35
+          cat > "$RUNNER_TEMP/Dockerfile" <<'DOCKER'
+          FROM ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui@sha256:90c71593b28412f20269040334ad1b157ef2e0745875193eca7050cba7fd4c81
+          USER 0:0
+          COPY --chown=0:0 ["static/index.html", "/app/static/index.html"]
+          COPY --chown=0:0 ["static/cosmos.js", "/app/static/cosmos.js"]
+          COPY --chown=0:0 ["static/dashboard-art.js", "/app/static/dashboard-art.js"]
+          COPY --chown=0:0 ["static/ember.js", "/app/static/ember.js"]
+          COPY --chown=0:0 ["static/five-themes.css", "/app/static/five-themes.css"]
+          USER 10001:10001
+          RUN test ! -w /app/static && test ! -w /app/static/index.html && test ! -w /app/static/cosmos.js
+          DOCKER
+          docker build --platform linux/arm64 --file "$RUNNER_TEMP/Dockerfile" --tag ember:test .
+          base_id=$(docker create "$base"); candidate_id=$(docker create ember:test)
+          trap 'docker rm "$base_id" "$candidate_id" >/dev/null' EXIT
+          docker cp "$base_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/base-binary"
+          docker cp "$candidate_id:/usr/local/bin/vpn-portal" "$RUNNER_TEMP/candidate-binary"
+          cmp "$RUNNER_TEMP/base-binary" "$RUNNER_TEMP/candidate-binary"
+          docker cp "$candidate_id:/app/static" "$RUNNER_TEMP/candidate-static"
+          diff -r static "$RUNNER_TEMP/candidate-static"
+      - name: Test image startup and encrypted TLS
+        run: |
+          set -euo pipefail
+          bash scripts/security/smoke-runtime.sh ember:test
+          bash scripts/security/smoke-encrypted-tls.sh ember:test
+      - name: Scan image
+        run: |
+          set -euo pipefail
+          bash scripts/security/install-trivy.sh "$RUNNER_TEMP/security-tools"
+          export PATH="$RUNNER_TEMP/security-tools:$PATH" TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy"
+          image=$(docker image inspect --format '{{.Id}}' ember:test)
+          bash scripts/security/scan-image.sh "$image" portal "$RUNNER_TEMP/security-reports" docker "$image"
+      - name: Retain tested candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/hero-image"
+          docker save ember:test | gzip -1 > "$RUNNER_TEMP/hero-image/image.tar.gz"
+          docker image inspect ember:test > "$RUNNER_TEMP/hero-image/image-inspect.json"
+          (cd "$RUNNER_TEMP/hero-image" && sha256sum image.tar.gz > image.tar.gz.sha256)
+          mkdir "$RUNNER_TEMP/image-metadata"
+          cp "$RUNNER_TEMP/hero-image/image-inspect.json" "$RUNNER_TEMP/hero-image/image.tar.gz.sha256" "$RUNNER_TEMP/image-metadata/"
+          stat --format=%s "$RUNNER_TEMP/hero-image/image.tar.gz" > "$RUNNER_TEMP/image-metadata/archive-size.txt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: portal-image-metadata
+          path: ${{ runner.temp }}/image-metadata/
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ember-tested-arm64
+          path: ${{ runner.temp }}/hero-image/
+          retention-days: 1
+          if-no-files-found: error
