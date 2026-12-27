@@ -429,12 +429,21 @@ html[data-theme="orbit"][data-style]:is(
     border-radius: var(--gallery-radius);
     background: var(--gallery-panel);
   }
-  .orbit-console-heading::after {
+  .orbit-console-heading::after, .orbit-console-heading .cosmos-orbit {
     content: "";
     position: absolute;
     inset: 0 0 0 53%;
-    background: var(--edition-photo) 60% center / cover no-repeat;
     pointer-events: none;
+  }
+  .orbit-console-heading::after {
+    background: var(--edition-photo) 60% center / cover no-repeat;
+  }
+  .orbit-console-heading .cosmos-orbit {
+    z-index: 1;
+    width: 47%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 60% center;
   }
   .orbit-console-heading p, .orbit-console-heading h2 { grid-column: 1; }
   .orbit-console-heading p { margin-bottom: 10px; }
@@ -460,7 +469,8 @@ html[data-theme="orbit"][data-style]:is(
       grid-template-columns: 2fr 1fr;
       margin-bottom: 14px;
     }
-    .orbit-console-heading::after { left: 70%; }
+    .orbit-console-heading::after, .orbit-console-heading .cosmos-orbit { left: 70%; }
+    .orbit-console-heading .cosmos-orbit { width: 30%; }
     .orbit-console-heading h2 { font-size: clamp(25px, 5.3vw, 36px); }
     .orbit-console-heading p { font-size: .58rem; margin-bottom: 6px; }
   }
