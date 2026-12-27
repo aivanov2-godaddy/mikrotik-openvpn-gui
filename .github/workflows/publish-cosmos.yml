@@ -1,0 +1,47 @@
+name: Publish tested Cosmos image
+on:
+  push:
+    branches: [release/cosmos-rotation]
+permissions:
+  contents: read
+  actions: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e9fc7e8bd4236bda7d89a690fc156d211602f0bd
+          persist-credentials: false
+      - name: Load exact tested image
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^{tree})" = 0977ddb14560b4aa835067457c997e5bef1799a4
+          mkdir -p "$RUNNER_TEMP/brand-image"
+          gh run download 52047774250 --name cosmos-tested-arm64 --dir "$RUNNER_TEMP/brand-image"
+          echo 'c987ebbbe2b1c0835d181a1dfba3c258f94269aa215dfd9305c2cf7f72fc72d3  image.tar.gz' | (cd "$RUNNER_TEMP/brand-image" && sha256sum -c)
+          docker load -i "$RUNNER_TEMP/brand-image/image.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' cosmos:test)" = sha256:6af4a7ce9dfc08980e5753251927e54854e8aa05add2be2fb347474d64e91d35
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' cosmos:test)" = linux/arm64
+      - name: Publish and verify image
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          image=ghcr.io/aivanov2-godaddy/mikrotik-openvpn-gui
+          tag="cosmos-e9fc7e8-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag cosmos:test "$image:$tag"
+          docker push "$image:$tag" | tee "$RUNNER_TEMP/push.log"
+          digest=$(sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/push.log" | tail -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$image@$digest"
+          test "$(docker image inspect --format '{{.Id}}' "$image@$digest")" = sha256:6af4a7ce9dfc08980e5753251927e54854e8aa05add2be2fb347474d64e91d35
+          printf 'Image: %s@%s\nConfig: %s\nRevision: e9fc7e8bd4236bda7d89a690fc156d211602f0bd\n' "$image" "$digest" "$(docker image inspect --format '{{.Id}}' cosmos:test)" | tee "$GITHUB_STEP_SUMMARY" > cosmos-image-receipt.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: cosmos-image-receipt
+          path: cosmos-image-receipt.txt
+          if-no-files-found: error
