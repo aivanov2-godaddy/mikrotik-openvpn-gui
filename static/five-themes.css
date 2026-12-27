@@ -429,7 +429,7 @@ html[data-theme="orbit"][data-style]:is(
     border-radius: var(--gallery-radius);
     background: var(--gallery-panel);
   }
-  .orbit-console-heading::after, .orbit-console-heading .cosmos-orbit {
+  .orbit-console-heading::after, .orbit-console-heading .dashboard-art {
     content: "";
     position: absolute;
     inset: 0 0 0 53%;
@@ -438,7 +438,7 @@ html[data-theme="orbit"][data-style]:is(
   .orbit-console-heading::after {
     background: var(--edition-photo) 60% center / cover no-repeat;
   }
-  .orbit-console-heading .cosmos-orbit {
+  .orbit-console-heading .dashboard-art {
     z-index: 1;
     width: 47%;
     height: 100%;
@@ -469,8 +469,8 @@ html[data-theme="orbit"][data-style]:is(
       grid-template-columns: 2fr 1fr;
       margin-bottom: 14px;
     }
-    .orbit-console-heading::after, .orbit-console-heading .cosmos-orbit { left: 70%; }
-    .orbit-console-heading .cosmos-orbit { width: 30%; }
+    .orbit-console-heading::after, .orbit-console-heading .dashboard-art { left: 70%; }
+    .orbit-console-heading .dashboard-art { width: 30%; }
     .orbit-console-heading h2 { font-size: clamp(25px, 5.3vw, 36px); }
     .orbit-console-heading p { font-size: .58rem; margin-bottom: 6px; }
   }
